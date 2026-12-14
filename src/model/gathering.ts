@@ -34,7 +34,7 @@ function siteFits(site: string, worker: Worker, rings: number): boolean {
   }
 }
 
-function centerOf(site: string, rings: number): Plot | undefined {
+export function centerOf(site: string, rings: number): Plot | undefined {
   if (site === MARKET_SITE) return MARKET;
   if (site.startsWith("scaffold:")) return undefined;
   const edge = site.match(/^edge\.(grove|outcrop|pond)$/);

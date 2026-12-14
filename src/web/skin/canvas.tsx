@@ -127,8 +127,13 @@ export function VillageCanvas({ village, plates, lang, selected, onSelect, onSel
 
       const now = Date.now();
       state.walking = { ...state.walking, walks: pruneWalks(state.walking.walks, now) };
+      // A worker at its site, a sleeper and a waiter all move in place, so each one needs the next frame.
       const animating =
-        state.walking.walks.size > 0 || current.apprentices.some((a) => stateOf(a, current, new Date(now)) === "waiting");
+        state.walking.walks.size > 0 ||
+        current.apprentices.some((a) => {
+          const here = stateOf(a, current, new Date(now));
+          return here !== "working" || a.work !== undefined;
+        });
 
       const camera = state.camera;
       state.picks = drawVillage(
@@ -148,6 +153,10 @@ export function VillageCanvas({ village, plates, lang, selected, onSelect, onSel
             outskirts: t(state.lang, "outskirts"),
             subtitle: t(state.lang, "villageSubtitle"),
             unlabelled: t(state.lang, "noLabelYet"),
+            grove: t(state.lang, "grove"),
+            quarry: t(state.lang, "quarry"),
+            lake: t(state.lang, "lake"),
+            road: t(state.lang, "road"),
             counts: `${current.apprentices.length} ${t(state.lang, "apprentices")} · ${current.workshops.length} ${t(state.lang, "workshops")}`,
           },
         },

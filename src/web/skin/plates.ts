@@ -124,3 +124,39 @@ export function drawTag(ctx: Ctx, tag: Tag, track: ContextTrack | undefined, col
     ctx.fillText("!", x, y + 0.5);
   }
 }
+
+export function drawCluster(ctx: Ctx, text: string, colors: readonly string[], cx: number, bottom: number) {
+  const h = 22;
+  ctx.font = `700 11px ${FONT}`;
+  const textW = ctx.measureText(text).width;
+  const dots = colors.length * 8.5 + 3;
+  const w = 16 + dots + textW + 6;
+  const left = cx - w / 2;
+  const top = bottom - h;
+  ctx.beginPath();
+  ctx.roundRect(left + 1, top + 2, w, h, 11);
+  ctx.fillStyle = "rgba(0,0,0,.32)";
+  ctx.fill();
+  ctx.beginPath();
+  ctx.roundRect(left, top, w, h, 11);
+  ctx.fillStyle = "rgba(30,22,15,.95)";
+  ctx.fill();
+  ctx.strokeStyle = "rgba(245,196,94,.6)";
+  ctx.lineWidth = 1.3;
+  ctx.stroke();
+  let x = left + 10;
+  colors.forEach((color) => {
+    ctx.beginPath();
+    ctx.arc(x + 3.5, top + h / 2, 3.7, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.strokeStyle = "rgba(0,0,0,.4)";
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+    x += 8.5;
+  });
+  ctx.fillStyle = "#fff4dc";
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "left";
+  ctx.fillText(text, x + 3, top + h / 2 + 0.5);
+}

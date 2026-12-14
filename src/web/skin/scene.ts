@@ -5,7 +5,7 @@ import type { Plates } from "../usePlates";
 import type { Apprentice, Village, Workshop } from "../../model/village";
 import { buildingDepth, colorOf, drawBuilding, outlineOf, windowGlows } from "./buildings";
 import { toScreen, type Camera, type Size } from "./camera";
-import { hash, noise } from "./colors";
+import { noise } from "./colors";
 import { lanternsLit, type Light } from "./daylight";
 import { drawForge, drawPlaque, forgeDepth, forgeGlows, forgeHits, plaqueDepth } from "./forge";
 import { groundFrame, type GroundBake } from "./ground";
@@ -26,11 +26,16 @@ import {
 } from "./layout";
 import type { BuildingHit, PersonHit } from "./pick";
 import { MARKET, overflowFor, pocketsFor } from "../../model/pockets";
-import { drawTag, drawWorkshopPlate, NEEDS_YOU } from "./plates";
+import { centerOf } from "../../model/gathering";
+import { clusterPlates, placeOf, type PlateSpot } from "./clusters";
+import { drawFarFigure, drawFigure } from "./figure";
+import { lookOf, phaseOf } from "./look";
+import { modeOf, poseOf, type Dir } from "./pose";
+import { drawCluster, drawTag, drawWorkshopPlate, NEEDS_YOU } from "./plates";
 import { campProps, drawClearing, forgeProps, sceneryPlan, sceneryProp, yardProps, type Prop, type Scenery } from "./props";
 import { roadsOf, type Spot } from "./roads";
 import { paintGround } from "./terrain";
-import { walkAt, type Walk } from "./walks";
+import { gaitAt, walkAt, walkHeading, type Walk } from "./walks";
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -42,6 +47,10 @@ export interface Labels {
   subtitle: string;
   unlabelled: string;
   counts: string;
+  grove: string;
+  quarry: string;
+  lake: string;
+  road: string;
 }
 
 export interface SceneState {
@@ -75,8 +84,6 @@ const LOD_ZOOM = 0.3;
 
 let scenery: { key: string; plan: Scenery[] } | undefined;
 
-const SKIN = ["#f1c9a5", "#e0ac80", "#c68a5e", "#8d5a3b"];
-const CLOTH = ["#e6d8bd", "#c9b48f", "#b8c4cc", "#a9b48e"];
 const STARS = Array.from({ length: 170 }, (_, i) => [noise(i * 3.1 + 1), noise(i * 7.7 + 2), 0.5 + noise(i * 1.3) * 1.3] as const);
 
 function polygon(ctx: Ctx, pts: Pt[], fill: string, stroke = "rgba(0,0,0,.28)", lw = 1) {
@@ -328,53 +335,45 @@ function drawSign(ctx: Ctx, gate: { x: number; y: number }, labels: Labels, scal
 
 const PULSE_MS = 1400;
 
-function drawApprentice(ctx: Ctx, apprentice: Apprentice, at: { x: number; y: number }, color: string, state: SessionState, now: number) {
-  const [px, py] = iso(at.x, at.y);
-  const h = hash(apprentice.id);
-  if (state === "waiting") {
-    const phase = (now % PULSE_MS) / PULSE_MS;
+function facingOf(at: Pt, target: Pt | undefined, working: boolean): Dir {
+  return working && target ? (target[0] >= at[0] ? "right" : "left") : "front";
+}
+
+interface Standing {
+  apprentice: Apprentice;
+  spot: Spot;
+  color: string;
+  state: SessionState;
+  walk?: Walk;
+  /** Where the apprentice looks while it works: the pocket's centre or the scaffold's building. */
+  target?: Pt;
+}
+
+function drawApprentice(ctx: Ctx, s: Standing, zoom: number, now: number) {
+  const at = iso(s.spot.x, s.spot.y);
+  const { apprentice, walk, state } = s;
+  const seconds = now / 1000;
+  const working = !walk && apprentice.work !== undefined && state === "working";
+  const mode = modeOf({ state, walking: walk !== undefined, trip: walk?.trip, atWork: working ? apprentice.work!.activity : undefined });
+  const phase = phaseOf(apprentice.id);
+  const pose = poseOf(mode, seconds, walk ? gaitAt(walk, now) : 0, phase);
+  const look = lookOf(apprentice.id);
+  if (zoom < LOD_ZOOM) {
+    drawFarFigure(ctx, at, look, s.color, pose);
+    return;
+  }
+  if (state === "waiting" && !walk) {
+    const pulse = (now % PULSE_MS) / PULSE_MS;
     ctx.beginPath();
-    ctx.ellipse(px, py, 11 + phase * 14, 5.5 + phase * 7, 0, 0, Math.PI * 2);
+    ctx.ellipse(at[0], at[1], 11 + pulse * 14, 5.5 + pulse * 7, 0, 0, Math.PI * 2);
     ctx.strokeStyle = NEEDS_YOU;
-    ctx.globalAlpha = 1 - phase;
+    ctx.globalAlpha = 1 - pulse;
     ctx.lineWidth = 2;
     ctx.stroke();
     ctx.globalAlpha = 1;
   }
-  ctx.beginPath();
-  ctx.ellipse(px, py, 9, 4.5, 0, 0, Math.PI * 2);
-  ctx.fillStyle = "rgba(0,0,0,.25)";
-  ctx.fill();
-  ctx.fillStyle = "#4a3f35";
-  ctx.fillRect(px - 5, py - 9, 4, 9);
-  ctx.fillRect(px + 1, py - 9, 4, 9);
-  ctx.beginPath();
-  ctx.roundRect(px - 8, py - 25, 16, 17, 4);
-  ctx.fillStyle = CLOTH[h % CLOTH.length]!;
-  ctx.fill();
-  ctx.fillStyle = color;
-  ctx.fillRect(px - 8, py - 25, 16, 4);
-  ctx.fillRect(px - 8, py - 15, 16, 3);
-  ctx.beginPath();
-  ctx.arc(px, py - 31, 7, 0, Math.PI * 2);
-  ctx.fillStyle = SKIN[(h >>> 4) % SKIN.length]!;
-  ctx.fill();
-  ctx.fillStyle = color;
-  ctx.fillRect(px - 7, py - 35, 14, 3);
-  if (state === "waiting") glyph(ctx, "!", px + 13, py - 44, NEEDS_YOU, "#fff");
-  else if (state === "stalled") glyph(ctx, "z", px + 13, py - 44, "#6b6f7a", "#f3ead9");
-}
-
-function glyph(ctx: Ctx, text: string, x: number, y: number, bg: string, fg: string) {
-  ctx.beginPath();
-  ctx.arc(x, y, 8, 0, Math.PI * 2);
-  ctx.fillStyle = bg;
-  ctx.fill();
-  ctx.fillStyle = fg;
-  ctx.font = "800 12px system-ui, sans-serif";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(text, x, y + 0.5);
+  const dir = walk ? walkHeading(walk, now) : facingOf(at, s.target, working);
+  drawFigure(ctx, at, { look, color: s.color, pose, dir, clock: seconds + phase * 10, target: s.target });
 }
 
 function drawNight(ctx: Ctx, size: Size, light: Light) {
@@ -511,30 +510,46 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   if (visible(iso(village.outskirts.x, village.outskirts.y))) campProps(village.outskirts, now).forEach(stand);
   const clock = new Date(now);
   const spots = apprenticeSpots(village);
+  const names = { square: view.labels.square, forge: view.labels.forge, outskirts: view.labels.outskirts, market: view.labels.market, grove: view.labels.grove, quarry: view.labels.quarry, lake: view.labels.lake, road: view.labels.road };
+  const plateSpots: PlateSpot[] = [];
+  const folded = new Set<string>();
+  const targetOf = (apprentice: Apprentice, workshop: Workshop | undefined): Pt | undefined => {
+    const site = apprentice.work?.site;
+    if (!site) return undefined;
+    const center = centerOf(site, village.rings);
+    if (center) return iso(center.x, center.y);
+    if (!workshop) return undefined;
+    const f = footprintOf(workshop);
+    return iso(f.x + f.w / 2, f.y + f.d / 2, 14);
+  };
   const place = (
-    apprentice: Apprentice,
-    spot: { x: number; y: number },
-    color: string,
-    apprenticeState: SessionState,
+    standing: Standing,
     tag: ReturnType<typeof tagOf>,
     bar: ReturnType<typeof contextBarOf>,
     pickable: boolean,
+    workshop: Workshop | undefined,
   ) => {
+    const { apprentice, spot, color } = standing;
     const p = iso(spot.x, spot.y);
     if (!visible(p)) return;
+    const waiting = standing.state === "waiting";
+    const working = !standing.walk && apprentice.work !== undefined && standing.state === "working";
+    const where = placeOf({ apprentice, workshop, at: spot, walking: standing.walk !== undefined, site: working ? apprentice.work!.site : undefined }, names);
+    plateSpots.push({ id: apprentice.id, place: where.key, label: where.label, waiting, x: p[0], y: p[1], color });
     items.push({
       depth: spot.x + spot.y + 0.01,
       draw: () => {
-        drawApprentice(ctx, apprentice, spot, color, apprenticeState, now);
+        drawApprentice(ctx, standing, zoom, now);
         if (!pickable) return;
         const [sx, sy] = asScreen(p);
-        people.push({ apprentice, left: sx - 11 * zoom, right: sx + 11 * zoom, top: sy - 40 * zoom, bottom: sy + 4 * zoom });
+        people.push({ apprentice, left: sx - 11 * zoom, right: sx + 11 * zoom, top: sy - 58 * zoom, bottom: sy + 4 * zoom });
       },
       plate: () => {
+        if (folded.has(apprentice.id)) return;
         ctx.save();
-        ctx.translate(p[0], p[1] - 62);
+        ctx.translate(p[0], p[1] - 70);
         ctx.scale(labelScale, labelScale);
-        drawTag(ctx, tag, bar?.track, color, apprenticeState === "waiting", 0, 8);
+        drawTag(ctx, tag, bar?.track, color, waiting, 0, 8);
         ctx.restore();
       },
     });
@@ -545,17 +560,24 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     const workshop: Workshop | undefined = apprentice.place === "workshop" ? workshops.get(apprentice.project) : undefined;
     const walk = state.walks?.get(apprentice.id);
     place(
-      apprentice,
-      walk ? walkAt(walk, now).at : spot,
-      workshop ? colorOf(workshop) : "#8a8178",
-      stateOf(apprentice, village, clock),
+      {
+        apprentice,
+        spot: walk ? walkAt(walk, now).at : spot,
+        color: workshop ? colorOf(workshop) : "#8a8178",
+        state: stateOf(apprentice, village, clock),
+        walk,
+        target: targetOf(apprentice, workshop),
+      },
       tagOf(apprentice, village, view.labels.unlabelled),
       contextBarOf(apprentice, village),
       true,
+      workshop,
     );
   }
   for (const walk of state.walks?.values() ?? []) {
-    if (walk.leaving) place(walk.apprentice, walkAt(walk, now).at, walk.color, "working", tagOf(walk.apprentice, village, view.labels.unlabelled), undefined, false);
+    if (walk.leaving) {
+      place({ apprentice: walk.apprentice, spot: walkAt(walk, now).at, color: walk.color, state: "working", walk }, tagOf(walk.apprentice, village, view.labels.unlabelled), undefined, false, undefined);
+    }
   }
 
   items.sort((a, b) => a.depth - b.depth);
@@ -586,7 +608,16 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   }
 
   ctx.setTransform(world.dpr, 0, 0, world.dpr, world.e, world.f);
+  const crowds = clusterPlates(plateSpots, zoom).flatMap((c) => (c.kind === "cluster" ? [c] : []));
+  for (const crowd of crowds) for (const id of crowd.ids) folded.add(id);
   for (const item of items) item.plate?.();
+  for (const crowd of crowds) {
+    ctx.save();
+    ctx.translate(crowd.x, crowd.y - 70);
+    ctx.scale(labelScale, labelScale);
+    drawCluster(ctx, crowd.label, crowd.colors, 0, 8);
+    ctx.restore();
+  }
 
   return { people, buildings };
 }
