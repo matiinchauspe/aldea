@@ -88,7 +88,7 @@ body {
   cursor: pointer;
 }
 .roofs[aria-pressed="true"] { background: #47341f; color: var(--gold); }
-.roofs kbd { font: 11px ui-monospace, monospace; color: var(--mute); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+.roofs kbd, .chip kbd { font: 11px ui-monospace, monospace; color: var(--mute); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
 .notice {
   position: absolute;
   inset: 0;
@@ -156,6 +156,7 @@ body {
   cursor: pointer;
 }
 .chip-button { font: inherit; font-size: 13px; cursor: pointer; }
+.chip-alert[data-active="true"] { border-color: #e5484d; color: #f3ead9; }
 .workshop-panel {
   flex: none;
   height: min(42vh, 380px);

@@ -49,6 +49,11 @@ const en = {
   unavailable: "Unavailable",
   outskirtsPanel: "Outskirts",
   loading: "Loading…",
+  working: "working",
+  waitingOnYou: "waiting on you",
+  prs: "PRs",
+  ticketsCount: "tickets",
+  nextWaiting: "Next waiting",
 } as const;
 
 export type Lang = "en" | "es";
@@ -105,6 +110,11 @@ const es: Record<Key, string> = {
   unavailable: "No disponible",
   outskirtsPanel: "Afueras",
   loading: "Cargando…",
+  working: "trabajando",
+  waitingOnYou: "te esperan",
+  prs: "PRs",
+  ticketsCount: "tickets",
+  nextWaiting: "Próximo en espera",
 };
 
 export const dictionary: Record<Lang, Record<Key, string>> = { en, es };

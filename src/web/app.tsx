@@ -1,11 +1,16 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { loadLang, saveLang, t, type Lang } from "../i18n";
-import { VillageCanvas } from "./skin/canvas";
+import { countStates, nextWaiting } from "../model/states";
+import { typing, VillageCanvas } from "./skin/canvas";
 import { WorkshopPanel } from "./workshop/WorkshopPanel";
 import type { Selection } from "./workshop/useWorkshop";
 import { TerminalPanel } from "./terminal/TerminalPanel";
 import { useTerminalPanel } from "./terminal/useTerminalPanel";
+import { useTotals } from "./useTotals";
 import { useVillage } from "./useVillage";
+
+/** Stalled is a matter of silence, which no board frame announces, so the bar re-reads the clock. */
+const CLOCK_MS = 30_000;
 
 function storage(): Storage | undefined {
   try {
@@ -20,6 +25,8 @@ export function App() {
   const state = useVillage();
   const terminal = useTerminalPanel();
   const [selection, setSelection] = useState<Selection | undefined>();
+  const [now, setNow] = useState(() => Date.now());
+  const [focus, setFocus] = useState<{ id: string; seq: number } | undefined>();
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -31,6 +38,30 @@ export function App() {
   };
 
   const village = state.status === "up" ? state.village : undefined;
+  const totals = useTotals(state.status === "up");
+  const counts = village ? countStates(village, new Date(now)) : undefined;
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), CLOCK_MS);
+    return () => clearInterval(timer);
+  }, []);
+
+  const jump = useRef(() => {});
+  jump.current = () => {
+    if (!village) return;
+    const clock = Date.now();
+    setNow(clock);
+    const next = nextWaiting(village, new Date(clock), focus?.id);
+    if (next) setFocus({ id: next.id, seq: (focus?.seq ?? 0) + 1 });
+  };
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey || typing(event.target)) return;
+      if (event.key === "n" || event.key === "N") jump.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const selected = selection && village ? village.workshops.find((w) => w.project === selection.project) : undefined;
   const panelTitle =
     selection?.project === undefined ? t(lang, "outskirtsPanel") : (selected?.name ?? selection.project);
@@ -49,6 +80,29 @@ export function App() {
               <b>{village.apprentices.length}</b>
               {t(lang, "apprentices")}
             </span>
+            <span className="chip">
+              <b>{counts?.working}</b>
+              {t(lang, "working")}
+            </span>
+            <span className="chip chip-alert" data-active={(counts?.waiting ?? 0) > 0}>
+              <b>{counts?.waiting}</b>
+              {t(lang, "waitingOnYou")}
+            </span>
+            {totals && (
+              <>
+                <span className="chip">
+                  <b>{totals.pulls}</b>
+                  {t(lang, "prs")}
+                </span>
+                <span className="chip">
+                  <b>{totals.tickets}</b>
+                  {t(lang, "ticketsCount")}
+                </span>
+              </>
+            )}
+            <button className="chip chip-button" onClick={() => jump.current()}>
+              {t(lang, "nextWaiting")} <kbd>N</kbd>
+            </button>
           </>
         )}
         <span className="spacer" />
@@ -72,6 +126,7 @@ export function App() {
             lang={lang}
             selected={selected?.project}
             onSelect={terminal.select}
+            focus={focus}
             onSelectWorkshop={(workshop) => setSelection(workshop ? { project: workshop.project } : undefined)}
           />
           {state.status === "up" && state.sheetError && (
