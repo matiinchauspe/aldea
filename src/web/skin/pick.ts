@@ -28,3 +28,12 @@ export function pick(x: number, y: number, people: readonly PersonHit[], buildin
   const building = buildings.findLast((b) => inPolygon(b.outline, x, y));
   return building ? { kind: "workshop", workshop: building.workshop } : undefined;
 }
+
+/**
+ * The caller holds the selection and can close it without the canvas, so a click is compared with
+ * what the caller holds now. Undefined leaves the selection alone; `{ workshop: undefined }` clears it.
+ */
+export function reselect(picked: Picked | undefined, selected: string | undefined): { workshop: Workshop | undefined } | undefined {
+  const workshop = picked?.kind === "workshop" ? picked.workshop : undefined;
+  return workshop?.project === selected ? undefined : { workshop };
+}

@@ -5,7 +5,7 @@ import { clampCamera, fitCamera, panBy, zoomAt, type Camera, type Size } from ".
 import { hourOf, skyAt } from "./daylight";
 import { GroundBake } from "./ground";
 import { islandBounds, islandRadius, villageBounds } from "./layout";
-import { pick } from "./pick";
+import { pick, reselect } from "./pick";
 import { drawVillage, type Picks } from "./scene";
 
 const EMPTY: Village = { workshops: [], apprentices: [], outskirts: { x: 0, y: 28 } };
@@ -20,6 +20,7 @@ interface Props {
   village: Village | undefined;
   lang: Lang;
   onSelect?(apprentice: Apprentice): void;
+  selected?: string;
   onSelectWorkshop?(workshop: Workshop | undefined): void;
 }
 
@@ -43,7 +44,7 @@ function typing(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest("input, textarea, select, [contenteditable], .xterm") !== null;
 }
 
-export function VillageCanvas({ village, lang, onSelect, onSelectWorkshop }: Props) {
+export function VillageCanvas({ village, lang, selected, onSelect, onSelectWorkshop }: Props) {
   const ref = useRef<HTMLCanvasElement>(null);
   const live = useRef<Live>({
     village: EMPTY,
@@ -156,11 +157,7 @@ export function VillageCanvas({ village, lang, onSelect, onSelectWorkshop }: Pro
     const onKey = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey || typing(event.target)) return;
       if (event.key === "r" || event.key === "R") toggleRoofs.current();
-      if (event.key === "Escape" && state.selected !== undefined) {
-        state.selected = undefined;
-        callbacks.current.onSelectWorkshop?.(undefined);
-        schedule();
-      }
+      if (event.key === "Escape" && state.selected !== undefined) callbacks.current.onSelectWorkshop?.(undefined);
     };
     window.addEventListener("keydown", onKey);
 
@@ -185,8 +182,9 @@ export function VillageCanvas({ village, lang, onSelect, onSelectWorkshop }: Pro
     state.village = village ?? EMPTY;
     state.hasVillage = village !== undefined;
     state.lang = lang;
+    state.selected = selected;
     request.current();
-  }, [village, lang]);
+  }, [village, lang, selected]);
 
   const at = (event: PointerEvent<HTMLCanvasElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
@@ -233,12 +231,8 @@ export function VillageCanvas({ village, lang, onSelect, onSelectWorkshop }: Pro
       callbacks.current.onSelect?.(hit.apprentice);
       return;
     }
-    const selected = hit?.kind === "workshop" ? hit.workshop.project : undefined;
-    if (selected !== state.selected) {
-      state.selected = selected;
-      callbacks.current.onSelectWorkshop?.(hit?.kind === "workshop" ? hit.workshop : undefined);
-      request.current();
-    }
+    const change = reselect(hit, state.selected);
+    if (change) callbacks.current.onSelectWorkshop?.(change.workshop);
   };
 
   const onPointerLeave = () => {

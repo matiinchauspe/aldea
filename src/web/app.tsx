@@ -70,6 +70,7 @@ export function App() {
           <VillageCanvas
             village={village}
             lang={lang}
+            selected={selected?.project}
             onSelect={terminal.select}
             onSelectWorkshop={(workshop) => setSelection(workshop ? { project: workshop.project } : undefined)}
           />

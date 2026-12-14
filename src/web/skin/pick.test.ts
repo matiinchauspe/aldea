@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Apprentice, Workshop } from "../../model/village";
-import { pick } from "./pick";
+import { pick, reselect } from "./pick";
 
 const workshop = (project: string): Workshop => ({
   project,
@@ -46,5 +46,25 @@ describe("pick", () => {
     const other = workshop("fragua");
     const hit = pick(150, 150, [], [{ workshop: yunque, outline }, { workshop: other, outline }]);
     expect(hit).toEqual({ kind: "workshop", workshop: other });
+  });
+});
+
+describe("reselect", () => {
+  const hit = { kind: "workshop" as const, workshop: yunque };
+
+  test("a click on the workshop the caller already closed selects it again", () => {
+    expect(reselect(hit, undefined)).toEqual({ workshop: yunque });
+  });
+
+  test("a click on the selected workshop changes nothing", () => {
+    expect(reselect(hit, "yunque")).toBeUndefined();
+  });
+
+  test("a click on the ground clears a selection", () => {
+    expect(reselect(undefined, "yunque")).toEqual({ workshop: undefined });
+  });
+
+  test("a click on the ground with nothing selected changes nothing", () => {
+    expect(reselect(undefined, undefined)).toBeUndefined();
   });
 });
