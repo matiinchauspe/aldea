@@ -6,6 +6,7 @@ import { WorkshopPanel } from "./workshop/WorkshopPanel";
 import type { Selection } from "./workshop/useWorkshop";
 import { TerminalPanel } from "./terminal/TerminalPanel";
 import { useTerminalPanel } from "./terminal/useTerminalPanel";
+import { usePlates } from "./usePlates";
 import { useTotals } from "./useTotals";
 import { useVillage } from "./useVillage";
 
@@ -39,6 +40,7 @@ export function App() {
 
   const village = state.status === "up" ? state.village : undefined;
   const totals = useTotals(state.status === "up");
+  const plates = usePlates(state.status === "up");
   const counts = village ? countStates(village, new Date(now)) : undefined;
 
   useEffect(() => {
@@ -123,6 +125,7 @@ export function App() {
         <main className="world">
           <VillageCanvas
             village={village}
+            plates={plates}
             lang={lang}
             selected={selected?.project}
             onSelect={terminal.select}

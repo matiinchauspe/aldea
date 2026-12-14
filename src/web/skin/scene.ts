@@ -1,5 +1,7 @@
+import { badgesOf, tagOf } from "../../model/plates";
 import type { SessionState } from "../../model/sessionstate";
 import { contextBarOf, stateOf } from "../../model/states";
+import type { Plates } from "../usePlates";
 import type { Apprentice, Village, Workshop } from "../../model/village";
 import { buildingDepth, colorOf, drawBuilding, outlineOf, windowGlows } from "./buildings";
 import { toScreen, type Camera, type Size } from "./camera";
@@ -20,6 +22,7 @@ import {
 } from "./layout";
 import type { BuildingHit, PersonHit } from "./pick";
 import { MARKET } from "../../model/pockets";
+import { drawTag, drawWorkshopPlate, NEEDS_YOU } from "./plates";
 import { roadsOf, type Spot } from "./roads";
 import { paintGround } from "./terrain";
 import { walkAt, type Walk } from "./walks";
@@ -32,6 +35,7 @@ export interface Labels {
   market: string;
   outskirts: string;
   subtitle: string;
+  unlabelled: string;
   counts: string;
 }
 
@@ -43,6 +47,7 @@ export interface SceneState {
   walks?: ReadonlyMap<string, Walk>;
   /** Settled by the canvas when the village arrived, so a state flip between messages never teleports an apprentice. */
   spots?: ReadonlyMap<string, Spot>;
+  plates?: Plates;
   /** Wall-clock ms, shared by the state ladder and the pulse phase. */
   now?: number;
 }
@@ -296,8 +301,6 @@ function drawSign(ctx: Ctx, gate: { x: number; y: number }, labels: Labels, scal
 }
 
 const PULSE_MS = 1400;
-/** The same "needs you" red Tenaza's context bar uses past the threshold. */
-const NEEDS_YOU = "#e5484d";
 
 function drawApprentice(ctx: Ctx, apprentice: Apprentice, at: { x: number; y: number }, color: string, state: SessionState, now: number) {
   const [px, py] = iso(at.x, at.y);
@@ -346,34 +349,6 @@ function glyph(ctx: Ctx, text: string, x: number, y: number, bg: string, fg: str
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillText(text, x, y + 0.5);
-}
-
-const BAR_CELL_W = 5;
-const BAR_H = 5;
-
-function drawContextBar(ctx: Ctx, bar: NonNullable<ReturnType<typeof contextBarOf>>, cx: number, top: number) {
-  const { track, label: text } = bar;
-  const width = track.cells * BAR_CELL_W;
-  const left = cx - width / 2;
-  ctx.font = "600 10px system-ui, sans-serif";
-  const plateW = Math.max(width, ctx.measureText(text).width) + 12;
-  ctx.beginPath();
-  ctx.roundRect(cx - plateW / 2, top, plateW, BAR_H + 22, 6);
-  ctx.fillStyle = "rgba(23,17,13,.85)";
-  ctx.fill();
-  ctx.fillStyle = track.flagged ? NEEDS_YOU : "#f3ead9";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(text, cx, top + 8);
-  const y = top + 16;
-  for (let i = 0; i < track.cells; i++) {
-    const over = i >= track.thresholdCell;
-    const filled = over ? i - track.thresholdCell < track.overFilled : i < track.beforeFilled;
-    ctx.fillStyle = filled ? (over ? NEEDS_YOU : "#6fb46f") : "rgba(243,234,217,.18)";
-    ctx.fillRect(left + i * BAR_CELL_W, y, BAR_CELL_W - 1, BAR_H);
-  }
-  ctx.fillStyle = "#f5c45e";
-  ctx.fillRect(left + track.thresholdCell * BAR_CELL_W - 1, y - 2, 1.5, BAR_H + 4);
 }
 
 function drawNight(ctx: Ctx, size: Size, light: Light) {
@@ -462,7 +437,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
         ctx.save();
         ctx.translate(top[0], top[1]);
         ctx.scale(labelScale, labelScale);
-        label(ctx, workshop.name, 0, -12, "rgba(23,17,13,.78)", "#f3ead9", 12);
+        drawWorkshopPlate(ctx, workshop.name, colorOf(workshop), badgesOf(state.plates?.[workshop.project]), 0, 6);
         ctx.restore();
       },
     });
@@ -477,6 +452,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     spot: { x: number; y: number },
     color: string,
     apprenticeState: SessionState,
+    tag: ReturnType<typeof tagOf>,
     bar: ReturnType<typeof contextBarOf>,
     pickable: boolean,
   ) => {
@@ -494,8 +470,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
         ctx.save();
         ctx.translate(p[0], p[1] - 62);
         ctx.scale(labelScale, labelScale);
-        label(ctx, apprentice.nameplate, 0, -9, "rgba(23,17,13,.85)", "#f3ead9", 11);
-        if (bar) drawContextBar(ctx, bar, 0, -40);
+        drawTag(ctx, tag, bar?.track, color, apprenticeState === "waiting", 0, 8);
         ctx.restore();
       },
     });
@@ -510,12 +485,13 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
       walk ? walkAt(walk, now).at : spot,
       workshop ? colorOf(workshop) : "#8a8178",
       stateOf(apprentice, village, clock),
+      tagOf(apprentice, village, view.labels.unlabelled),
       contextBarOf(apprentice, village),
       true,
     );
   }
   for (const walk of state.walks?.values() ?? []) {
-    if (walk.leaving) place(walk.apprentice, walkAt(walk, now).at, walk.color, "working", undefined, false);
+    if (walk.leaving) place(walk.apprentice, walkAt(walk, now).at, walk.color, "working", tagOf(walk.apprentice, village, view.labels.unlabelled), undefined, false);
   }
 
   items.sort((a, b) => a.depth - b.depth);

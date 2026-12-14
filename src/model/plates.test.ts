@@ -8,6 +8,7 @@ const village: Village = {
   apprentices: [],
   outskirts: { x: 0, y: 0 },
   policy: { stallMinutes: 10, contextThresholdTokens: 200_000 },
+  rings: 1,
 };
 
 const person = (over: Partial<Apprentice>): Apprentice => ({

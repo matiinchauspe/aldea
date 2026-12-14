@@ -56,6 +56,7 @@ const en = {
   prs: "PRs",
   ticketsCount: "tickets",
   nextWaiting: "Next waiting",
+  noLabelYet: "no label yet…",
 } as const;
 
 export type Lang = "en" | "es";
@@ -119,6 +120,7 @@ const es: Record<Key, string> = {
   prs: "PRs",
   ticketsCount: "tickets",
   nextWaiting: "Próximo en espera",
+  noLabelYet: "sin etiqueta aún…",
 };
 
 export const dictionary: Record<Lang, Record<Key, string>> = { en, es };

@@ -12,6 +12,7 @@ import { advanceWalks, pruneWalks, type Seen, type WalkState } from "./walks";
 import { pick, reselect } from "./pick";
 import { stateOf } from "../../model/states";
 import { drawVillage, type Picks } from "./scene";
+import type { Plates } from "../usePlates";
 
 const EMPTY: Village = { workshops: [], apprentices: [], outskirts: { x: 0, y: 28 }, rings: 1 };
 
@@ -23,6 +24,7 @@ const WHEEL_STEP = 1.0015;
 
 interface Props {
   village: Village | undefined;
+  plates?: Plates;
   lang: Lang;
   onSelect?(apprentice: Apprentice): void;
   selected?: string;
@@ -33,6 +35,7 @@ interface Props {
 
 interface Live {
   village: Village;
+  plates: Plates;
   hasVillage: boolean;
   lang: Lang;
   size: Size;
@@ -53,10 +56,11 @@ export function typing(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest("input, textarea, select, [contenteditable], .xterm") !== null;
 }
 
-export function VillageCanvas({ village, lang, selected, onSelect, onSelectWorkshop, focus }: Props) {
+export function VillageCanvas({ village, plates, lang, selected, onSelect, onSelectWorkshop, focus }: Props) {
   const ref = useRef<HTMLCanvasElement>(null);
   const live = useRef<Live>({
     village: EMPTY,
+    plates: {},
     hasVillage: false,
     lang,
     size: { width: 0, height: 0 },
@@ -130,7 +134,7 @@ export function VillageCanvas({ village, lang, selected, onSelect, onSelectWorks
       state.picks = drawVillage(
         ctx,
         current,
-        { open: state.open, hover: state.hover, selected: state.selected, walks: state.walking.walks, spots: state.spots, now },
+        { open: state.open, hover: state.hover, selected: state.selected, walks: state.walking.walks, spots: state.spots, plates: state.plates, now },
         {
           size,
           dpr,
@@ -143,6 +147,7 @@ export function VillageCanvas({ village, lang, selected, onSelect, onSelectWorks
             market: t(state.lang, "market"),
             outskirts: t(state.lang, "outskirts"),
             subtitle: t(state.lang, "villageSubtitle"),
+            unlabelled: t(state.lang, "noLabelYet"),
             counts: `${current.apprentices.length} ${t(state.lang, "apprentices")} · ${current.workshops.length} ${t(state.lang, "workshops")}`,
           },
         },
@@ -216,8 +221,9 @@ export function VillageCanvas({ village, lang, selected, onSelect, onSelectWorks
     }
     state.lang = lang;
     state.selected = selected;
+    state.plates = plates ?? {};
     request.current();
-  }, [village, lang, selected]);
+  }, [village, plates, lang, selected]);
 
   useEffect(() => {
     const state = live.current;
