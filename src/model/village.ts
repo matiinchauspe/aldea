@@ -1,5 +1,7 @@
 import type { Board, BoardSession, Policy } from "./board";
 import { activityOf, type Activity } from "./activity";
+import { assignWork, type SpotBook, type Work } from "./gathering";
+import { doorOf } from "./pockets";
 import { FIRST_RING, RING_STEP, ringPlot, ringSlot, type Plot } from "./rings";
 import type { SessionStateFacts } from "./sessionstate";
 import type { Sheet } from "./sheet";
@@ -29,6 +31,7 @@ export interface Apprentice {
   facts: SessionStateFacts;
   contextTokens?: number;
   activity?: Activity;
+  work?: Work;
 }
 
 export interface Village {
@@ -36,6 +39,8 @@ export interface Village {
   apprentices: Apprentice[];
   outskirts: Plot;
   policy?: Policy;
+  /** Rings of plots in use, at least one: the resource pockets reach one band beyond them. */
+  rings: number;
 }
 
 /** Where each project stands, kept between runs: a new project never moves an existing one. */
@@ -54,6 +59,7 @@ export interface Sources {
   spawns?: readonly Spawn[];
   /** A tool the mapping does not name leaves the apprentice doing what it last showed. */
   activities?: Readonly<Record<string, Activity>>;
+  spots?: Readonly<SpotBook>;
 }
 
 /** One "+ Create apprentice" press, remembered until it expires. */
@@ -90,6 +96,16 @@ export function forgePlot(index: number): Plot {
 }
 
 export { ringPlot, type Plot };
+
+export function rememberGathering(village: Village): Pick<Sources, "activities" | "spots"> {
+  const activities: Record<string, Activity> = {};
+  const spots: SpotBook = {};
+  for (const a of village.apprentices) {
+    if (a.activity) activities[a.id] = a.activity;
+    if (a.work) spots[a.id] = { site: a.work.site, n: a.work.n };
+  }
+  return { activities, spots };
+}
 
 export function slotPlot(slot: Slot): Plot {
   return slot.zone === "forge" ? forgePlot(slot.index) : ringPlot(slot.index);
@@ -235,5 +251,20 @@ export function buildVillage(board: Board, sources: Sources = NO_SOURCES): Villa
   });
   apprentices.sort((a, b) => a.id.localeCompare(b.id));
 
-  return { workshops, apprentices, outskirts: outskirtsPlot(slots), policy: board.policy };
+  const rings = Math.max(1, 1 + Math.max(-1, ...Object.values(slots).filter((slot) => slot.zone === "ring").map((slot) => ringSlot(slot.index).ring)));
+  const byProject = new Map(workshops.map((w) => [w.project, w] as const));
+  const work = assignWork(
+    apprentices.flatMap((a) => {
+      const workshop = a.place === "workshop" ? byProject.get(a.project) : undefined;
+      return workshop && a.activity ? [{ id: a.id, project: a.project, activity: a.activity, door: doorOf(workshop.plot) }] : [];
+    }),
+    sources.spots ?? {},
+    rings,
+  );
+  for (const a of apprentices) {
+    const w = work.get(a.id);
+    if (w) a.work = w;
+  }
+
+  return { workshops, apprentices, outskirts: outskirtsPlot(slots), policy: board.policy, rings };
 }

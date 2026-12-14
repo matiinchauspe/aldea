@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, watch, writeFileSync } from "node:
 import { join } from "node:path";
 import type { Board } from "../model/board";
 import { parseSheet, type Sheet, type SheetError } from "../model/sheet";
-import { assignSlots, buildVillage, type SlotBook, type Sources, type Spawn, type Village } from "../model/village";
+import { assignSlots, buildVillage, rememberGathering, type SlotBook, type Sources, type Spawn, type Village } from "../model/village";
 import type { CommitCounter } from "./github";
 
 export type VillageMessage =
@@ -55,6 +55,7 @@ export function createWorld(options: WorldOptions) {
   let sheetError: SheetError | undefined;
   const now = options.now ?? Date.now;
   let spawns: { spawn: Spawn; at: number }[] = [];
+  let gathering: Pick<Sources, "activities" | "spots"> = {};
   let latest: { village: Village; board: Board; sheet: Sheet } | undefined;
 
   function loadSheet() {
@@ -81,8 +82,9 @@ export function createWorld(options: WorldOptions) {
     const live = board.sessions.filter((session) => session.endedAt === undefined);
     // An answered spawn stays until it expires: dropping it would let a duplicate for the same ticket claim its session.
     spawns = spawns.filter(({ at }) => now() - at < SPAWN_TTL_MS);
-    const sources: Sources = { sheet, slots, commits, outside, spawns: spawns.map(({ spawn }) => spawn) };
+    const sources: Sources = { sheet, slots, commits, outside, spawns: spawns.map(({ spawn }) => spawn), ...gathering };
     const village = buildVillage(board, sources);
+    gathering = rememberGathering(village);
     const wanted = village.workshops.map((w) => ({ project: w.project, forge: sheet.get(w.project)?.forge ?? false }));
     const next = assignSlots(slots, wanted);
     if (Object.keys(next).length !== Object.keys(slots).length) {
