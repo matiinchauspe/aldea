@@ -8,10 +8,31 @@ export interface BoardSession {
   role?: string;
   endedAt?: string;
   lastEventTs?: string;
+  contextTokens?: number;
+  turnWait?: { since: string };
+  nativeWait?: { since: string };
+}
+
+/** The board carries no state, so these two numbers are what turn its timestamps into one. */
+export interface Policy {
+  stallMinutes: number;
+  contextThresholdTokens: number;
 }
 
 export interface Board {
   sessions: BoardSession[];
+  policy?: Policy;
+}
+
+function wait(value: unknown): { since: string } | undefined {
+  const since = (value as { since?: unknown } | null | undefined)?.since;
+  return typeof since === "string" ? { since } : undefined;
+}
+
+function parsePolicy(value: unknown): Policy | undefined {
+  const { stallMinutes, contextThresholdTokens } = (value ?? {}) as Record<string, unknown>;
+  if (typeof stallMinutes !== "number" || typeof contextThresholdTokens !== "number") return undefined;
+  return { stallMinutes, contextThresholdTokens };
 }
 
 export function parseBoard(value: unknown): Board | undefined {
@@ -31,7 +52,10 @@ export function parseBoard(value: unknown): Board | undefined {
       role: typeof s.role === "string" ? s.role : undefined,
       endedAt: typeof s.endedAt === "string" ? s.endedAt : undefined,
       lastEventTs: typeof s.lastEventTs === "string" ? s.lastEventTs : undefined,
+      contextTokens: typeof s.contextTokens === "number" ? s.contextTokens : undefined,
+      turnWait: wait(s.turnWait),
+      nativeWait: wait(s.nativeWait),
     });
   }
-  return { sessions: kept };
+  return { sessions: kept, policy: parsePolicy((value as { policy?: unknown }).policy) };
 }

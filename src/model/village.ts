@@ -1,4 +1,5 @@
-import type { Board } from "./board";
+import type { Board, Policy } from "./board";
+import type { SessionStateFacts } from "./sessionstate";
 import type { Sheet } from "./sheet";
 
 /** Tile coordinates on the ground plane; the skin decides how a tile is drawn. */
@@ -29,12 +30,15 @@ export interface Apprentice {
   nameplate: string;
   role?: string;
   parentId?: string;
+  facts: SessionStateFacts;
+  contextTokens?: number;
 }
 
 export interface Village {
   workshops: Workshop[];
   apprentices: Apprentice[];
   outskirts: Plot;
+  policy?: Policy;
 }
 
 /** Where each project stands, kept between runs: a new project never moves an existing one. */
@@ -191,9 +195,15 @@ export function buildVillage(board: Board, sources: Sources = NO_SOURCES): Villa
       nameplate: session.ticket ? `${session.ticket} · ${name}` : name,
       role: session.role,
       parentId: session.parentId,
+      facts: {
+        ended: session.endedAt !== undefined,
+        waitingForHuman: session.turnWait !== undefined || session.nativeWait !== undefined,
+        lastEventTs: session.lastEventTs,
+      },
+      contextTokens: session.contextTokens,
     };
   });
   apprentices.sort((a, b) => a.id.localeCompare(b.id));
 
-  return { workshops, apprentices, outskirts: outskirtsPlot(slots) };
+  return { workshops, apprentices, outskirts: outskirtsPlot(slots), policy: board.policy };
 }
