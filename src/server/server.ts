@@ -1,3 +1,5 @@
+import { parseResize } from "../terminal/protocol";
+import type { TerminalHost, TerminalViewer } from "../terminal/host";
 import { watchBoard } from "./tenaza";
 import { createWorld, type VillageMessage, type WorldOptions } from "./world";
 
@@ -7,11 +9,19 @@ export interface ServerOptions {
   port: number;
   tenazaUrl: string;
   /** What `/` serves: the bundled page in `main.ts`, a stub in tests. */
-  page: Bun.Serve.Routes<undefined, "/">["/"];
+  page: Bun.Serve.Routes<TerminalSocket, "/">["/"];
+  /** Without one the terminal routes answer 404. */
+  terminals?: TerminalHost;
   development?: boolean;
   retryMs?: number;
   /** The village's other sources; without them the village is Tenaza's board alone. */
   world?: Pick<WorldOptions, "home" | "commitCount" | "pollMs">;
+}
+
+interface TerminalSocket {
+  windowId: string;
+  /** A promise so keystrokes that arrive while tmux is still attaching queue in order instead of being dropped. */
+  viewer?: Promise<TerminalViewer>;
 }
 
 const HEARTBEAT_MS = 15_000;
@@ -51,7 +61,7 @@ export function startServer(options: ServerOptions) {
     options.retryMs,
   );
 
-  const server = Bun.serve({
+  const server = Bun.serve<TerminalSocket, "/" | "/api/terminals" | "/api/terminal" | "/api/village">({
     hostname: "127.0.0.1",
     port: options.port,
     development: options.development,
@@ -59,6 +69,19 @@ export function startServer(options: ServerOptions) {
     idleTimeout: 0,
     routes: {
       "/": options.page,
+      "/api/terminals": async (request) => {
+        const terminals = options.terminals;
+        if (!terminals) return new Response("Not found", { status: 404 });
+        if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });
+        return Response.json(await terminals.windows());
+      },
+      "/api/terminal": (request) => {
+        if (!options.terminals) return new Response("Not found", { status: 404 });
+        if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });
+        const windowId = new URL(request.url).searchParams.get("window");
+        if (!windowId) return new Response("Missing window", { status: 400 });
+        if (!server.upgrade(request, { data: { windowId } })) return new Response("Expected a websocket", { status: 426 });
+      },
       "/api/village": (request) => {
         if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });
         let beat: ReturnType<typeof setInterval>;
@@ -81,6 +104,26 @@ export function startServer(options: ServerOptions) {
       },
     },
     fetch: () => new Response("Not found", { status: 404 }),
+    websocket: {
+      open(ws) {
+        const viewer = options.terminals!.attach(ws.data.windowId, {
+          onData: (bytes) => ws.send(bytes),
+          onExit: () => ws.close(),
+        });
+        ws.data.viewer = viewer;
+        viewer.catch(() => ws.close(1011, "no such window"));
+      },
+      message(ws, message) {
+        const resize = typeof message === "string" ? parseResize(message) : undefined;
+        void ws.data.viewer?.then(
+          (viewer) => (resize ? viewer.resize(resize.cols, resize.rows) : viewer.write(message)),
+          () => {},
+        );
+      },
+      close(ws) {
+        void ws.data.viewer?.then((viewer) => viewer.close(), () => {});
+      },
+    },
   });
 
   return {

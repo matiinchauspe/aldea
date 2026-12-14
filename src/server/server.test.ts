@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Board } from "../model/board";
 import { board } from "../model/fixtures";
 import { startServer, type ServerOptions, type VillageMessage } from "./server";
 import { frameData, takeFrames } from "./tenaza";
+import type { TerminalHost, TerminalViewer, ViewerEvents } from "../terminal/host";
+import { resizeMessage } from "../terminal/protocol";
 
 const cleanup: (() => void)[] = [];
 afterEach(() => {
@@ -31,8 +33,8 @@ function fakeTenaza(frame: Board = board) {
   return `http://127.0.0.1:${server.port}`;
 }
 
-function aldea(tenazaUrl: string, world?: ServerOptions["world"]) {
-  const running = startServer({ port: 0, tenazaUrl, page: new Response("page"), retryMs: 20, world });
+function aldea(tenazaUrl: string, world?: ServerOptions["world"], terminals?: TerminalHost) {
+  const running = startServer({ port: 0, tenazaUrl, page: new Response("page"), retryMs: 20, world, terminals });
   cleanup.push(running.stop);
   return running.server;
 }
@@ -163,6 +165,83 @@ describe("the workshop sheet", () => {
     expect(place("out")).toBe("outskirts");
     expect(place("none")).toBe("outskirts");
     expect(message.village.workshops.map((w) => w.name)).toEqual(["a-repo"]);
+  });
+});
+
+function fakeTerminals() {
+  const received: (string | Uint8Array)[] = [];
+  const resizes: [number, number][] = [];
+  let events: ViewerEvents | undefined;
+  const host: TerminalHost = {
+    windows: async () => [{ id: "@1", name: "w", command: "sh", path: "/p" }],
+    open: async () => ({ id: "@1", name: "w", command: "sh", path: "/p" }),
+    attach: async (id, e) => {
+      if (id !== "@1") throw new Error("no window");
+      events = e;
+      const viewer: TerminalViewer = {
+        write: (input) => received.push(input),
+        resize: (cols, rows) => resizes.push([cols, rows]),
+        close: () => {},
+      };
+      return viewer;
+    },
+  };
+  return { host, received, resizes, emit: (bytes: Uint8Array) => events?.onData(bytes) };
+}
+
+async function until(check: () => boolean) {
+  for (let i = 0; i < 100 && !check(); i++) await Bun.sleep(20);
+  expect(check()).toBe(true);
+}
+
+function connect(port: number, window: string, origin: string) {
+  const socket = new WebSocket(`ws://127.0.0.1:${port}/api/terminal?window=${window}`, { headers: { origin } } as never);
+  socket.binaryType = "arraybuffer";
+  cleanup.push(() => socket.close());
+  return socket;
+}
+
+describe("terminal websocket", () => {
+  test("refuses a foreign Origin before upgrading, on both terminal routes", async () => {
+    const server = aldea(fakeTenaza(), undefined, fakeTerminals().host);
+    for (const path of ["/api/terminal?window=@1", "/api/terminals"]) {
+      const response = await fetch(`http://127.0.0.1:${server.port}${path}`, { headers: { origin: "http://evil.example" } });
+      expect(response.status).toBe(403);
+    }
+  });
+
+  test("carries keystrokes verbatim, output back, and resizes by their own message", async () => {
+    const terminals = fakeTerminals();
+    const server = aldea(fakeTenaza(), undefined, terminals.host);
+    const socket = connect(server.port!, "@1", `http://127.0.0.1:${server.port}`);
+    const output: Uint8Array[] = [];
+    socket.onmessage = (event) => output.push(new Uint8Array(event.data as ArrayBuffer));
+    await new Promise((resolve) => (socket.onopen = resolve));
+
+    socket.send(resizeMessage(90, 20));
+    socket.send('\x03{"not":"json"}\x1b[A');
+    terminals.emit(new Uint8Array([104, 105]));
+
+    await until(() => terminals.received.length === 1 && output.length === 1);
+    expect(terminals.resizes).toEqual([[90, 20]]);
+    expect(terminals.received).toEqual(['\x03{"not":"json"}\x1b[A']);
+    expect(Array.from(output[0]!)).toEqual([104, 105]);
+  });
+
+  test("closes the socket when the window is gone", async () => {
+    const server = aldea(fakeTenaza(), undefined, fakeTerminals().host);
+    const socket = connect(server.port!, "@404", `http://127.0.0.1:${server.port}`);
+    const closed = new Promise<number>((resolve) => (socket.onclose = (event) => resolve(event.code)));
+    expect(await closed).toBe(1011);
+  });
+
+  test("is not reachable through the machine's LAN address", async () => {
+    const server = aldea(fakeTenaza(), undefined, fakeTerminals().host);
+    const lan = Object.values(networkInterfaces())
+      .flat()
+      .find((address) => address?.family === "IPv4" && !address.internal);
+    if (!lan) return;
+    await expect(fetch(`http://${lan.address}:${server.port}/api/terminals`)).rejects.toThrow();
   });
 });
 
