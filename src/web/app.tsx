@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { loadLang, saveLang, t, type Lang } from "../i18n";
+import { loadLang, saveLang, t, type Key, type Lang } from "../i18n";
 import { countStates, nextWaiting } from "../model/states";
 import { typing, VillageCanvas } from "./skin/canvas";
 import { WorkshopPanel } from "./workshop/WorkshopPanel";
 import type { Selection } from "./workshop/useWorkshop";
+import { clockTime, hourOf, phaseAt, type Phase } from "./skin/daylight";
 import { NoTerminalPanel } from "./terminal/NoTerminalPanel";
 import { TerminalPanel } from "./terminal/TerminalPanel";
 import { useTerminalPanel } from "./terminal/useTerminalPanel";
@@ -13,6 +14,14 @@ import { useVillage } from "./useVillage";
 
 /** Stalled is a matter of silence, which no board frame announces, so the bar re-reads the clock. */
 const CLOCK_MS = 30_000;
+
+const PHASE_KEY: Record<Phase, Key> = {
+  dawn: "phaseDawn",
+  day: "phaseDay",
+  golden: "phaseGolden",
+  dusk: "phaseDusk",
+  night: "phaseNight",
+};
 
 function storage(): Storage | undefined {
   try {
@@ -42,6 +51,7 @@ export function App() {
   const village = state.status === "up" ? state.village : undefined;
   const totals = useTotals(state.status === "up");
   const plates = usePlates(state.status === "up");
+  const phase = phaseAt(hourOf(new Date(now)));
   const counts = village ? countStates(village, new Date(now)) : undefined;
 
   useEffect(() => {
@@ -109,6 +119,10 @@ export function App() {
           </>
         )}
         <span className="spacer" />
+        <span className="chip clock" data-phase={phase}>
+          <b>{clockTime(new Date(now))}</b>
+          {t(lang, PHASE_KEY[phase])}
+        </span>
         {village && (
           <button className="chip chip-button" onClick={() => setSelection({})}>
             {t(lang, "outskirtsPanel")}

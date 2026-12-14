@@ -37,6 +37,21 @@ export function skyAt(hour: number): Light {
   return { tint: "#ffffff", night: 0 };
 }
 
+export type Phase = "dawn" | "day" | "golden" | "dusk" | "night";
+
+/** Boundaries follow the `SKY` stops, so the pill cannot disagree with the light. */
+export function phaseAt(hour: number): Phase {
+  const h = ((hour % 24) + 24) % 24;
+  if (h <= 5 || h >= 20.5) return "night";
+  if (h < 8.5) return "dawn";
+  if (h <= 16.5) return "day";
+  return h <= 18.8 ? "golden" : "dusk";
+}
+
+export function clockTime(date: Date): string {
+  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+}
+
 /** Lit from dusk on, as the lanterns and windows read the same number. */
 export const LANTERN_NIGHT = 0.45;
 export const lanternsLit = (light: Light) => light.night > LANTERN_NIGHT;
