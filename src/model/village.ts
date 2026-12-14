@@ -1,12 +1,7 @@
 import type { Board, BoardSession, Policy } from "./board";
+import { FIRST_RING, RING_STEP, ringPlot, ringSlot, type Plot } from "./rings";
 import type { SessionStateFacts } from "./sessionstate";
 import type { Sheet } from "./sheet";
-
-/** Tile coordinates on the ground plane; the skin decides how a tile is drawn. */
-export interface Plot {
-  x: number;
-  y: number;
-}
 
 export type Tier = "cabin" | "house" | "hall";
 
@@ -53,9 +48,7 @@ export interface Sources {
   slots: SlotBook;
   /** Commit counts by `owner/name`. */
   commits: Record<string, number>;
-  /** Projects whose sessions run outside any git repo. */
   outside: ReadonlySet<string>;
-  /** Apprentices aldea started that Tenaza may not have a label for yet. */
   spawns?: readonly Spawn[];
 }
 
@@ -71,14 +64,8 @@ export interface Spawn {
 
 export const NO_SOURCES: Sources = { sheet: new Map(), slots: {}, commits: {}, outside: new Set(), spawns: [] };
 
-/** Radius of the first ring, in tiles: clear of the Town Square, which spans about 5. */
-const FIRST_RING = 9;
-const RING_STEP = 7;
-const PLOT_SPACING = 7.5;
-
 const FORGE_COLUMNS = 4;
 const FORGE_CAPACITY = 8;
-const FORGE = { x0: -13, x1: 13, y0: -16.5, y1: -3.5 };
 
 const HOUSE_COMMITS = 200;
 const HALL_COMMITS = 1000;
@@ -98,28 +85,7 @@ export function forgePlot(index: number): Plot {
   return { x: -7.5 + (index % FORGE_COLUMNS) * 5, y: -11.5 + Math.floor(index / FORGE_COLUMNS) * 4 };
 }
 
-function* ringSlots(): Generator<{ plot: Plot; ring: number }> {
-  for (let ring = 0; ; ring++) {
-    const radius = FIRST_RING + ring * RING_STEP;
-    const capacity = Math.max(6, Math.floor((2 * Math.PI * radius) / PLOT_SPACING));
-    for (let i = 0; i < capacity; i++) {
-      const angle = (i / capacity) * 2 * Math.PI - Math.PI / 2 + (ring % 2) * (Math.PI / capacity);
-      const plot = { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius };
-      const inForge = plot.x > FORGE.x0 && plot.x < FORGE.x1 && plot.y > FORGE.y0 && plot.y < FORGE.y1;
-      if (!inForge) yield { plot, ring };
-    }
-  }
-}
-
-function ringSlot(index: number): { plot: Plot; ring: number } {
-  let n = 0;
-  for (const slot of ringSlots()) if (n++ === index) return slot;
-  throw new Error("unreachable: the ring generator never ends");
-}
-
-export function ringPlot(index: number): Plot {
-  return ringSlot(index).plot;
-}
+export { ringPlot, type Plot };
 
 export function slotPlot(slot: Slot): Plot {
   return slot.zone === "forge" ? forgePlot(slot.index) : ringPlot(slot.index);
