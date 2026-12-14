@@ -491,7 +491,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
           if (lit) for (const at of forgeGlows(forgeCrew)) glows.push({ at, radius: 40 });
         },
       });
-      if (zoom >= 0.5) items.push({ depth: plaqueDepth, draw: () => drawPlaque(ctx, forgeCrew, view.labels.forge, labelScale) });
+      items.push({ depth: plaqueDepth, draw: () => {}, plate: () => drawPlaque(ctx, forgeCrew, view.labels.forge, labelScale) });
     }
   }
   if (scenery?.key !== key) {
