@@ -7,22 +7,27 @@ import { buildingDepth, colorOf, drawBuilding, outlineOf, windowGlows } from "./
 import { toScreen, type Camera, type Size } from "./camera";
 import { hash, noise } from "./colors";
 import { lanternsLit, type Light } from "./daylight";
+import { drawForge, drawPlaque, forgeDepth, forgeGlows, forgeHits, plaqueDepth } from "./forge";
 import { groundFrame, type GroundBake } from "./ground";
 import { iso, type Pt } from "./iso";
 import {
   entrance,
   FORGE_YARD,
   footprintOf,
+  FORGE_BODY,
+  forgeMembers,
   islandBounds,
   islandRadius,
+  keepClear,
   lanterns,
   OUTSKIRTS_HALF,
   SQUARE_HALF,
   apprenticeSpots,
 } from "./layout";
 import type { BuildingHit, PersonHit } from "./pick";
-import { MARKET } from "../../model/pockets";
+import { MARKET, overflowFor, pocketsFor } from "../../model/pockets";
 import { drawTag, drawWorkshopPlate, NEEDS_YOU } from "./plates";
+import { campProps, drawClearing, forgeProps, sceneryPlan, sceneryProp, yardProps, type Prop, type Scenery } from "./props";
 import { roadsOf, type Spot } from "./roads";
 import { paintGround } from "./terrain";
 import { walkAt, type Walk } from "./walks";
@@ -67,6 +72,8 @@ export interface Picks {
 }
 
 const LOD_ZOOM = 0.3;
+
+let scenery: { key: string; plan: Scenery[] } | undefined;
 
 const SKIN = ["#f1c9a5", "#e0ac80", "#c68a5e", "#8d5a3b"];
 const CLOTH = ["#e6d8bd", "#c9b48f", "#b8c4cc", "#a9b48e"];
@@ -120,6 +127,25 @@ function road(ctx: Ctx, line: readonly Spot[], width: number, fill: string, verg
   ctx.stroke();
   ctx.strokeStyle = fill;
   ctx.lineWidth = width;
+  ctx.stroke();
+}
+
+function paving(ctx: Ctx, x0: number, y0: number, x1: number, y1: number) {
+  ctx.strokeStyle = "rgba(60,50,38,.25)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let k = Math.ceil(x0) + 0.5; k < x1; k += 0.5) {
+    const p = iso(k, y0);
+    const q = iso(k, y1);
+    ctx.moveTo(p[0], p[1]);
+    ctx.lineTo(q[0], q[1]);
+  }
+  for (let k = Math.ceil(y0) + 0.5; k < y1; k += 0.5) {
+    const p = iso(x0, k);
+    const q = iso(x1, k);
+    ctx.moveTo(p[0], p[1]);
+    ctx.lineTo(q[0], q[1]);
+  }
   ctx.stroke();
 }
 
@@ -181,13 +207,13 @@ function drawFlatGround(ctx: Ctx, village: Village, labels: Labels, lod: boolean
 
   if (village.workshops.some((w) => w.inForge)) {
     const { x0, x1, y0, y1 } = FORGE_YARD;
-    polygon(ctx, [iso(x0, y0), iso(x1, y0), iso(x1, y1), iso(x0, y1)], "#7d6f5c");
-    label(ctx, labels.forge, iso((x0 + x1) / 2, y1)[0], iso((x0 + x1) / 2, y1 + 0.3)[1], "rgba(23,17,13,.78)", "#f5c45e", 12);
+    polygon(ctx, [iso(x0, y0), iso(x1, y0), iso(x1, y1), iso(x0, y1)], "#8f8574");
+    if (!lod) paving(ctx, x0, y0, x1, y1);
   }
 
   const { x, y } = village.outskirts;
   const half = OUTSKIRTS_HALF;
-  polygon(ctx, [iso(x - half, y - half), iso(x + half, y - half), iso(x + half, y + half), iso(x - half, y + half)], "#8a8a56");
+  drawClearing(ctx, village.outskirts, half);
   label(ctx, labels.outskirts, iso(x, y)[0], iso(x, y + half + 0.3)[1], "rgba(23,17,13,.72)", "#f3ead9", 11);
 }
 
@@ -417,9 +443,11 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   items.push({ depth: gate.x + gate.y, draw: () => drawSign(ctx, gate, view.labels, Math.min(3, Math.max(0.75, 1 / zoom))) });
 
   const buildings: BuildingHit[] = [];
+  const forgeCrew = forgeMembers(village.workshops);
   const glows: { at: Pt; radius: number }[] = [];
   const asScreen = (p: Pt) => toScreen(camera, p, size);
   for (const workshop of village.workshops) {
+    if (workshop.inForge) continue;
     const open = state.open.get(workshop.project) ?? 0;
     const highlight = state.selected === workshop.project ? "selected" : state.hover === workshop.project ? "hover" : "none";
     const occupants = village.apprentices.filter((a) => a.place === "workshop" && a.project === workshop.project).length;
@@ -445,6 +473,42 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
 
   const people: PersonHit[] = [];
   const now = state.now ?? Date.now();
+  const stand = (prop: Prop) => items.push({ depth: prop.depth, draw: () => prop.draw(ctx) });
+  for (const workshop of village.workshops) {
+    const f = footprintOf(workshop);
+    if (!workshop.inForge && visible(iso(f.x + f.w / 2, f.y + f.d / 2))) yardProps(workshop).forEach(stand);
+  }
+  if (forgeCrew.length > 0) {
+    const open = Math.max(...forgeCrew.map((m) => state.open.get(m.project) ?? 0));
+    const { x, y, w, d } = FORGE_BODY;
+    const near = [iso(x, y), iso(x + w, y), iso(x, y + d), iso(x + w, y + d)];
+    if (near.some(visible) || (near[0]![0] < view0.x0 && near[1]![0] > view0.x1)) {
+      forgeProps().forEach(stand);
+      items.push({
+        depth: forgeDepth,
+        draw: () => {
+          drawForge(ctx, forgeCrew, { open, lit, lod, hover: state.hover, selected: state.selected });
+          for (const hit of forgeHits(forgeCrew, open)) buildings.push({ workshop: hit.workshop, outline: hit.outline.map(asScreen) });
+          if (lit) for (const at of forgeGlows(forgeCrew)) glows.push({ at, radius: 40 });
+        },
+      });
+      if (zoom >= 0.5) items.push({ depth: plaqueDepth, draw: () => drawPlaque(ctx, forgeCrew, view.labels.forge, labelScale) });
+    }
+  }
+  if (scenery?.key !== key) {
+    const network = roadsOf(village);
+    const roads: [Pt, Pt][] = [...network.footpaths, ...network.trails].map(([a, b]) => [[a.x, a.y], [b.x, b.y]]);
+    for (const line of [network.avenue, ...network.lanes]) {
+      for (let i = 1; i < line.length; i++) roads.push([[line[i - 1]!.x, line[i - 1]!.y], [line[i]!.x, line[i]!.y]]);
+    }
+    const sites: Pt[] = [...pocketsFor(village.rings), overflowFor("grove", village.rings), overflowFor("outcrop", village.rings), overflowFor("pond", village.rings)].map((p) => [p.at.x, p.at.y]);
+    sites.push([MARKET.x, MARKET.y]);
+    scenery = { key, plan: sceneryPlan(radius, keepClear(village), roads, sites, village.workshops.length) };
+  }
+  scenery.plan.forEach((item, i) => {
+    if (visible(iso(item.x, item.y))) stand(sceneryProp(item, i));
+  });
+  if (visible(iso(village.outskirts.x, village.outskirts.y))) campProps(village.outskirts, now).forEach(stand);
   const clock = new Date(now);
   const spots = apprenticeSpots(village);
   const place = (

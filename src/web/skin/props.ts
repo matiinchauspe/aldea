@@ -1,0 +1,301 @@
+import type { Workshop } from "../../model/village";
+import { ellipse, fp, seg, solid } from "./buildings";
+import { lerp, noise } from "./colors";
+import { iso, type Pt } from "./iso";
+import { FORGE_BODY, footprintOf } from "./layout";
+
+type Ctx = CanvasRenderingContext2D;
+
+export interface Prop {
+  depth: number;
+  draw(ctx: Ctx): void;
+}
+
+function barrel(ctx: Ctx, x: number, y: number) {
+  const [px, py] = iso(x, y);
+  ellipse(ctx, px + 1, py, 8, 3.5, "rgba(0,0,0,.25)");
+  ctx.fillStyle = "#7d5230";
+  ctx.fillRect(px - 7, py - 15, 14, 14);
+  ellipse(ctx, px, py - 1, 7, 3.5, "#6b4426");
+  ctx.fillStyle = "rgba(0,0,0,.18)";
+  ctx.fillRect(px + 1, py - 15, 6, 14);
+  ctx.fillStyle = "#3b3b40";
+  ctx.fillRect(px - 7, py - 12, 14, 1.6);
+  ctx.fillRect(px - 7, py - 5, 14, 1.6);
+  ellipse(ctx, px, py - 15, 7, 3.5, "#9a6a3e");
+}
+
+function crate(ctx: Ctx, x: number, y: number, lift = 0) {
+  solid(ctx, x - 0.2, y - 0.2, lift, 0.4, 0.4, 12, "#b08550");
+  ctx.beginPath();
+  ctx.strokeStyle = "rgba(60,35,15,.5)";
+  ctx.lineWidth = 1;
+  seg(ctx, iso(x - 0.2, y + 0.2, lift), iso(x + 0.2, y + 0.2, lift + 12));
+  seg(ctx, iso(x + 0.2, y - 0.2, lift), iso(x + 0.2, y + 0.2, lift + 12));
+  ctx.stroke();
+}
+
+function woodpile(ctx: Ctx, x: number, y: number) {
+  solid(ctx, x - 0.45, y - 0.35, 0, 0.9, 0.7, 3, "#7a5a3a");
+  ctx.lineCap = "round";
+  for (let row = 0; row < 3; row++) {
+    for (let i = 0; i < 4 - row; i++) {
+      const yy = y - 0.28 + i * 0.15 + row * 0.075;
+      const z = 6 + row * 4.2;
+      const a0 = iso(x - 0.42, yy, z);
+      const a1 = iso(x + 0.02, yy, z);
+      ctx.strokeStyle = "#7a5030";
+      ctx.lineWidth = 4.4;
+      ctx.beginPath();
+      ctx.moveTo(a0[0], a0[1]);
+      ctx.lineTo(a1[0], a1[1]);
+      ctx.stroke();
+      ellipse(ctx, a1[0], a1[1], 2.2, 2.2, "#e0bb84");
+    }
+  }
+}
+
+function bush(ctx: Ctx, x: number, y: number, s: number, berries: boolean) {
+  const [px, py] = iso(x, y);
+  ellipse(ctx, px + 1, py, 9 * s, 3.5 * s, "rgba(20,30,10,.28)");
+  ellipse(ctx, px + 2 * s, py - 5 * s, 7 * s, 5.5 * s, "#2f6127");
+  ellipse(ctx, px - 3 * s, py - 6 * s, 6 * s, 5 * s, "#3b7631");
+  ellipse(ctx, px + 1 * s, py - 9 * s, 5.5 * s, 4.5 * s, "#4a8a3c");
+  if (berries) for (let i = 0; i < 4; i++) ellipse(ctx, px + (noise(i + x) - 0.5) * 10 * s, py - 5 * s - noise(i * 2 + y) * 6 * s, 1.2, 1.2, "#e8506a");
+}
+
+function cart(ctx: Ctx, x: number, y: number) {
+  const [px, py] = iso(x, y);
+  ellipse(ctx, px, py, 13, 4, "rgba(0,0,0,.25)");
+  ctx.fillStyle = "#c89a5c";
+  ctx.beginPath();
+  ctx.roundRect(px - 10, py - 23, 9, 8, 1.5);
+  ctx.roundRect(px, py - 22, 8, 7, 1.5);
+  ctx.fill();
+  ctx.fillStyle = "#8a5d38";
+  ctx.beginPath();
+  ctx.roundRect(px - 12, py - 15, 22, 9, 2);
+  ctx.fill();
+  ellipse(ctx, px - 1, py - 4, 5, 5, "#3b2616");
+  ellipse(ctx, px - 1, py - 4, 1.6, 1.6, "#b08a5a");
+  ctx.strokeStyle = "#5a3b24";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(px - 12, py - 12);
+  ctx.lineTo(px - 19, py - 9);
+  ctx.stroke();
+}
+
+function stump(ctx: Ctx, x: number, y: number) {
+  const [px, py] = iso(x, y);
+  ellipse(ctx, px + 1, py, 6, 2.6, "rgba(0,0,0,.25)");
+  ctx.fillStyle = "#6b4426";
+  ctx.fillRect(px - 4.5, py - 6, 9, 6);
+  ellipse(ctx, px, py - 6, 4.5, 2.2, "#d9b27a");
+}
+
+function boulder(ctx: Ctx, x: number, y: number) {
+  solid(ctx, x - 0.3, y - 0.25, 0, 0.6, 0.5, 11, "#8f8a80");
+  solid(ctx, x - 0.15, y - 0.1, 11, 0.3, 0.25, 5, "#a39e94");
+}
+
+function fence(ctx: Ctx, a: Pt, b: Pt) {
+  const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.55));
+  for (let i = 0; i <= n; i++) solid(ctx, lerp(a[0], b[0], i / n) - 0.03, lerp(a[1], b[1], i / n) - 0.03, 0, 0.06, 0.06, 11, "#7a5a3a");
+  ctx.strokeStyle = "#8a6a46";
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  seg(ctx, iso(a[0], a[1], 5), iso(b[0], b[1], 5));
+  seg(ctx, iso(a[0], a[1], 9), iso(b[0], b[1], 9));
+  ctx.stroke();
+}
+
+/** The front stays clear for the people standing there. */
+export function yardProps(workshop: Workshop): Prop[] {
+  const f = footprintOf(workshop);
+  const props: Prop[] = [];
+  const add = (x: number, y: number, draw: (ctx: Ctx) => void) => props.push({ depth: x + y, draw });
+  const grown = workshop.tier !== "cabin";
+  add(f.x - 0.9, f.y + f.d * 0.55, (ctx) => woodpile(ctx, f.x - 0.9, f.y + f.d * 0.55));
+  add(f.x + f.w + 0.7, f.y + f.d * 0.3, (ctx) => {
+    crate(ctx, f.x + f.w + 0.7, f.y + f.d * 0.3);
+    crate(ctx, f.x + f.w + 0.7, f.y + f.d * 0.3 + 0.5);
+  });
+  if (grown) {
+    add(f.x + f.w + 0.6, f.y + f.d * 0.78, (ctx) => barrel(ctx, f.x + f.w + 0.6, f.y + f.d * 0.78));
+    add(f.x - 0.8, f.y + 0.3, (ctx) => bush(ctx, f.x - 0.8, f.y + 0.3, 1, true));
+    add(f.x - 1.5, f.y + f.d + 0.1, (ctx) => {
+      fence(ctx, [f.x - 1.5, f.y + 0.9], [f.x - 1.5, f.y + f.d + 0.1]);
+      fence(ctx, [f.x - 1.5, f.y + f.d + 0.1], [f.x - 0.3, f.y + f.d + 0.1]);
+    });
+  }
+  if (workshop.tier === "hall") {
+    add(f.x + f.w + 1.2, f.y + f.d + 0.3, (ctx) => cart(ctx, f.x + f.w + 1.2, f.y + f.d + 0.3));
+    add(f.x + f.w + 0.9, f.y + 0.2, (ctx) => bush(ctx, f.x + f.w + 0.9, f.y + 0.2, 1.1, false));
+  }
+  return props;
+}
+
+export function forgeProps(): Prop[] {
+  const { x, y, w, d } = FORGE_BODY;
+  const props: Prop[] = [];
+  const add = (px: number, py: number, draw: (ctx: Ctx) => void) => props.push({ depth: px + py, draw });
+  add(x - 1.1, y + 1, (ctx) => woodpile(ctx, x - 1.1, y + 1));
+  add(x - 1.1, y + 2.6, (ctx) => barrel(ctx, x - 1.1, y + 2.6));
+  add(x + w + 1.1, y + 1, (ctx) => barrel(ctx, x + w + 1.1, y + 1));
+  add(x + w + 1.1, y + 2.2, (ctx) => {
+    crate(ctx, x + w + 1.1, y + 2.2);
+    crate(ctx, x + w + 1.1, y + 2.2, 12);
+  });
+  add(x + w + 1.2, y + d + 0.8, (ctx) => cart(ctx, x + w + 1.2, y + d + 0.8));
+  return props;
+}
+
+function disc(ctx: Ctx, cx: number, cy: number, r: number, fill: string) {
+  const pts: Pt[] = Array.from({ length: 28 }, (_, i) => iso(cx + Math.cos((i / 28) * Math.PI * 2) * r, cy + Math.sin((i / 28) * Math.PI * 2) * r));
+  fp(ctx, pts, fill);
+}
+
+function field(ctx: Ctx, x: number, y: number, w: number, d: number, ripe: boolean) {
+  fp(ctx, [iso(x, y), iso(x + w, y), iso(x + w, y + d), iso(x, y + d)], "#7d5e36");
+  ctx.lineCap = "round";
+  for (let i = 0.18; i < w; i += 0.3) {
+    ctx.strokeStyle = "#5f4426";
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    seg(ctx, iso(x + i, y + 0.15), iso(x + i, y + d - 0.15));
+    ctx.stroke();
+    ctx.strokeStyle = ripe ? "#d1b24c" : "#8fb14a";
+    ctx.lineWidth = 3;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    seg(ctx, iso(x + i, y + 0.15, 2), iso(x + i, y + d - 0.15, 2));
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  fence(ctx, [x - 0.2, y - 0.2], [x + w + 0.2, y - 0.2]);
+  fence(ctx, [x - 0.2, y - 0.2], [x - 0.2, y + d + 0.2]);
+  fence(ctx, [x - 0.2, y + d + 0.2], [x + w + 0.2, y + d + 0.2]);
+  fence(ctx, [x + w + 0.2, y - 0.2], [x + w + 0.2, y + d + 0.2]);
+}
+
+export type SceneryKind = "field" | "stump" | "boulder" | "bush";
+
+export interface Scenery {
+  kind: SceneryKind;
+  x: number;
+  y: number;
+}
+
+type Box = { x0: number; y0: number; x1: number; y1: number };
+
+const SPAN: Record<SceneryKind, number> = { field: 3.2, stump: 0.5, boulder: 0.6, bush: 0.6 };
+
+const POCKET_CLEAR = 4.5;
+
+function distToSegment(p: Pt, a: Pt, b: Pt): number {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const len = dx * dx + dy * dy;
+  const t = len === 0 ? 0 : Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len));
+  return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
+}
+
+export function sceneryPlan(radius: number, clear: readonly Box[], roads: readonly (readonly [Pt, Pt])[], sites: readonly Pt[], plotCount: number): Scenery[] {
+  const want: [SceneryKind, number][] = [
+    ["field", Math.min(8, 2 + Math.floor(plotCount / 3))],
+    ["stump", 6],
+    ["boulder", 6],
+    ["bush", 8],
+  ];
+  const placed: Scenery[] = [];
+  let seed = 0;
+  for (const [kind, count] of want) {
+    let made = 0;
+    for (let tries = 0; made < count && tries < 80; tries++, seed++) {
+      const span = SPAN[kind];
+      const reach = radius - 8;
+      const angle = noise(seed * 2.17 + 1) * Math.PI * 2;
+      const dist = 11 + noise(seed * 5.31 + 2) * Math.max(1, reach - 11);
+      const x = Math.cos(angle) * dist;
+      const y = Math.sin(angle) * dist;
+      if (clear.some((b) => x + span > b.x0 && x - span < b.x1 && y + span > b.y0 && y - span < b.y1)) continue;
+      if (roads.some(([a, b]) => distToSegment([x, y], a, b) < span + 1.2)) continue;
+      if (sites.some((site) => Math.hypot(site[0] - x, site[1] - y) < span + POCKET_CLEAR)) continue;
+      if (placed.some((o) => Math.hypot(o.x - x, o.y - y) < SPAN[o.kind] + span + 1)) continue;
+      placed.push({ kind, x, y });
+      made++;
+    }
+  }
+  return placed;
+}
+
+export function sceneryProp(item: Scenery, index: number): Prop {
+  const { kind, x, y } = item;
+  const draw = (ctx: Ctx) => {
+    if (kind === "field") field(ctx, x - 1.2, y - 1.3, 2.4, 2.6, index % 2 === 0);
+    else if (kind === "stump") stump(ctx, x, y);
+    else if (kind === "boulder") boulder(ctx, x, y);
+    else bush(ctx, x, y, 1, index % 3 === 0);
+  };
+  return { depth: kind === "field" ? x + y - 3 : x + y, draw };
+}
+
+export function drawClearing(ctx: Ctx, at: { x: number; y: number }, half: number) {
+  disc(ctx, at.x, at.y, half, "#a08c62");
+  disc(ctx, at.x, at.y, half * 0.66, "#b09b6e");
+}
+
+export function campProps(at: { x: number; y: number }, now: number): Prop[] {
+  const tent = { x: at.x - 1.6, y: at.y - 1.2, w: 2.6, d: 1.8 };
+  const fire = { x: at.x + 0.8, y: at.y + 0.6 };
+  const tentDraw = (ctx: Ctx) => {
+    const { x, y, w, d } = tent;
+    const r1 = iso(x, y + d / 2, 40);
+    const r2 = iso(x + w, y + d / 2, 40);
+    fp(ctx, [iso(x + w, y), iso(x + w, y + d), r2], "#9c7a4b", "rgba(40,25,10,.5)");
+    fp(ctx, [iso(x, y + d), iso(x + w, y + d), r2, r1], "#d9b98a", "rgba(40,25,10,.5)");
+    ctx.save();
+    ctx.beginPath();
+    for (const p of [iso(x, y + d), iso(x + w, y + d), r2, r1]) ctx.lineTo(p[0], p[1]);
+    ctx.closePath();
+    ctx.clip();
+    ctx.strokeStyle = "rgba(170,70,40,.45)";
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    for (let i = 0.3; i < w; i += 0.6) seg(ctx, iso(x + i, y + d), iso(x + i, y + d / 2, 40));
+    ctx.stroke();
+    ctx.restore();
+    fp(ctx, [iso(x + w / 2 - 0.35, y + d), iso(x + w / 2 + 0.35, y + d), iso(x + w / 2, y + d * 0.6, 30)], "#3b2616");
+    ctx.strokeStyle = "#5b3a1e";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    seg(ctx, r1, [r1[0] - 6, r1[1] - 8]);
+    seg(ctx, r2, [r2[0] + 6, r2[1] - 8]);
+    ctx.stroke();
+  };
+  const fireDraw = (ctx: Ctx) => {
+    const [fx, fy] = iso(fire.x, fire.y);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      ellipse(ctx, fx + Math.cos(a) * 13, fy + Math.sin(a) * 6.5, 4, 2.4, "#7d756b");
+    }
+    ctx.fillStyle = "#4a2f1b";
+    ctx.fillRect(fx - 9, fy - 3, 18, 3);
+    for (let i = 0; i < 3; i++) {
+      const h = 12 + Math.sin(now / 90 + i * 2) * 4;
+      ctx.beginPath();
+      ctx.moveTo(fx - 7 + i * 5, fy);
+      ctx.quadraticCurveTo(fx - 5 + i * 5, fy - h * 0.6, fx - 3.5 + i * 5, fy - h);
+      ctx.quadraticCurveTo(fx - 2 + i * 5, fy - h * 0.5, fx + i * 5, fy);
+      ctx.fillStyle = i === 1 ? "#ffd35a" : "#ff8a1f";
+      ctx.fill();
+    }
+  };
+  return [
+    { depth: tent.x + tent.y + 0.6, draw: tentDraw },
+    { depth: fire.x + fire.y, draw: fireDraw },
+    { depth: at.x + at.y + 1.2, draw: (ctx) => crate(ctx, at.x - 0.2, at.y + 1.8) },
+    { depth: at.x + at.y + 1.6, draw: (ctx) => woodpile(ctx, at.x + 1.8, at.y - 0.4) },
+  ];
+}
