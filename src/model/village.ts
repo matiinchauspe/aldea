@@ -1,4 +1,5 @@
 import type { Board } from "./board";
+import type { Sheet } from "./sheet";
 
 /** Tile coordinates on the ground plane; the skin decides how a tile is drawn. */
 export interface Plot {
@@ -6,16 +7,24 @@ export interface Plot {
   y: number;
 }
 
+export type Tier = "cabin" | "house" | "hall";
+
 export interface Workshop {
-  /** Tenaza's project string, the stable identity. `name` is only how it reads. */
+  /** The workshop sheet's table name when it has one, else Tenaza's project string: the stable identity. */
   project: string;
   name: string;
   plot: Plot;
+  inForge: boolean;
+  tier: Tier;
+  color?: string;
+  building?: string;
 }
 
 export interface Apprentice {
   id: string;
+  /** The workshop's `project` for `place: "workshop"`; Tenaza's own string in the Outskirts. */
   project: string;
+  place: "workshop" | "outskirts";
   ticket?: string;
   nameplate: string;
   role?: string;
@@ -25,12 +34,38 @@ export interface Apprentice {
 export interface Village {
   workshops: Workshop[];
   apprentices: Apprentice[];
+  outskirts: Plot;
 }
+
+/** Where each project stands, kept between runs: a new project never moves an existing one. */
+export type SlotBook = Record<string, Slot>;
+export interface Slot {
+  zone: "forge" | "ring";
+  index: number;
+}
+
+export interface Sources {
+  sheet: Sheet;
+  slots: SlotBook;
+  /** Commit counts by `owner/name`. */
+  commits: Record<string, number>;
+  /** Projects whose sessions run outside any git repo. */
+  outside: ReadonlySet<string>;
+}
+
+export const NO_SOURCES: Sources = { sheet: new Map(), slots: {}, commits: {}, outside: new Set() };
 
 /** Radius of the first ring, in tiles: clear of the Town Square, which spans about 5. */
 const FIRST_RING = 9;
 const RING_STEP = 7;
 const PLOT_SPACING = 7.5;
+
+const FORGE_COLUMNS = 4;
+const FORGE_CAPACITY = 8;
+const FORGE = { x0: -13, x1: 13, y0: -16.5, y1: -3.5 };
+
+const HOUSE_COMMITS = 200;
+const HALL_COMMITS = 1000;
 
 /** An unlabelled session reports its git root path; the workshop reads as the folder name. */
 export function projectName(project: string): string {
@@ -38,35 +73,120 @@ export function projectName(project: string): string {
   return parts.at(-1) ?? project;
 }
 
-export function plotFor(index: number): Plot {
-  let ring = 0;
-  let before = 0;
-  for (;;) {
+export function tierFor(commits: number | undefined): Tier {
+  if (commits === undefined || commits < HOUSE_COMMITS) return "cabin";
+  return commits < HALL_COMMITS ? "house" : "hall";
+}
+
+export function forgePlot(index: number): Plot {
+  return { x: -7.5 + (index % FORGE_COLUMNS) * 5, y: -11.5 + Math.floor(index / FORGE_COLUMNS) * 4 };
+}
+
+function* ringSlots(): Generator<{ plot: Plot; ring: number }> {
+  for (let ring = 0; ; ring++) {
     const radius = FIRST_RING + ring * RING_STEP;
     const capacity = Math.max(6, Math.floor((2 * Math.PI * radius) / PLOT_SPACING));
-    if (index < before + capacity) {
-      const angle = ((index - before) / capacity) * 2 * Math.PI - Math.PI / 2 + (ring % 2) * (Math.PI / capacity);
-      return { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius };
+    for (let i = 0; i < capacity; i++) {
+      const angle = (i / capacity) * 2 * Math.PI - Math.PI / 2 + (ring % 2) * (Math.PI / capacity);
+      const plot = { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius };
+      const inForge = plot.x > FORGE.x0 && plot.x < FORGE.x1 && plot.y > FORGE.y0 && plot.y < FORGE.y1;
+      if (!inForge) yield { plot, ring };
     }
-    before += capacity;
-    ring += 1;
   }
 }
 
-/** Sorted so the same board always yields the same village: a reload keeps every plot where it was. */
-export function buildVillage(board: Board): Village {
+function ringSlot(index: number): { plot: Plot; ring: number } {
+  let n = 0;
+  for (const slot of ringSlots()) if (n++ === index) return slot;
+  throw new Error("unreachable: the ring generator never ends");
+}
+
+export function ringPlot(index: number): Plot {
+  return ringSlot(index).plot;
+}
+
+export function slotPlot(slot: Slot): Plot {
+  return slot.zone === "forge" ? forgePlot(slot.index) : ringPlot(slot.index);
+}
+
+/** In name order so board order never matters. */
+export function assignSlots(book: SlotBook, wanted: { project: string; forge: boolean }[]): SlotBook {
+  const next: SlotBook = { ...book };
+  const taken = { forge: new Set<number>(), ring: new Set<number>() };
+  for (const slot of Object.values(next)) taken[slot.zone].add(slot.index);
+  const lowestFree = (zone: Slot["zone"]) => {
+    let index = 0;
+    while (taken[zone].has(index)) index++;
+    return index;
+  };
+  for (const { project, forge } of [...wanted].sort((a, b) => (a.project < b.project ? -1 : 1))) {
+    if (Object.hasOwn(next, project)) continue;
+    const forgeIndex = lowestFree("forge");
+    const zone = forge && forgeIndex < FORGE_CAPACITY ? "forge" : "ring";
+    const index = zone === "forge" ? forgeIndex : lowestFree("ring");
+    next[project] = { zone, index };
+    taken[zone].add(index);
+  }
+  return next;
+}
+
+/** Beyond the outermost ring in use, so growth pushes the Outskirts out rather than into a plot. */
+function outskirtsPlot(slots: SlotBook): Plot {
+  let outer = 0;
+  for (const slot of Object.values(slots)) if (slot.zone === "ring") outer = Math.max(outer, ringSlot(slot.index).ring);
+  const radius = FIRST_RING + outer * RING_STEP + 12;
+  const angle = (3 * Math.PI) / 4;
+  return { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius };
+}
+
+function sheetKey(project: string, sheet: Sheet): string | undefined {
+  if (sheet.has(project)) return project;
+  const folder = projectName(project);
+  return sheet.has(folder) ? folder : undefined;
+}
+
+/** Sorted so the same inputs always yield the same village: a reload keeps every plot where it was. */
+export function buildVillage(board: Board, sources: Sources = NO_SOURCES): Village {
+  const { sheet } = sources;
   const live = board.sessions.filter((session) => session.endedAt === undefined);
-  const projects = [...new Set(live.map((session) => session.project))].sort();
-  const workshops = projects.map((project, index) => ({
-    project,
-    name: projectName(project),
-    plot: plotFor(index),
-  }));
-  const apprentices = live.map((session) => {
-    const name = projectName(session.project);
+
+  const home = new Map<string, { key: string; outskirts: boolean }>();
+  for (const session of live) {
+    const key = sheetKey(session.project, sheet);
+    if (key !== undefined) home.set(session.project, { key, outskirts: false });
+    else if (sources.outside.has(session.project)) home.set(session.project, { key: session.project, outskirts: true });
+    else home.set(session.project, { key: session.project, outskirts: false });
+  }
+
+  const keys = new Set<string>(sheet.keys());
+  for (const { key, outskirts } of home.values()) if (!outskirts) keys.add(key);
+  const slots = assignSlots(
+    sources.slots,
+    [...keys].map((project) => ({ project, forge: sheet.get(project)?.forge ?? false })),
+  );
+
+  const workshops: Workshop[] = [...keys].sort().map((project) => {
+    const entry = sheet.get(project);
+    const slot = slots[project]!;
+    const commits = entry?.repo === undefined ? undefined : sources.commits[entry.repo];
+    return {
+      project,
+      name: sheet.has(project) ? project : projectName(project),
+      plot: slotPlot(slot),
+      inForge: slot.zone === "forge",
+      tier: tierFor(commits),
+      color: entry?.color,
+      building: entry?.building,
+    };
+  });
+
+  const apprentices: Apprentice[] = live.map((session) => {
+    const { key, outskirts } = home.get(session.project)!;
+    const name = outskirts ? projectName(session.project) : sheet.has(key) ? key : projectName(key);
     return {
       id: session.id,
-      project: session.project,
+      project: key,
+      place: outskirts ? "outskirts" : "workshop",
       ticket: session.ticket,
       nameplate: session.ticket ? `${session.ticket} · ${name}` : name,
       role: session.role,
@@ -74,5 +194,6 @@ export function buildVillage(board: Board): Village {
     };
   });
   apprentices.sort((a, b) => a.id.localeCompare(b.id));
-  return { workshops, apprentices };
+
+  return { workshops, apprentices, outskirts: outskirtsPlot(slots) };
 }
