@@ -132,7 +132,7 @@ export function createWorkshopService(options: WorkshopOptions) {
     }
   }
 
-  return {
+  const service = {
     async workshop(
       snapshot: Snapshot,
       project: string | undefined,
@@ -213,6 +213,20 @@ export function createWorkshopService(options: WorkshopOptions) {
       }
     },
 
+    /** Reads the panels' cached sources, so the top bar costs no extra `gh` or Linear calls. */
+    async totals(snapshot: Snapshot): Promise<{ pulls: number; tickets: number }> {
+      const payloads = await Promise.all(snapshot.village.workshops.map((w) => service.workshop(snapshot, w.project, false)));
+      const sum = <T,>(source: Source<T[]>) => (source.status === "ok" ? source.items.length : 0);
+      let pulls = 0;
+      let tickets = 0;
+      for (const payload of payloads) {
+        if (!payload) continue;
+        pulls += sum(payload.pulls);
+        tickets += sum(payload.tickets);
+      }
+      return { pulls, tickets };
+    },
+
     /** The name is matched against the real listing, never joined into a path. */
     baton(file: string): string | undefined {
       if (workspace === undefined || !BATON_FILE.test(file)) return undefined;
@@ -221,4 +235,5 @@ export function createWorkshopService(options: WorkshopOptions) {
       return readFileSync(join(dir, file), "utf8");
     },
   };
+  return service;
 }

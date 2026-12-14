@@ -76,6 +76,13 @@ describe("workshop panel data", () => {
     expect(files).toEqual(["handoff-stray.md"]);
   });
 
+  test("totals sum open tickets and open PRs over every workshop, an unavailable source counting zero", async () => {
+    const totals = await service({ workspace: workspace() }).totals(
+      snapshot('[yunque]\ntickets = "artifacts:yunque"\nrepo = "o/y"\n'),
+    );
+    expect(totals).toEqual({ pulls: 0, tickets: 1 });
+  });
+
   test("an unknown workshop is undefined", async () => {
     expect(await service({}).workshop(snapshot(""), "nope", false)).toBeUndefined();
   });
