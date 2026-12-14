@@ -257,3 +257,40 @@ describe("SSE framing", () => {
     expect(frameData(": keep-alive")).toBeUndefined();
   });
 });
+
+describe("the workshop endpoints", () => {
+  function withWorkspace() {
+    const root = tempHome();
+    mkdirSync(join(root, ".yun", "handoffs"), { recursive: true });
+    writeFileSync(join(root, ".yun", "handoffs", "handoff-yunque-x.md"), "# Handoff: x\n\n## Marching order\n\n1. Go\n");
+    const running = startServer({ port: 0, tenazaUrl: fakeTenaza(), page: new Response("page"), retryMs: 20, workshop: { workspace: root } });
+    cleanup.push(running.stop);
+    return `http://127.0.0.1:${running.server.port}`;
+  }
+
+  async function workshop(base: string, query: string) {
+    const deadline = Date.now() + 3000;
+    for (;;) {
+      const response = await fetch(`${base}/api/workshop${query}`);
+      if (response.status !== 503 || Date.now() > deadline) return response;
+      await Bun.sleep(30);
+    }
+  }
+
+  test("serves a project's notebook once Tenaza's board has arrived, and 404s an unknown one", async () => {
+    const base = withWorkspace();
+    const found = await workshop(base, "?project=yunque");
+    expect(found.status).toBe(200);
+    const payload = (await found.json()) as { notebook: { efforts: { items: { file: string; firstStep: string }[] } } };
+    expect(payload.notebook.efforts.items).toMatchObject([{ file: "handoff-yunque-x.md", firstStep: "Go" }]);
+    expect((await workshop(base, "?project=nope")).status).toBe(404);
+  });
+
+  test("serves a baton whole, refuses a path, and refuses a foreign Origin", async () => {
+    const base = withWorkspace();
+    expect(await (await fetch(`${base}/api/baton?file=handoff-yunque-x.md`)).text()).toContain("Marching order");
+    expect((await fetch(`${base}/api/baton?file=..%2Fsecret.md`)).status).toBe(404);
+    expect((await fetch(`${base}/api/baton?file=handoff-yunque-x.md`, { headers: { origin: "http://evil.example" } })).status).toBe(403);
+    expect((await fetch(`${base}/api/workshop?project=yunque`, { headers: { origin: "http://evil.example" } })).status).toBe(403);
+  });
+});

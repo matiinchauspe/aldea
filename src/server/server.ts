@@ -1,6 +1,7 @@
 import { parseResize } from "../terminal/protocol";
 import type { TerminalHost, TerminalViewer } from "../terminal/host";
 import { watchBoard } from "./tenaza";
+import { createWorkshopService, type WorkshopOptions } from "./workshop";
 import { createWorld, type VillageMessage, type WorldOptions } from "./world";
 
 export type { VillageMessage };
@@ -16,6 +17,7 @@ export interface ServerOptions {
   retryMs?: number;
   /** The village's other sources; without them the village is Tenaza's board alone. */
   world?: Pick<WorldOptions, "home" | "commitCount" | "pollMs">;
+  workshop?: WorkshopOptions;
 }
 
 interface TerminalSocket {
@@ -46,6 +48,7 @@ export function startServer(options: ServerOptions) {
     for (const client of clients) client.enqueue(frame);
   };
 
+  const workshops = createWorkshopService(options.workshop ?? {});
   const stop = new AbortController();
   const world = createWorld({ ...options.world, onChange: publish });
   void watchBoard(
@@ -61,7 +64,7 @@ export function startServer(options: ServerOptions) {
     options.retryMs,
   );
 
-  const server = Bun.serve<TerminalSocket, "/" | "/api/terminals" | "/api/terminal" | "/api/village">({
+  const server = Bun.serve<TerminalSocket, "/" | "/api/terminals" | "/api/terminal" | "/api/village" | "/api/workshop" | "/api/baton">({
     hostname: "127.0.0.1",
     port: options.port,
     development: options.development,
@@ -81,6 +84,19 @@ export function startServer(options: ServerOptions) {
         const windowId = new URL(request.url).searchParams.get("window");
         if (!windowId) return new Response("Missing window", { status: 400 });
         if (!server.upgrade(request, { data: { windowId } })) return new Response("Expected a websocket", { status: 426 });
+      },
+      "/api/workshop": async (request) => {
+        if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });
+        const snapshot = world.snapshot();
+        if (!snapshot) return new Response("Tenaza is down", { status: 503 });
+        const params = new URL(request.url).searchParams;
+        const payload = await workshops.workshop(snapshot, params.get("project") ?? undefined, params.has("refresh"));
+        return payload ? Response.json(payload) : new Response("No such workshop", { status: 404 });
+      },
+      "/api/baton": (request) => {
+        if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });
+        const text = workshops.baton(new URL(request.url).searchParams.get("file") ?? "");
+        return text === undefined ? new Response("No such baton", { status: 404 }) : new Response(text, { headers: { "content-type": "text/plain; charset=utf-8" } });
       },
       "/api/village": (request) => {
         if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });

@@ -49,6 +49,7 @@ export function createWorld(options: WorldOptions) {
   let board: Board | undefined;
   let sheet: Sheet = new Map();
   let sheetError: SheetError | undefined;
+  let latest: { village: Village; board: Board; sheet: Sheet } | undefined;
 
   function loadSheet() {
     if (home === undefined) return;
@@ -86,6 +87,7 @@ export function createWorld(options: WorldOptions) {
         }
       }
     }
+    latest = { village, board, sheet };
     onChange({ status: "up", village, ...(sheetError ? { sheetError } : {}) });
   }
 
@@ -135,7 +137,10 @@ export function createWorld(options: WorldOptions) {
     /** Without this the poll republishes a village from a board Tenaza has stopped serving. */
     setDown() {
       board = undefined;
+      latest = undefined;
     },
+    /** Undefined while Tenaza is down, so the workshop route answers 503. */
+    snapshot: () => latest,
     stop() {
       clearInterval(poll);
       watcher?.close();

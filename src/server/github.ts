@@ -24,3 +24,25 @@ export const ghCommitCount: CommitCounter = async (repo) => {
     return undefined;
   }
 };
+
+/** Throws a short reason on failure, so the panel can say why the PRs are unavailable. */
+export type PullLister = (repo: string) => Promise<unknown>;
+
+export const ghPulls: PullLister = async (repo) => {
+  let proc: ReturnType<typeof Bun.spawn>;
+  try {
+    proc = Bun.spawn(
+      ["gh", "pr", "list", "--repo", repo, "--state", "open", "--limit", "50", "--json", "number,title,url,isDraft,labels,statusCheckRollup"],
+      { stdout: "pipe", stderr: "pipe", timeout: 20_000 },
+    );
+  } catch {
+    throw new Error("gh is not installed");
+  }
+  const [out, err, code] = await Promise.all([
+    new Response(proc.stdout as ReadableStream).text(),
+    new Response(proc.stderr as ReadableStream).text(),
+    proc.exited,
+  ]);
+  if (code !== 0) throw new Error(err.trim().split("\n")[0] || `gh exited ${code}`);
+  return JSON.parse(out) as unknown;
+};
