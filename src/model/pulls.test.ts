@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { parsePulls, summarizeChecks } from "./pulls";
+import { parsePulls, refusal, summarizeChecks, type Pull } from "./pulls";
 
 const run = (status: string, conclusion: string, extra: Record<string, unknown> = {}) => ({
   __typename: "CheckRun",
@@ -72,5 +72,31 @@ describe("parsePulls", () => {
 
   test("anything that is not a list is no pulls", () => {
     expect(parsePulls({ message: "Not Found" })).toEqual([]);
+  });
+});
+
+describe("refusal", () => {
+  const pull = (over: Partial<Pull>): Pull => ({
+    number: 1,
+    title: "t",
+    url: "u",
+    draft: false,
+    checks: "pass",
+    fragua: "none",
+    labels: [],
+    ...over,
+  });
+
+  test("a merge needs every check green and a PR that is not a draft", () => {
+    expect(refusal(pull({}), "merge")).toBeUndefined();
+    for (const checks of ["pending", "fail", "none"] as const) {
+      expect(refusal(pull({ checks }), "merge")).toBe(`checks are ${checks}`);
+    }
+    expect(refusal(pull({ draft: true }), "merge")).toBe("the PR is a draft");
+  });
+
+  test("sending to Fragua is refused only when the label is already there, and ignores the checks", () => {
+    expect(refusal(pull({ checks: "fail" }), "fragua")).toBeUndefined();
+    expect(refusal(pull({ labels: ["agent:review"] }), "fragua")).toBe("agent:review is already on the PR");
   });
 });

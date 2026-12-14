@@ -10,6 +10,9 @@ export interface Pull {
   labels: string[];
 }
 
+/** Adding this label is what starts a Fragua run. */
+export const FRAGUA_LABEL = "agent:review";
+
 const FAILED = new Set(["FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE", "ERROR"]);
 const PASSED = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
 /** Fragua's workflow is `agent-review`; the check's own name varies with the repo's job label. */
@@ -70,4 +73,16 @@ export function parsePulls(json: unknown): Pull[] {
     });
   }
   return pulls.sort((a, b) => b.number - a.number);
+}
+
+export type PullAction = "fragua" | "merge";
+
+export function refusal(pull: Pull, action: PullAction): string | undefined {
+  if (action === "merge") {
+    if (pull.draft) return "the PR is a draft";
+    if (pull.checks !== "pass") return `checks are ${pull.checks}`;
+    return undefined;
+  }
+  // GitHub fires no event for a label that is already there, so adding it again would silently do nothing.
+  return pull.labels.includes(FRAGUA_LABEL) ? `${FRAGUA_LABEL} is already on the PR` : undefined;
 }
