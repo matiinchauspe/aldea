@@ -1,5 +1,9 @@
 const en = {
   townSquare: "Town Square",
+  forge: "The Forge",
+  outskirts: "Outskirts",
+  sheetProblem: "The workshop sheet has a problem",
+  sheetLine: "line",
   connecting: "Connecting to aldea…",
   tenazaDownTitle: "Tenaza is not running",
   tenazaDownHint: "aldea draws the sessions Tenaza reports. Start the Tenaza daemon and the village appears.",
@@ -15,6 +19,10 @@ export type Key = keyof typeof en;
 
 const es: Record<Key, string> = {
   townSquare: "Plaza",
+  forge: "La Herrería",
+  outskirts: "Afueras",
+  sheetProblem: "La hoja de talleres tiene un problema",
+  sheetLine: "línea",
   connecting: "Conectando con aldea…",
   tenazaDownTitle: "Tenaza no está corriendo",
   tenazaDownHint: "aldea dibuja las sesiones que reporta Tenaza. Levantá el daemon de Tenaza y aparece la aldea.",

@@ -3,7 +3,7 @@ import { t, type Lang } from "../../i18n";
 import type { Village } from "../../model/village";
 import { drawVillage, type Size } from "./draw";
 
-const EMPTY: Village = { workshops: [], apprentices: [] };
+const EMPTY: Village = { workshops: [], apprentices: [], outskirts: { x: 0, y: 28 } };
 
 export function VillageCanvas({ village, lang }: { village: Village | undefined; lang: Lang }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -27,7 +27,11 @@ export function VillageCanvas({ village, lang }: { village: Village | undefined;
     canvas.width = Math.round(size.width * dpr);
     canvas.height = Math.round(size.height * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    drawVillage(ctx, village ?? EMPTY, size, t(lang, "townSquare"));
+    drawVillage(ctx, village ?? EMPTY, size, {
+      square: t(lang, "townSquare"),
+      forge: t(lang, "forge"),
+      outskirts: t(lang, "outskirts"),
+    });
   }, [village, lang, size]);
 
   return <canvas ref={ref} />;

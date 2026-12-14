@@ -53,6 +53,15 @@ export function App() {
       </header>
       <main className="world">
         <VillageCanvas village={village} lang={lang} />
+        {state.status === "up" && state.sheetError && (
+          <div className="sheet-error" role="alert">
+            <b>{t(lang, "sheetProblem")}</b>
+            <span>
+              {state.sheetError.line !== undefined && `${t(lang, "sheetLine")} ${state.sheetError.line}: `}
+              {state.sheetError.message}
+            </span>
+          </div>
+        )}
         {state.status === "connecting" && (
           <div className="notice">
             <p>{t(lang, "connecting")}</p>
