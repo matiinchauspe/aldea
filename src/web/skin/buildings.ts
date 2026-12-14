@@ -1,0 +1,402 @@
+import type { Workshop } from "../../model/village";
+import { lerp, noise, shade, workshopColor } from "./colors";
+import { iso, type Pt } from "./iso";
+import { footprintOf, styleFor, type Footprint, type Style } from "./layout";
+
+type Ctx = CanvasRenderingContext2D;
+type Face = (u: number, v: number) => Pt;
+
+const STUB = 9;
+const ROOF_LIFT = 44;
+const OUTLINE = "rgba(30,18,10,.45)";
+
+export interface BuildingLook {
+  /** 0 closed, 1 fully cut away. */
+  open: number;
+  lit: boolean;
+  lod: boolean;
+  highlight: "none" | "hover" | "selected";
+  occupants: number;
+}
+
+export const colorOf = (workshop: Workshop) => workshop.color ?? workshopColor(workshop.project);
+
+function fp(ctx: Ctx, pts: Pt[], fill: string | CanvasGradient | null, stroke?: string, lw = 1) {
+  ctx.beginPath();
+  pts.forEach(([px, py], i) => (i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
+  ctx.closePath();
+  if (fill) {
+    ctx.fillStyle = fill;
+    ctx.fill();
+  }
+  if (stroke) {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = lw;
+    ctx.stroke();
+  }
+}
+
+function ellipse(ctx: Ctx, x: number, y: number, rx: number, ry: number, fill: string) {
+  ctx.beginPath();
+  ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+  ctx.fillStyle = fill;
+  ctx.fill();
+}
+
+function seg(ctx: Ctx, a: Pt, b: Pt) {
+  ctx.moveTo(a[0], a[1]);
+  ctx.lineTo(b[0], b[1]);
+}
+
+const lp = (a: Pt, b: Pt, t: number): Pt => [lerp(a[0], b[0], t), lerp(a[1], b[1], t)];
+
+function solid(ctx: Ctx, x: number, y: number, z: number, w: number, d: number, h: number, color: string) {
+  const edge = "rgba(0,0,0,.25)";
+  fp(ctx, [iso(x, y + d, z), iso(x + w, y + d, z), iso(x + w, y + d, z + h), iso(x, y + d, z + h)], shade(color, 0.92), edge);
+  fp(ctx, [iso(x + w, y, z), iso(x + w, y + d, z), iso(x + w, y + d, z + h), iso(x + w, y, z + h)], shade(color, 0.7), edge);
+  fp(ctx, [iso(x, y, z + h), iso(x + w, y, z + h), iso(x + w, y + d, z + h), iso(x, y + d, z + h)], shade(color, 1.12), edge);
+}
+
+const faceY = (x0: number, y: number): Face => (u, v) => iso(x0 + u, y, v);
+const faceX = (x: number, y0: number): Face => (u, v) => iso(x, y0 + u, v);
+
+function texture(ctx: Ctx, pf: Face, U: number, V: number, tex: Style["tex"], f: number) {
+  ctx.beginPath();
+  if (tex === "stone") {
+    ctx.strokeStyle = "rgba(40,25,15,.2)";
+    ctx.lineWidth = 1;
+    let row = 0;
+    for (let v = 0; v < V; v += 8, row++) {
+      seg(ctx, pf(0, v), pf(U, v));
+      for (let u = (row % 2) * 0.32; u < U; u += 0.64) seg(ctx, pf(u, v), pf(u, Math.min(V, v + 8)));
+    }
+    ctx.stroke();
+  } else if (tex === "plank") {
+    ctx.strokeStyle = "rgba(0,0,0,.22)";
+    ctx.lineWidth = 1;
+    for (let u = 0.26; u < U; u += 0.26) seg(ctx, pf(u, 0), pf(u, V));
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.strokeStyle = "rgba(255,240,220,.55)";
+    ctx.lineWidth = 2.5;
+    seg(ctx, pf(0, V - 2), pf(U, V - 2));
+    seg(ctx, pf(0.05, 0), pf(0.05, V));
+    seg(ctx, pf(U - 0.05, 0), pf(U - 0.05, V));
+    ctx.stroke();
+  } else if (tex === "timber") {
+    ctx.strokeStyle = shade("#5a3b24", f);
+    ctx.lineWidth = 3;
+    const n = Math.max(2, Math.round(U / 1.1));
+    seg(ctx, pf(0, 2), pf(U, 2));
+    seg(ctx, pf(0, V * 0.52), pf(U, V * 0.52));
+    seg(ctx, pf(0, V - 1.5), pf(U, V - 1.5));
+    for (let i = 0; i <= n; i++) seg(ctx, pf((U * i) / n, 0), pf((U * i) / n, V));
+    for (let i = 0; i < n; i++) {
+      if (i % 2) seg(ctx, pf((U * i) / n, V * 0.52), pf((U * (i + 1)) / n, V - 1.5));
+      else seg(ctx, pf((U * i) / n, V - 1.5), pf((U * (i + 1)) / n, V * 0.52));
+    }
+    ctx.stroke();
+  } else {
+    ctx.strokeStyle = "rgba(120,100,70,.35)";
+    ctx.lineWidth = 4;
+    seg(ctx, pf(0, 3), pf(U, 3));
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.strokeStyle = "rgba(255,255,255,.35)";
+    ctx.lineWidth = 3;
+    seg(ctx, pf(0, V - 2), pf(U, V - 2));
+    ctx.stroke();
+  }
+}
+
+function face(ctx: Ctx, pf: Face, U: number, V: number, color: string, tex: Style["tex"] | undefined, f: number, lod: boolean) {
+  const pts = [pf(0, 0), pf(U, 0), pf(U, V), pf(0, V)];
+  fp(ctx, pts, shade(color, f));
+  if (lod) {
+    fp(ctx, pts, null, OUTLINE);
+    return;
+  }
+  if (V > 5 && tex) {
+    ctx.save();
+    fp(ctx, pts, null);
+    ctx.clip();
+    texture(ctx, pf, U, V, tex, f);
+    ctx.restore();
+  }
+  const g0 = pf(0, 0);
+  const g1 = pf(0, Math.min(V, 10));
+  const gr = ctx.createLinearGradient(g0[0], g0[1], g1[0], g1[1]);
+  gr.addColorStop(0, "rgba(0,0,0,.22)");
+  gr.addColorStop(1, "rgba(0,0,0,0)");
+  fp(ctx, [pf(0, 0), pf(U, 0), pf(U, Math.min(V, 10)), pf(0, Math.min(V, 10))], gr);
+  fp(ctx, pts, null, OUTLINE);
+}
+
+function windowOn(ctx: Ctx, pf: Face, u: number, w: number, v0: number, v1: number, lit: boolean) {
+  fp(ctx, [pf(u - 0.06, v0 - 2), pf(u + w + 0.06, v0 - 2), pf(u + w + 0.06, v1 + 2), pf(u - 0.06, v1 + 2)], "#4a3020");
+  fp(ctx, [pf(u, v0), pf(u + w, v0), pf(u + w, v1), pf(u, v1)], lit ? "#ffc060" : "#2c3442");
+  ctx.beginPath();
+  ctx.strokeStyle = "#4a3020";
+  ctx.lineWidth = 1.5;
+  seg(ctx, pf(u + w / 2, v0), pf(u + w / 2, v1));
+  seg(ctx, pf(u, (v0 + v1) / 2), pf(u + w, (v0 + v1) / 2));
+  ctx.stroke();
+}
+
+function doorOn(ctx: Ctx, pf: Face, u: number, w: number, h: number) {
+  fp(ctx, [pf(u - 0.07, 0), pf(u + w + 0.07, 0), pf(u + w + 0.07, h + 3), pf(u - 0.07, h + 3)], "#3b2616");
+  fp(ctx, [pf(u, 0), pf(u + w, 0), pf(u + w, h), pf(u, h)], "#5a3a22");
+  ctx.beginPath();
+  ctx.strokeStyle = "rgba(0,0,0,.3)";
+  ctx.lineWidth = 1;
+  for (let i = 1; i < 4; i++) seg(ctx, pf(u + (w * i) / 4, 0), pf(u + (w * i) / 4, h));
+  ctx.stroke();
+  const knob = pf(u + w * 0.8, h * 0.45);
+  ellipse(ctx, knob[0], knob[1], 1.6, 1.6, "#e8c26a");
+}
+
+function slope(ctx: Ctx, e0: Pt, e1: Pt, r1: Pt, r0: Pt, color: string, f: number, lod: boolean) {
+  fp(ctx, [e0, e1, r1, r0], shade(color, f), "rgba(25,12,6,.5)");
+  if (lod) return;
+  const rows = 7;
+  ctx.beginPath();
+  ctx.strokeStyle = "rgba(0,0,0,.2)";
+  ctx.lineWidth = 1;
+  for (let i = 1; i < rows; i++) seg(ctx, lp(e0, r0, i / rows), lp(e1, r1, i / rows));
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.strokeStyle = "rgba(255,255,255,.18)";
+  ctx.lineWidth = 2;
+  seg(ctx, e0, e1);
+  ctx.stroke();
+}
+
+function roof(ctx: Ctx, f: Footprint, style: Style, color: string, lod: boolean) {
+  const { x, y, w, d, H, rh } = f;
+  const o = 0.28;
+  const top = H + rh;
+  if (style.roof === "gableX") {
+    slope(ctx, iso(x - o, y - o, H - 4), iso(x + w, y - o, H - 4), iso(x + w, y + d / 2, top), iso(x - o, y + d / 2, top), color, 0.72, lod);
+    fp(ctx, [iso(x + w, y, H), iso(x + w, y + d, H), iso(x + w, y + d / 2, top - 1)], shade(style.wall, style.kind === "hall" ? 0.85 : 0.68), OUTLINE);
+    slope(ctx, iso(x - o, y + d + o, H - 4), iso(x + w, y + d + o, H - 4), iso(x + w, y + d / 2, top), iso(x - o, y + d / 2, top), color, 1, lod);
+    ctx.beginPath();
+    ctx.strokeStyle = shade(color, 0.55);
+    ctx.lineWidth = 3;
+    seg(ctx, iso(x - o, y + d / 2, top), iso(x + w, y + d / 2, top));
+    ctx.stroke();
+  } else {
+    const apex = iso(x + w / 2, y + d / 2, top);
+    const e = (a: number, b: number) => iso(a, b, H - 4);
+    slope(ctx, e(x - o, y - o), e(x + w + o, y - o), apex, apex, color, 0.8, lod);
+    slope(ctx, e(x - o, y + d + o), e(x - o, y - o), apex, apex, color, 0.9, lod);
+    slope(ctx, e(x - o, y + d + o), e(x + w + o, y + d + o), apex, apex, color, 1, lod);
+    slope(ctx, e(x + w + o, y + d + o), e(x + w + o, y - o), apex, apex, color, 0.7, lod);
+  }
+}
+
+function chimney(ctx: Ctx, f: Footprint, cx: number, cy: number) {
+  const s = 0.22;
+  const top = f.H + f.rh * 0.6;
+  solid(ctx, cx - s, cy - s, f.H - 6, 2 * s, 2 * s, top - f.H + 22, "#8a5a44");
+  solid(ctx, cx - s - 0.05, cy - s - 0.05, top + 14, 2 * s + 0.1, 2 * s + 0.1, 5, "#6b4434");
+}
+
+function flag(ctx: Ctx, at: Pt, color: string) {
+  ctx.strokeStyle = "#2b2b2b";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(at[0], at[1]);
+  ctx.lineTo(at[0], at[1] - 30);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(at[0], at[1] - 30);
+  ctx.quadraticCurveTo(at[0] + 9, at[1] - 31, at[0] + 19, at[1] - 27);
+  ctx.lineTo(at[0] + 19, at[1] - 19);
+  ctx.quadraticCurveTo(at[0] + 9, at[1] - 23, at[0], at[1] - 21);
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.strokeStyle = "rgba(0,0,0,.3)";
+  ctx.lineWidth = 1;
+  ctx.stroke();
+}
+
+/** Doors and windows sit on the +y wall, the one that faces the camera. */
+function decorate(ctx: Ctx, f: Footprint, style: Style, color: string, look: BuildingLook) {
+  const { x, y, w, d, H } = f;
+  const front = faceY(x, y + d);
+  const side = faceX(x + w, y);
+  const lit = look.lit;
+  const doorH = Math.min(24, H * 0.5);
+  doorOn(ctx, front, w / 2 - 0.35, 0.7, doorH);
+  const wv0 = H * 0.4;
+  const wv1 = H * 0.74;
+  if (style.kind === "barn") {
+    const u = w / 2 + 1;
+    windowOn(ctx, front, Math.min(w - 0.9, u), 0.5, wv0, wv1, lit);
+    windowOn(ctx, side, d / 2 - 0.25, 0.5, wv0, wv1, lit);
+  } else if (style.kind === "tower") {
+    windowOn(ctx, front, w / 2 - 0.22, 0.45, H * 0.62, H * 0.86, lit);
+    windowOn(ctx, side, d / 2 - 0.22, 0.45, H * 0.62, H * 0.86, lit);
+    windowOn(ctx, side, d / 2 - 0.22, 0.45, H * 0.22, H * 0.4, lit);
+  } else {
+    windowOn(ctx, front, 0.4, 0.55, wv0, wv1, lit);
+    windowOn(ctx, front, w - 0.95, 0.55, wv0, wv1, lit);
+    windowOn(ctx, side, d / 2 - 0.27, 0.55, wv0, wv1, lit);
+  }
+  // The one mark a Cabin and a Hall share.
+  const z = H * 0.66;
+  const p0 = iso(x + 0.5, y + d, z);
+  const p1 = iso(x + 0.5, y + d + 0.5, z);
+  ctx.strokeStyle = "#2b2520";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  seg(ctx, p0, p1);
+  ctx.stroke();
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.roundRect(p1[0] - 10, p1[1] + 3, 18, 12, 2);
+  ctx.fill();
+  ctx.strokeStyle = "#2b1a10";
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+}
+
+function floor(ctx: Ctx, f: Footprint, style: Style) {
+  const { x, y, w, d } = f;
+  const pts: Pt[] = [iso(x, y), iso(x + w, y), iso(x + w, y + d), iso(x, y + d)];
+  if (style.floor === "stone") {
+    const st = 0.7;
+    for (let i = 0; i < w / st; i++) {
+      for (let j = 0; j < d / st; j++) {
+        const x0 = x + i * st;
+        const y0 = y + j * st;
+        const x1 = Math.min(x + w, x0 + st);
+        const y1 = Math.min(y + d, y0 + st);
+        const v = noise(i * 13 + j * 7 + x);
+        fp(ctx, [iso(x0, y0), iso(x1, y0), iso(x1, y1), iso(x0, y1)], v < 0.33 ? "#8e8576" : v < 0.66 ? "#9a9081" : "#857c6e", "rgba(40,30,20,.4)");
+      }
+    }
+  } else {
+    fp(ctx, pts, "#b88a58");
+    ctx.save();
+    fp(ctx, pts, null);
+    ctx.clip();
+    ctx.beginPath();
+    ctx.strokeStyle = "rgba(70,40,15,.35)";
+    ctx.lineWidth = 1;
+    for (let yy = y + 0.28; yy < y + d; yy += 0.28) seg(ctx, iso(x, yy), iso(x + w, yy));
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function backWalls(ctx: Ctx, f: Footprint, style: Style, lod: boolean) {
+  const { x, y, w, d, H } = f;
+  const tex = style.kind === "forge" ? "stone" : "plaster";
+  face(ctx, faceX(x, y), d, H, style.inner, tex, 0.78, lod);
+  face(ctx, faceY(x, y), w, H, style.inner, tex, 0.95, lod);
+}
+
+function shelves(ctx: Ctx, f: Footprint) {
+  const { x, y } = f;
+  solid(ctx, x + 0.04, y + 0.3, 0, 0.32, 1.1, 36, "#6f4a2c");
+  const cols = ["#b0413e", "#2f6c8f", "#d9a441", "#4b8a4a", "#7a4f9a", "#c96f33"];
+  for (let r = 0; r < 3; r++) {
+    const z = 4 + r * 11;
+    for (let i = 0; i < 7; i++) {
+      const yy = y + 0.36 + i * 0.14;
+      const h = 7 + noise(i + r) * 2;
+      fp(ctx, [iso(x + 0.36, yy, z), iso(x + 0.36, yy + 0.11, z), iso(x + 0.36, yy + 0.11, z + h), iso(x + 0.36, yy, z + h)], cols[(i + r * 2) % cols.length]!);
+    }
+  }
+}
+
+function desk(ctx: Ctx, dx: number, dy: number, occupied: boolean) {
+  solid(ctx, dx - 0.45, dy - 0.3, 0, 0.9, 0.6, 13, "#8a5a34");
+  solid(ctx, dx - 0.34, dy - 0.22, 13, 0.08, 0.44, 2, "#333");
+  solid(ctx, dx - 0.3, dy - 0.22, 15, 0.06, 0.44, 11, "#2a2a2e");
+  if (!occupied) return;
+  const s0 = iso(dx - 0.24, dy - 0.19, 16.5);
+  const s1 = iso(dx - 0.24, dy + 0.19, 16.5);
+  const s2 = iso(dx - 0.24, dy + 0.19, 24.5);
+  const s3 = iso(dx - 0.24, dy - 0.19, 24.5);
+  fp(ctx, [s0, s1, s2, s3], "#86d6ff");
+}
+
+function interior(ctx: Ctx, f: Footprint, style: Style, occupants: number, lod: boolean) {
+  const { x, y, w, d } = f;
+  floor(ctx, f, style);
+  backWalls(ctx, f, style, lod);
+  const rug: Pt[] = [iso(x + w * 0.25, y + d * 0.45), iso(x + w * 0.8, y + d * 0.45), iso(x + w * 0.8, y + d * 0.95), iso(x + w * 0.25, y + d * 0.95)];
+  fp(ctx, rug, "rgba(150,50,40,.55)", "rgba(240,200,120,.5)", 2);
+  const cols = [x + 0.95, x + 0.95 + Math.max(0.9, Math.min(1.75, w - 2.1))];
+  const rows = [y + d * 0.33, y + d * 0.72];
+  const spots: Pt[] = [
+    [cols[0]!, rows[0]!],
+    [cols[1]!, rows[0]!],
+    [cols[0]!, rows[1]!],
+    [cols[1]!, rows[1]!],
+  ];
+  const items: { depth: number; draw: () => void }[] = [{ depth: x + y + 0.8, draw: () => shelves(ctx, f) }];
+  spots.forEach(([dx, dy], i) => items.push({ depth: dx + dy, draw: () => desk(ctx, dx, dy, i < occupants) }));
+  items.sort((a, b) => a.depth - b.depth).forEach((item) => item.draw());
+}
+
+export function outlineOf(workshop: Workshop, open: number): Pt[] {
+  const f = footprintOf(workshop);
+  const top = lerp(f.H + f.rh, 9, open);
+  const { x, y, w, d } = f;
+  return [iso(x, y, top), iso(x + w, y, top), iso(x + w, y, 0), iso(x + w, y + d, 0), iso(x, y + d, 0), iso(x, y + d, top)];
+}
+
+export const buildingDepth = (workshop: Workshop) => {
+  const f = footprintOf(workshop);
+  return f.x + f.y + Math.min(f.w, f.d);
+};
+
+export function drawBuilding(ctx: Ctx, workshop: Workshop, look: BuildingLook) {
+  const f = footprintOf(workshop);
+  const style = styleFor(workshop);
+  const color = colorOf(workshop);
+  const { x, y, w, d, H } = f;
+  const { open, lod } = look;
+  const wallH = lerp(H, STUB, open);
+
+  const ring: Pt[] = [iso(x - 0.3, y - 0.3), iso(x + w + 0.3, y - 0.3), iso(x + w + 0.3, y + d + 0.3), iso(x - 0.3, y + d + 0.3)];
+  if (look.highlight !== "none") {
+    fp(ctx, ring, null, look.highlight === "selected" ? "#f5c45e" : "rgba(255,245,220,.85)", look.highlight === "selected" ? 3 : 2);
+  }
+  if (open > 0.01) interior(ctx, f, style, look.occupants, lod);
+
+  face(ctx, faceY(x, y + d), w, wallH, style.wall, style.tex, 0.95, lod);
+  face(ctx, faceX(x + w, y), d, wallH, style.wall, style.tex, 0.74, lod);
+  if (open > 0.01) {
+    fp(ctx, [iso(x, y + d, wallH), iso(x + w, y + d, wallH), iso(x + w - 0.14, y + d - 0.14, wallH), iso(x, y + d - 0.14, wallH)], shade(style.wall, 1.18), "rgba(0,0,0,.35)");
+    fp(ctx, [iso(x + w, y, wallH), iso(x + w, y + d, wallH), iso(x + w - 0.14, y + d - 0.14, wallH), iso(x + w - 0.14, y, wallH)], shade(style.wall, 1.05), "rgba(0,0,0,.35)");
+  }
+
+  const decoAlpha = Math.max(0, Math.min(1, (1 - open) * 1.6 - 0.3));
+  if (decoAlpha > 0 && !lod) {
+    ctx.save();
+    ctx.globalAlpha = decoAlpha;
+    decorate(ctx, f, style, color, look);
+    ctx.restore();
+  }
+
+  if (open < 0.98) {
+    ctx.save();
+    ctx.globalAlpha = 1 - open;
+    ctx.translate(0, -open * ROOF_LIFT);
+    roof(ctx, f, style, color, lod);
+    if (style.kind !== "hall") chimney(ctx, f, x + w * 0.78, y + d * 0.3);
+    flag(ctx, iso(x + w * 0.22, y + d / 2, H + f.rh), color);
+    ctx.restore();
+  }
+}
+
+/** A lit window's glow on the ground it hangs over, drawn additively after the night tint. */
+export function windowGlows(workshop: Workshop): Pt[] {
+  const f = footprintOf(workshop);
+  return [iso(f.x + 0.7, f.y + f.d, f.H * 0.57), iso(f.x + f.w - 0.68, f.y + f.d, f.H * 0.57)];
+}
