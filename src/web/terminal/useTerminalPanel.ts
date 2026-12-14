@@ -21,5 +21,6 @@ export function useTerminalPanel() {
       // aldea's own server is unreachable; the village's connecting state already says so.
     }
   }, []);
-  return { open, select, close: useCallback(() => setOpen(undefined), []) };
+  const show = useCallback((window: TerminalWindow, title: string) => setOpen({ window, title }), []);
+  return { open, select, show, close: useCallback(() => setOpen(undefined), []) };
 }

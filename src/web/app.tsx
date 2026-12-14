@@ -163,6 +163,7 @@ export function App() {
             apprentices={village.apprentices.filter((a) => a.place === "workshop" && a.project === selection.project)}
             lang={lang}
             onSelectApprentice={terminal.select}
+            onCreated={terminal.show}
             onClose={() => setSelection(undefined)}
           />
         )}

@@ -3,8 +3,10 @@ import { t, type Key, type Lang } from "../../i18n";
 import type { Effort } from "../../model/notebook";
 import { refusal, type ChecksState, type Pull, type PullAction } from "../../model/pulls";
 import type { Source } from "../../model/source";
+import type { Ticket } from "../../model/tickets";
 import type { Apprentice } from "../../model/village";
 import type { WorkshopPayload } from "../../server/workshop";
+import type { TerminalWindow } from "../../terminal/host";
 import { useWorkshop, type Selection } from "./useWorkshop";
 
 interface Props {
@@ -13,6 +15,7 @@ interface Props {
   apprentices: Apprentice[];
   lang: Lang;
   onSelectApprentice(apprentice: Apprentice): void;
+  onCreated(window: TerminalWindow, title: string): void;
   onClose(): void;
 }
 
@@ -174,11 +177,69 @@ function PullRow({
   );
 }
 
+function TicketRow({
+  ticket,
+  project,
+  lang,
+  onCreated,
+}: {
+  ticket: Ticket;
+  project: string;
+  lang: Lang;
+  onCreated(window: TerminalWindow, title: string): void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | undefined>();
+
+  const create = async () => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      const response = await fetch("/api/apprentice", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ project, ticket: ticket.id }),
+      });
+      const body = (await response.json().catch(() => undefined)) as
+        | { window?: TerminalWindow; error?: string }
+        | undefined;
+      if (response.ok && body?.window) onCreated(body.window, ticket.id);
+      else setError(body?.error ?? String(response.status));
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <li>
+      <code>{ticket.id}</code>{" "}
+      {ticket.url ? (
+        <a href={ticket.url} target="_blank" rel="noreferrer">
+          {ticket.title}
+        </a>
+      ) : (
+        ticket.title
+      )}{" "}
+      <button disabled={busy} onClick={() => void create()}>
+        {t(lang, "createApprentice")}
+      </button>
+      {error && (
+        <p className="wp-unavailable" role="alert">
+          <b>{t(lang, "actionFailed")}</b> {error}
+        </p>
+      )}
+    </li>
+  );
+}
+
 function Panel({
   payload,
   apprentices,
   lang,
   onSelectApprentice,
+  onCreated,
   onChanged,
 }: Omit<Props, "selection" | "title" | "onClose"> & { payload: WorkshopPayload; onChanged(): void }) {
   const { notebook } = payload;
@@ -238,16 +299,7 @@ function Panel({
                 ) : (
                   <ul>
                     {tickets.map((ticket) => (
-                      <li key={ticket.id}>
-                        <code>{ticket.id}</code>{" "}
-                        {ticket.url ? (
-                          <a href={ticket.url} target="_blank" rel="noreferrer">
-                            {ticket.title}
-                          </a>
-                        ) : (
-                          ticket.title
-                        )}
-                      </li>
+                      <TicketRow key={ticket.id} ticket={ticket} project={payload.project!} lang={lang} onCreated={onCreated} />
                     ))}
                   </ul>
                 )
@@ -290,7 +342,7 @@ function Panel({
   );
 }
 
-export function WorkshopPanel({ selection, title, apprentices, lang, onSelectApprentice, onClose }: Props) {
+export function WorkshopPanel({ selection, title, apprentices, lang, onSelectApprentice, onCreated, onClose }: Props) {
   const { state, refresh } = useWorkshop(selection);
   return (
     <section className="workshop-panel" aria-label={title}>
@@ -311,6 +363,7 @@ export function WorkshopPanel({ selection, title, apprentices, lang, onSelectApp
             apprentices={apprentices}
             lang={lang}
             onSelectApprentice={onSelectApprentice}
+            onCreated={onCreated}
             onChanged={refresh}
           />
         )}
