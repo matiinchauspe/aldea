@@ -139,7 +139,7 @@ function outskirtsPlot(slots: SlotBook): Plot {
   return { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius };
 }
 
-function sheetKey(project: string, sheet: Sheet): string | undefined {
+export function sheetKey(project: string, sheet: Sheet): string | undefined {
   if (sheet.has(project)) return project;
   const folder = projectName(project);
   return sheet.has(folder) ? folder : undefined;

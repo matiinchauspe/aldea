@@ -7,6 +7,7 @@ export interface BoardSession {
   ticket?: string;
   role?: string;
   endedAt?: string;
+  lastEventTs?: string;
 }
 
 export interface Board {
@@ -29,6 +30,7 @@ export function parseBoard(value: unknown): Board | undefined {
       ticket: typeof s.ticket === "string" ? s.ticket : undefined,
       role: typeof s.role === "string" ? s.role : undefined,
       endedAt: typeof s.endedAt === "string" ? s.endedAt : undefined,
+      lastEventTs: typeof s.lastEventTs === "string" ? s.lastEventTs : undefined,
     });
   }
   return { sessions: kept };

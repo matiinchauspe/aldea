@@ -1,0 +1,88 @@
+import type { NextTicket } from "./notebook";
+
+export interface Ticket {
+  id: string;
+  title: string;
+  status: string;
+  url?: string;
+}
+
+export type Namespace = "decision" | "implementation";
+
+export interface ArtifactFile {
+  feature: string;
+  /** The folder decides the namespace: decisions live under `decisions/`, implementation tickets in the feature root. */
+  kind: Namespace | "map";
+  file: string;
+  text: string;
+}
+
+export interface FileTicket {
+  feature: string;
+  namespace: Namespace;
+  number: string;
+  title: string;
+  status: string;
+  blockedBy: string[];
+}
+
+const TERMINAL = new Set(["resolved", "out-of-scope"]);
+
+function field(text: string, name: string): string | undefined {
+  return text.match(new RegExp(`^\\**${name}:?\\**:?\\s*(.*)$`, "im"))?.[1]?.trim();
+}
+
+export function parseFileTicket(file: ArtifactFile): FileTicket | undefined {
+  if (file.kind === "map") return undefined;
+  const name = file.file.split("/").at(-1)!;
+  const number = name.match(/^(\d+)-/)?.[1];
+  if (number === undefined) return undefined;
+  const status = field(file.text, "Status")
+    ?.toLowerCase()
+    .match(/^[\w-]+/)?.[0];
+  if (status === undefined) return undefined;
+  const heading = file.text.split("\n").find((line) => line.startsWith("# "));
+  const title = heading ? heading.replace(/^#\s+\d+\s*[—–-]\s*/, "").trim() : name.replace(/\.md$/, "");
+  const blocked = field(file.text, "Blocked by") ?? "";
+  const blockedBy = /^none/i.test(blocked) ? [] : (blocked.match(/\b\d+\b/g) ?? []);
+  return { feature: file.feature, namespace: file.kind, number, title, status, blockedBy };
+}
+
+export function parseArtifacts(files: ArtifactFile[]): { tickets: FileTicket[]; charted: Set<string> } {
+  const charted = new Set(files.filter((f) => f.kind === "map").map((f) => f.feature));
+  const tickets = files.flatMap((f) => parseFileTicket(f) ?? []);
+  return { tickets, charted };
+}
+
+export function openTickets(tickets: FileTicket[]): Ticket[] {
+  return tickets
+    .filter((t) => t.status === "open")
+    .sort(
+      (a, b) =>
+        a.feature.localeCompare(b.feature) ||
+        a.namespace.localeCompare(b.namespace) ||
+        a.number.localeCompare(b.number),
+    )
+    .map((t) => ({
+      id: `${t.feature}/${t.namespace === "decision" ? "D" : ""}${t.number}`,
+      title: t.title,
+      status: t.status,
+    }));
+}
+
+/**
+ * Only decisions: the walk a map drives is over decisions, and an implementation ticket carries
+ * edges of its own kind.
+ */
+export function nextTakeable(tickets: FileTicket[], charted: ReadonlySet<string>): NextTicket | undefined {
+  const sorted = [...tickets].sort((a, b) => a.feature.localeCompare(b.feature) || a.number.localeCompare(b.number));
+  for (const ticket of sorted) {
+    if (ticket.namespace !== "decision" || ticket.status !== "open" || !charted.has(ticket.feature)) continue;
+    const blocked = ticket.blockedBy.some((n) => {
+      const blocker = tickets.find((t) => t.feature === ticket.feature && t.namespace === "decision" && t.number === n);
+      return blocker === undefined || !TERMINAL.has(blocker.status);
+    });
+    if (!blocked) return { feature: ticket.feature, number: ticket.number, title: ticket.title };
+  }
+  return undefined;
+}
