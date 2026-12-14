@@ -345,6 +345,19 @@ describe("the workshop endpoints", () => {
     expect((await workshop(base, "?project=nope")).status).toBe(404);
   });
 
+  test("serves the plates once the board has arrived, and refuses a foreign Origin", async () => {
+    const base = withWorkspace();
+    const deadline = Date.now() + 3000;
+    let response = await fetch(`${base}/api/plates`);
+    while (response.status === 503 && Date.now() < deadline) {
+      await Bun.sleep(30);
+      response = await fetch(`${base}/api/plates`);
+    }
+    expect(response.status).toBe(200);
+    expect(await response.json()).toBeObject();
+    expect((await fetch(`${base}/api/plates`, { headers: { origin: "http://evil.example" } })).status).toBe(403);
+  });
+
   test("serves a baton whole, refuses a path, and refuses a foreign Origin", async () => {
     const base = withWorkspace();
     expect(await (await fetch(`${base}/api/baton?file=handoff-yunque-x.md`)).text()).toContain("Marching order");

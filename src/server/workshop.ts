@@ -15,6 +15,7 @@ import type { Source } from "../model/source";
 import { nextTakeable, openTickets, parseArtifacts, type ArtifactFile, type Ticket } from "../model/tickets";
 import type { Board } from "../model/board";
 import type { Sheet } from "../model/sheet";
+import type { PlateFacts } from "../model/plates";
 import type { Village } from "../model/village";
 import type { PullActions, PullLister } from "./github";
 import { fetchOpenIssues, type Fetcher } from "./linear";
@@ -213,16 +214,27 @@ export function createWorkshopService(options: WorkshopOptions) {
       }
     },
 
-    /** Reads the panels' cached sources, so the top bar costs no extra `gh` or Linear calls. */
-    async totals(snapshot: Snapshot): Promise<{ pulls: number; tickets: number }> {
+    /** Reads the panels' cached sources, so the plates and the top bar cost no extra `gh` or Linear calls. */
+    async plates(snapshot: Snapshot): Promise<Record<string, PlateFacts>> {
       const payloads = await Promise.all(snapshot.village.workshops.map((w) => service.workshop(snapshot, w.project, false)));
-      const sum = <T,>(source: Source<T[]>) => (source.status === "ok" ? source.items.length : 0);
+      const plates: Record<string, PlateFacts> = {};
+      for (const payload of payloads) {
+        if (!payload?.project) continue;
+        plates[payload.project] = {
+          tickets: payload.tickets.status === "ok" ? payload.tickets.items.length : undefined,
+          pulls:
+            payload.pulls.status === "ok" ? payload.pulls.items.map(({ number, checks }) => ({ number, checks })) : [],
+        };
+      }
+      return plates;
+    },
+
+    async totals(snapshot: Snapshot): Promise<{ pulls: number; tickets: number }> {
       let pulls = 0;
       let tickets = 0;
-      for (const payload of payloads) {
-        if (!payload) continue;
-        pulls += sum(payload.pulls);
-        tickets += sum(payload.tickets);
+      for (const plate of Object.values(await service.plates(snapshot))) {
+        pulls += plate.pulls.length;
+        tickets += plate.tickets ?? 0;
       }
       return { pulls, tickets };
     },

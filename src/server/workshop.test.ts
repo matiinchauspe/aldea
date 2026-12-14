@@ -83,6 +83,19 @@ describe("workshop panel data", () => {
     expect(totals).toEqual({ pulls: 0, tickets: 1 });
   });
 
+  test("plates give each workshop its open-ticket count and its PRs with checks, from the same sources as the panel", async () => {
+    const plates = await service({
+      workspace: workspace(),
+      listPulls: async () => [{ number: 9, url: "u", title: "t", statusCheckRollup: [] }],
+    }).plates(snapshot('[yunque]\ntickets = "artifacts:yunque"\nrepo = "me/yunque"\n'));
+    expect(plates).toEqual({ yunque: { tickets: 1, pulls: [{ number: 9, checks: "none" }] } });
+  });
+
+  test("a source that cannot answer leaves its part of the plate empty instead of zero", async () => {
+    const plates = await service({}).plates(snapshot('[yunque]\ntickets = "artifacts:yunque"\nrepo = "me/yunque"\n'));
+    expect(plates).toEqual({ yunque: { tickets: undefined, pulls: [] } });
+  });
+
   test("an unknown workshop is undefined", async () => {
     expect(await service({}).workshop(snapshot(""), "nope", false)).toBeUndefined();
   });
