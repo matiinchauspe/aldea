@@ -4,15 +4,16 @@ import type { Apprentice, Village, Workshop } from "../../model/village";
 import { clampCamera, fitCamera, panBy, zoomAt, type Camera, type Size } from "./camera";
 import { hourOf, skyAt } from "./daylight";
 import { GroundBake } from "./ground";
-import { apprenticeSpots, entrance, islandBounds, islandRadius, villageBounds } from "./layout";
+import { apprenticeSpots, destinationOf, entrance, islandBounds, islandRadius, villageBounds } from "./layout";
 import { colorOf } from "./buildings";
 import { iso } from "./iso";
-import { advanceWalks, pruneWalks, type WalkState } from "./walks";
+import { roadsOf } from "./roads";
+import { advanceWalks, pruneWalks, type Seen, type WalkState } from "./walks";
 import { pick, reselect } from "./pick";
 import { stateOf } from "../../model/states";
 import { drawVillage, type Picks } from "./scene";
 
-const EMPTY: Village = { workshops: [], apprentices: [], outskirts: { x: 0, y: 28 } };
+const EMPTY: Village = { workshops: [], apprentices: [], outskirts: { x: 0, y: 28 }, rings: 1 };
 
 const DRAG_PX = 4;
 const OPEN_STEP = 0.12;
@@ -44,6 +45,7 @@ interface Live {
   picks: Picks;
   frame: number;
   walking: WalkState;
+  spots: Map<string, { x: number; y: number }>;
 }
 
 /** Keys typed into the terminal, a field or anything editable must never toggle the roofs. */
@@ -67,6 +69,7 @@ export function VillageCanvas({ village, lang, selected, onSelect, onSelectWorks
     picks: { people: [], buildings: [] },
     frame: 0,
     walking: { seen: undefined, walks: new Map() },
+    spots: new Map(),
   });
   const bake = useRef<GroundBake>(undefined);
   const callbacks = useRef({ onSelect, onSelectWorkshop });
@@ -127,7 +130,7 @@ export function VillageCanvas({ village, lang, selected, onSelect, onSelectWorks
       state.picks = drawVillage(
         ctx,
         current,
-        { open: state.open, hover: state.hover, selected: state.selected, walks: state.walking.walks, now },
+        { open: state.open, hover: state.hover, selected: state.selected, walks: state.walking.walks, spots: state.spots, now },
         {
           size,
           dpr,
@@ -137,6 +140,7 @@ export function VillageCanvas({ village, lang, selected, onSelect, onSelectWorks
           labels: {
             square: t(state.lang, "townSquare"),
             forge: t(state.lang, "forge"),
+            market: t(state.lang, "market"),
             outskirts: t(state.lang, "outskirts"),
             subtitle: t(state.lang, "villageSubtitle"),
             counts: `${current.apprentices.length} ${t(state.lang, "apprentices")} · ${current.workshops.length} ${t(state.lang, "workshops")}`,
@@ -197,13 +201,18 @@ export function VillageCanvas({ village, lang, selected, onSelect, onSelectWorks
     if (village) {
       const spots = apprenticeSpots(village);
       const workshops = new Map(village.workshops.map((w) => [w.project, w] as const));
-      const next = new Map<string, { apprentice: Apprentice; color: string; at: { x: number; y: number } }>();
+      const now = Date.now();
+      const next = new Map<string, Seen>();
+      state.spots = new Map();
       for (const apprentice of village.apprentices) {
-        const at = spots.get(apprentice.id);
+        const standing = spots.get(apprentice.id);
+        if (!standing) continue;
         const workshop = workshops.get(apprentice.project);
-        if (at) next.set(apprentice.id, { apprentice, at, color: workshop ? colorOf(workshop) : "#8a8178" });
+        const { at, key } = destinationOf(village, apprentice, standing, new Date(now), workshops);
+        state.spots.set(apprentice.id, at);
+        next.set(apprentice.id, { apprentice, at, dest: key, color: workshop ? colorOf(workshop) : "#8a8178" });
       }
-      state.walking = advanceWalks(state.walking, next, { x: 0, y: 0 }, entrance(village), Date.now());
+      state.walking = advanceWalks(state.walking, next, { x: 0, y: 0 }, entrance(village), now, roadsOf(village).route);
     }
     state.lang = lang;
     state.selected = selected;

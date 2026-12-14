@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { board } from "../../model/fixtures";
-import { buildVillage, type Workshop } from "../../model/village";
-import { entrance, footprintOf, islandRadius, SQUARE_HALF, squareSpot, standingSpot, styleFor, STYLES } from "./layout";
+import { buildVillage, NO_SOURCES, type Workshop } from "../../model/village";
+import { destinationOf, entrance, footprintOf, scaffoldSpot, islandRadius, SQUARE_HALF, squareSpot, standingSpot, styleFor, STYLES } from "./layout";
 
 const workshop = (over: Partial<Workshop>): Workshop => ({
   project: "yunque",
@@ -62,5 +62,32 @@ describe("the way in", () => {
     expect(gate.y).toBeGreaterThan(0);
     for (const w of village.workshops) expect(Math.hypot(gate.x, gate.y)).toBeGreaterThan(Math.hypot(w.plot.x, w.plot.y));
     expect(islandRadius(village)).toBeGreaterThan(Math.max(gate.x, gate.y));
+  });
+});
+
+describe("where an apprentice is", () => {
+  const live = buildVillage(
+    { sessions: [{ id: "a", project: "yunque", lastTool: { name: "Edit", ts: "t" }, lastEventTs: new Date().toISOString() }], policy: { stallMinutes: 30, contextThresholdTokens: 200000 } },
+    NO_SOURCES,
+  );
+  const workshops = new Map(live.workshops.map((w) => [w.project, w] as const));
+  const standing = { x: 1, y: 1 };
+
+  test("a working apprentice is at its scaffold, beside the building", () => {
+    const { at, key } = destinationOf(live, live.apprentices[0]!, standing, new Date(), workshops);
+    const w = live.workshops[0]!;
+    expect(key).toBe("scaffold:yunque#0");
+    expect(at.x).toBeGreaterThan(w.plot.x + footprintOf(w).w / 2);
+  });
+
+  test("a waiting apprentice stays at its door whatever its last tool was", () => {
+    const waiting = { ...live.apprentices[0]!, facts: { ...live.apprentices[0]!.facts, waitingForHuman: true } };
+    expect(destinationOf(live, waiting, standing, new Date(), workshops)).toEqual({ at: standing, key: "stand" });
+  });
+
+  test("scaffold spots do not stack", () => {
+    const w = live.workshops[0]!;
+    const spots = [0, 1, 2, 3, 4, 5].map((n) => scaffoldSpot(w, n));
+    for (let i = 0; i < spots.length; i++) for (let j = i + 1; j < spots.length; j++) expect(Math.hypot(spots[i]!.x - spots[j]!.x, spots[i]!.y - spots[j]!.y)).toBeGreaterThan(0.7);
   });
 });

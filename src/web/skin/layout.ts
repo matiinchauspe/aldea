@@ -1,4 +1,6 @@
-import type { Tier, Village, Workshop } from "../../model/village";
+import type { Apprentice, Tier, Village, Workshop } from "../../model/village";
+import type { Work } from "../../model/gathering";
+import { stateOf } from "../../model/states";
 import { hash } from "./colors";
 import { iso, type Rect } from "./iso";
 
@@ -64,6 +66,29 @@ export function standingSpot(workshop: Workshop, index: number): { x: number; y:
   const side = (index % 2) * 0.5;
   const front = workshop.plot.y + footprintOf(workshop).d / 2 + 0.9;
   return { x: workshop.plot.x + 0.3 + index * 0.6 + side, y: front + index * 0.6 - side };
+}
+
+export function scaffoldSpot(workshop: Workshop, n: number): { x: number; y: number } {
+  const f = footprintOf(workshop);
+  return { x: workshop.plot.x + f.w / 2 + 0.9 + Math.floor(n / 3) * 0.8, y: workshop.plot.y - f.d / 2 + 0.2 + (n % 3) * 0.8 };
+}
+
+export function workSpot(work: Work, workshop: Workshop | undefined): { x: number; y: number } | undefined {
+  if (work.at) return work.at;
+  return workshop ? scaffoldSpot(workshop, work.n) : undefined;
+}
+
+/** Tenaza's state wins over the tool: only a working apprentice is at its work. */
+export function destinationOf(
+  village: Village,
+  apprentice: Apprentice,
+  standing: { x: number; y: number },
+  now: Date,
+  workshops: ReadonlyMap<string, Workshop>,
+): { at: { x: number; y: number }; key: string } {
+  const work = apprentice.work && stateOf(apprentice, village, now) === "working" ? apprentice.work : undefined;
+  const at = work && workSpot(work, workshops.get(apprentice.project));
+  return at ? { at, key: `${work!.site}#${work!.n}` } : { at: standing, key: "stand" };
 }
 
 export function outskirtsSpot(at: { x: number; y: number }, index: number): { x: number; y: number } {
