@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { board } from "../../model/fixtures";
 import { buildVillage, type Workshop } from "../../model/village";
-import { entrance, footprintOf, islandRadius, standingSpot, styleFor, STYLES } from "./layout";
+import { entrance, footprintOf, islandRadius, SQUARE_HALF, squareSpot, standingSpot, styleFor, STYLES } from "./layout";
 
 const workshop = (over: Partial<Workshop>): Workshop => ({
   project: "yunque",
@@ -43,6 +43,14 @@ describe("standing spots", () => {
       const f = footprintOf(w);
       expect(standingSpot(w, 0).y).toBeGreaterThan(f.y + f.d);
     }
+  });
+});
+
+describe("the Town Square", () => {
+  test("a dozen apprentices waiting for a label all stand on the flagstones, each on its own spot", () => {
+    const spots = Array.from({ length: 12 }, (_, i) => squareSpot(i));
+    for (const spot of spots) expect(Math.max(Math.abs(spot.x), Math.abs(spot.y))).toBeLessThan(SQUARE_HALF);
+    expect(new Set(spots.map((s) => `${s.x},${s.y}`)).size).toBe(12);
   });
 });
 

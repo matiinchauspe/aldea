@@ -1,4 +1,4 @@
-import type { Board, Policy } from "./board";
+import type { Board, BoardSession, Policy } from "./board";
 import type { SessionStateFacts } from "./sessionstate";
 import type { Sheet } from "./sheet";
 
@@ -23,9 +23,9 @@ export interface Workshop {
 
 export interface Apprentice {
   id: string;
-  /** The workshop's `project` for `place: "workshop"`; Tenaza's own string in the Outskirts. */
+  /** The workshop's `project` for `place: "workshop"`; Tenaza's own string in the Outskirts and the Town Square. */
   project: string;
-  place: "workshop" | "outskirts";
+  place: "workshop" | "outskirts" | "square";
   ticket?: string;
   nameplate: string;
   role?: string;
@@ -55,9 +55,21 @@ export interface Sources {
   commits: Record<string, number>;
   /** Projects whose sessions run outside any git repo. */
   outside: ReadonlySet<string>;
+  /** Apprentices aldea started that Tenaza may not have a label for yet. */
+  spawns?: readonly Spawn[];
 }
 
-export const NO_SOURCES: Sources = { sheet: new Map(), slots: {}, commits: {}, outside: new Set() };
+/** One "+ Create apprentice" press, remembered until it expires. */
+export interface Spawn {
+  /** Where the window opened: an unlabelled session reports this as its project. */
+  dir: string;
+  project: string;
+  ticket: string;
+  /** Every live session when the window opened, so only a newcomer can be the one it started. */
+  before: readonly string[];
+}
+
+export const NO_SOURCES: Sources = { sheet: new Map(), slots: {}, commits: {}, outside: new Set(), spawns: [] };
 
 /** Radius of the first ring, in tiles: clear of the Town Square, which spans about 5. */
 const FIRST_RING = 9;
@@ -149,13 +161,47 @@ export function sheetKey(project: string, sheet: Sheet): string | undefined {
   return sheet.has(folder) ? folder : undefined;
 }
 
+export function waitingSpawns(live: BoardSession[], spawns: readonly Spawn[]): Spawn[] {
+  const arrived = new Set<string>();
+  const waiting: Spawn[] = [];
+  for (const spawn of spawns) {
+    const before = new Set(spawn.before);
+    const labelled = live.find(
+      (s) => !before.has(s.id) && !arrived.has(s.id) && s.project === spawn.project && s.ticket === spawn.ticket,
+    );
+    if (labelled) arrived.add(labelled.id);
+    else waiting.push(spawn);
+  }
+  return waiting;
+}
+
+/**
+ * Tenaza's board does not say which tmux window a session runs in, so a session that has not labelled
+ * itself is matched to a spawn by directory and by being new. More newcomers than waiting spawns means
+ * one of them is someone else's, and none of them is held: a guess would leave a stranger in the Square.
+ */
+export function heldSessions(live: BoardSession[], spawns: readonly Spawn[]): Set<string> {
+  const waiting = waitingSpawns(live, spawns);
+  const held = new Set<string>();
+  for (const dir of new Set(waiting.map((spawn) => spawn.dir))) {
+    const here = waiting.filter((spawn) => spawn.dir === dir);
+    const known = new Set(here[0]!.before);
+    for (const spawn of here) for (const id of [...known]) if (!spawn.before.includes(id)) known.delete(id);
+    const newcomers = live.filter((s) => s.project === dir && s.ticket === undefined && !known.has(s.id));
+    if (newcomers.length <= here.length) for (const s of newcomers) held.add(s.id);
+  }
+  return held;
+}
+
 /** Sorted so the same inputs always yield the same village: a reload keeps every plot where it was. */
 export function buildVillage(board: Board, sources: Sources = NO_SOURCES): Village {
   const { sheet } = sources;
   const live = board.sessions.filter((session) => session.endedAt === undefined);
 
+  const held = heldSessions(live, sources.spawns ?? []);
   const home = new Map<string, { key: string; outskirts: boolean }>();
   for (const session of live) {
+    if (held.has(session.id)) continue;
     const key = sheetKey(session.project, sheet);
     if (key !== undefined) home.set(session.project, { key, outskirts: false });
     else if (sources.outside.has(session.project)) home.set(session.project, { key: session.project, outskirts: true });
@@ -185,14 +231,8 @@ export function buildVillage(board: Board, sources: Sources = NO_SOURCES): Villa
   });
 
   const apprentices: Apprentice[] = live.map((session) => {
-    const { key, outskirts } = home.get(session.project)!;
-    const name = outskirts ? projectName(session.project) : sheet.has(key) ? key : projectName(key);
-    return {
+    const common = {
       id: session.id,
-      project: key,
-      place: outskirts ? "outskirts" : "workshop",
-      ticket: session.ticket,
-      nameplate: session.ticket ? `${session.ticket} · ${name}` : name,
       role: session.role,
       parentId: session.parentId,
       facts: {
@@ -201,6 +241,18 @@ export function buildVillage(board: Board, sources: Sources = NO_SOURCES): Villa
         lastEventTs: session.lastEventTs,
       },
       contextTokens: session.contextTokens,
+    };
+    if (held.has(session.id)) {
+      return { ...common, project: session.project, place: "square" as const, nameplate: projectName(session.project) };
+    }
+    const { key, outskirts } = home.get(session.project)!;
+    const name = outskirts ? projectName(session.project) : sheet.has(key) ? key : projectName(key);
+    return {
+      ...common,
+      project: key,
+      place: outskirts ? ("outskirts" as const) : ("workshop" as const),
+      ticket: session.ticket,
+      nameplate: session.ticket ? `${session.ticket} · ${name}` : name,
     };
   });
   apprentices.sort((a, b) => a.id.localeCompare(b.id));

@@ -211,3 +211,46 @@ describe("parseBoard", () => {
     expect(parseBoard("x")).toBeUndefined();
   });
 });
+
+describe("an apprentice aldea started", () => {
+  const ROOT = "/work/yunque-root";
+  const spawn = { dir: ROOT, project: "reservee", ticket: "res/4", before: ["old"] };
+  const session = (id: string, project: string, ticket?: string) => ({ id, project, ticket });
+  const sheet = `[reservee]\ntickets = "artifacts:reservee"\n`;
+  const village = (sessions: ReturnType<typeof session>[], spawns = [spawn]) =>
+    buildVillage({ sessions }, sources(sheet, { spawns, outside: new Set() }));
+
+  test("waits in the Town Square, not at the default project's workshop, until its label arrives", () => {
+    const waiting = village([session("new", ROOT)]);
+    expect(waiting.apprentices.find((a) => a.id === "new")).toMatchObject({ place: "square", project: ROOT });
+    expect(waiting.workshops.map((w) => w.project)).toEqual(["reservee"]);
+  });
+
+  test("walks to its workshop once the label arrives", () => {
+    const labelled = village([session("old", ROOT), session("new", "reservee", "res/4")]);
+    expect(labelled.apprentices.find((a) => a.id === "new")).toMatchObject({ place: "workshop", project: "reservee" });
+    expect(labelled.workshops.map((w) => w.project).sort()).toEqual([ROOT, "reservee"].sort());
+  });
+
+  test("a session that was already there before the window opened is not held", () => {
+    const only = village([session("old", ROOT)]);
+    expect(only.apprentices[0]).toMatchObject({ place: "workshop", project: ROOT });
+    expect(only.workshops.map((w) => w.project)).toContain(ROOT);
+  });
+
+  test("more newcomers than windows means someone else's session is among them, so none is held", () => {
+    const crowded = village([session("a", ROOT), session("b", ROOT)]);
+    expect(crowded.apprentices.map((a) => a.place)).toEqual(["workshop", "workshop"]);
+  });
+
+  test("a window that has not produced a session yet shows nothing", () => {
+    expect(village([]).apprentices).toEqual([]);
+  });
+
+  test("two windows for one ticket each wait for their own session", () => {
+    const twice = [spawn, { ...spawn, before: ["old"] }];
+    const one = village([session("old", ROOT), session("x", "reservee", "res/4"), session("y", ROOT)], twice);
+    expect(one.apprentices.find((a) => a.id === "y")?.place).toBe("square");
+    expect(one.apprentices.find((a) => a.id === "x")?.place).toBe("workshop");
+  });
+});

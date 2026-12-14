@@ -71,6 +71,13 @@ export function outskirtsSpot(at: { x: number; y: number }, index: number): { x:
   return { x: at.x - 1.5 + index * 0.6 + side, y: at.y - 1.5 + index * 0.6 - side };
 }
 
+/** Rows of six, so a crowd waiting for labels stays inside the Square's flagstones. */
+export function squareSpot(index: number): { x: number; y: number } {
+  const col = index % 6;
+  const row = Math.floor(index / 6);
+  return { x: -1.8 + col * 0.7, y: -0.9 + row * 0.8 + (col % 2) * 0.4 };
+}
+
 /** The scene and the camera both read this, so they never disagree. */
 export function apprenticeSpots(village: Village): Map<string, { x: number; y: number }> {
   const workshops = new Map(village.workshops.map((w) => [w.project, w] as const));
@@ -79,10 +86,15 @@ export function apprenticeSpots(village: Village): Map<string, { x: number; y: n
   for (const apprentice of village.apprentices) {
     const workshop = apprentice.place === "workshop" ? workshops.get(apprentice.project) : undefined;
     if (apprentice.place === "workshop" && !workshop) continue;
-    const place = workshop ? workshop.project : "\0outskirts";
+    const place = workshop ? workshop.project : `\0${apprentice.place}`;
     const index = byPlace.get(place) ?? 0;
     byPlace.set(place, index + 1);
-    spots.set(apprentice.id, workshop ? standingSpot(workshop, index) : outskirtsSpot(village.outskirts, index));
+    const spot = workshop
+      ? standingSpot(workshop, index)
+      : apprentice.place === "square"
+        ? squareSpot(index)
+        : outskirtsSpot(village.outskirts, index);
+    spots.set(apprentice.id, spot);
   }
   return spots;
 }
