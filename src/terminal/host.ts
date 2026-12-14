@@ -1,0 +1,34 @@
+export interface TerminalWindow {
+  /** Stable for the window's life; an index would renumber when a neighbour closes. */
+  id: string;
+  name: string;
+  command: string;
+  /** The window's current directory, the only thing that ties it to a Tenaza project today. */
+  path: string;
+}
+
+export interface TerminalViewer {
+  write(input: string | Uint8Array): void;
+  resize(cols: number, rows: number): void;
+  close(): void;
+}
+
+export interface ViewerEvents {
+  onData(bytes: Uint8Array): void;
+  /** The viewer's terminal ended, whether the program exited or `close` was called. */
+  onExit(): void;
+}
+
+export interface OpenWindow {
+  name: string;
+  cwd: string;
+  command: string;
+}
+
+/** tmux is the only adapter in v1; Orca plugs in here later. */
+export interface TerminalHost {
+  windows(): Promise<TerminalWindow[]>;
+  open(window: OpenWindow): Promise<TerminalWindow>;
+  /** Rejects when the window is gone. A viewer never changes what another client of the host shows. */
+  attach(windowId: string, events: ViewerEvents): Promise<TerminalViewer>;
+}

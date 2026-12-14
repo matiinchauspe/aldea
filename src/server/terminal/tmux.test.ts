@@ -1,0 +1,122 @@
+import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { KEYS } from "../../terminal/keys";
+import type { TerminalHost, TerminalViewer } from "../../terminal/host";
+import { createTmuxHost } from "./tmux";
+
+// Its own tmux server: the human's default server and sessions are never touched.
+const socket = `aldea-test-${process.pid}`;
+const host = createTmuxHost({ session: "aldea", socket });
+const tmux = (...args: string[]) => Bun.spawnSync(["tmux", "-L", socket, ...args]).stdout.toString().trim();
+
+setDefaultTimeout(20_000);
+
+const closers: (() => void)[] = [];
+afterAll(() => {
+  for (const close of closers) close();
+  tmux("kill-server");
+});
+
+async function until(check: () => boolean, what: string) {
+  for (let i = 0; i < 100; i++) {
+    if (check()) return;
+    await Bun.sleep(50);
+  }
+  throw new Error(`timed out waiting for ${what}`);
+}
+
+async function watch(target: TerminalHost, windowId: string) {
+  let output = "";
+  const viewer: TerminalViewer = await target.attach(windowId, {
+    onData: (bytes) => (output += new TextDecoder().decode(bytes)),
+    onExit: () => {},
+  });
+  closers.push(viewer.close);
+  return { viewer, seen: () => output };
+}
+
+/** Raw mode and no echo: the program shows exactly the bytes that reached it, control bytes as ^X. */
+const ECHO_BYTES = `sh -c 'stty raw -echo; echo ready; cat -vt'`;
+
+describe("tmux adapter", () => {
+  test("opens a window running a command and streams its output", async () => {
+    const window = await host.open({ name: "hello", cwd: "/tmp", command: `sh -c 'echo hello-from-window; sleep 30'` });
+    expect(await host.windows()).toContainEqual(expect.objectContaining({ id: window.id, name: "hello" }));
+    const { seen } = await watch(host, window.id);
+    await until(() => seen().includes("hello-from-window"), "the window's output");
+  });
+
+  test("an unknown window is refused", async () => {
+    await expect(host.attach("@9999", { onData: () => {}, onExit: () => {} })).rejects.toThrow("no window");
+  });
+
+  test("every key button reaches the program as the bytes a terminal sends", async () => {
+    const window = await host.open({ name: "keys", cwd: "/tmp", command: ECHO_BYTES });
+    const { viewer, seen } = await watch(host, window.id);
+    await until(() => seen().includes("ready"), "the program to start");
+    const shown: Record<string, string> = {
+      Esc: "^[",
+      "↑": "^[[A",
+      "↓": "^[[B",
+      Enter: "^M",
+      Tab: "^I",
+      "Shift-Tab": "^[[Z",
+      Ctrl: "^C",
+    };
+    for (const key of KEYS) {
+      const before = seen().length;
+      viewer.write(key.bytes);
+      const expected = shown[key.label] ?? (key.label === "Ctrl-C" ? shown.Ctrl! : key.label);
+      await until(() => seen().slice(before).includes(expected), `${key.label} to reach the program`);
+    }
+  });
+
+  test("Ctrl-C interrupts the program", async () => {
+    const window = await host.open({
+      name: "interrupt",
+      cwd: "/tmp",
+      command: `sh -c 'trap "echo interrupted; sleep 30" INT; echo ready; while :; do sleep 0.05; done'`,
+    });
+    const { viewer, seen } = await watch(host, window.id);
+    await until(() => seen().includes("ready"), "the program to start");
+    viewer.write("\x03");
+    await until(() => seen().includes("interrupted"), "the interrupt");
+  });
+
+  test("resizing the viewer resizes the window in both columns and rows", async () => {
+    const window = await host.open({ name: "size", cwd: "/tmp", command: "sleep 60" });
+    const { viewer } = await watch(host, window.id);
+    // The status line takes a row of the client, so the window is `rows` or `rows - 1` tall.
+    const fits = (cols: number, rows: number) => {
+      const [width, height] = tmux("display-message", "-p", "-t", window.id, "#{window_width} #{window_height}").split(" ").map(Number);
+      return width === cols && (height === rows || height === rows - 1);
+    };
+    viewer.resize(100, 30);
+    await until(() => fits(100, 30), "100 columns by 30 rows");
+    viewer.resize(60, 12);
+    await until(() => fits(60, 12), "60 columns by 12 rows");
+  });
+
+  test("a viewer never moves the window another client shows, and leaves nothing behind", async () => {
+    const first = await host.open({ name: "first", cwd: "/tmp", command: "sleep 60" });
+    const second = await host.open({ name: "second", cwd: "/tmp", command: "sleep 60" });
+    tmux("select-window", "-t", `aldea:${first.id}`);
+    const terminal = Bun.spawn(["tmux", "-L", socket, "attach", "-t", "=aldea"], {
+      env: { ...process.env, TMUX: undefined },
+      terminal: { cols: 80, rows: 24, data: () => {} },
+    });
+    closers.push(() => terminal.kill());
+    const shown = () => tmux("display-message", "-p", "-t", "=aldea:", "#{window_id}");
+    await until(() => tmux("list-clients", "-t", "=aldea").length > 0, "the human's client");
+    expect(shown()).toBe(first.id);
+
+    const viewerSessions = () => tmux("list-sessions", "-F", "#{session_name}").split("\n").filter((n) => n.startsWith("aldea-web-")).length;
+    const before = viewerSessions();
+    const { viewer } = await watch(host, second.id);
+    await until(() => viewerSessions() === before + 1, "the viewer's session");
+    expect(shown()).toBe(first.id);
+
+    viewer.close();
+    await until(() => viewerSessions() === before, "the viewer's session to go");
+    expect(shown()).toBe(first.id);
+  });
+});
