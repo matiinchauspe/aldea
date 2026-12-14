@@ -211,7 +211,16 @@ function drawApprentice(ctx: CanvasRenderingContext2D, apprentice: Apprentice, a
   ctx.fillRect(px - 7, py - 35, 14, 3);
 }
 
-export function drawVillage(ctx: CanvasRenderingContext2D, village: Village, size: Size, labels: Labels) {
+/** An apprentice's clickable box in canvas pixels, listed back to front like the figures are drawn. */
+export interface Hit {
+  apprentice: Apprentice;
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+export function drawVillage(ctx: CanvasRenderingContext2D, village: Village, size: Size, labels: Labels): Hit[] {
   const { scale, origin } = fit(village, size);
   ctx.save();
   ctx.translate(size.width / 2, size.height / 2);
@@ -225,6 +234,7 @@ export function drawVillage(ctx: CanvasRenderingContext2D, village: Village, siz
   for (const workshop of village.workshops) {
     items.push({ depth: workshop.plot.x + workshop.plot.y, draw: () => drawWorkshop(ctx, workshop) });
   }
+  const hits: Hit[] = [];
   const byPlace = new Map<string, number>();
   for (const apprentice of village.apprentices) {
     const workshop =
@@ -237,7 +247,12 @@ export function drawVillage(ctx: CanvasRenderingContext2D, village: Village, siz
     const [px, py] = iso(spot.x, spot.y);
     items.push({
       depth: spot.x + spot.y,
-      draw: () => drawApprentice(ctx, apprentice, spot, colorOf(workshop, apprentice.project)),
+      draw: () => {
+        drawApprentice(ctx, apprentice, spot, colorOf(workshop, apprentice.project));
+        const x = size.width / 2 + scale * (px + origin[0]);
+        const y = size.height / 2 + scale * (py + origin[1]);
+        hits.push({ apprentice, left: x - 10 * scale, right: x + 10 * scale, top: y - 40 * scale, bottom: y + 4 * scale });
+      },
       plate: () => label(ctx, apprentice.nameplate, px, py - 62, "rgba(23,17,13,.85)", "#f3ead9", 11),
     });
   }
@@ -246,4 +261,5 @@ export function drawVillage(ctx: CanvasRenderingContext2D, village: Village, siz
   for (const item of items) item.plate?.();
 
   ctx.restore();
+  return hits;
 }

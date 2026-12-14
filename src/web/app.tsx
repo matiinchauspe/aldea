@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { loadLang, saveLang, t, type Lang } from "../i18n";
 import { VillageCanvas } from "./skin/canvas";
+import { TerminalPanel } from "./terminal/TerminalPanel";
+import { useTerminalPanel } from "./terminal/useTerminalPanel";
 import { useVillage } from "./useVillage";
 
 function storage(): Storage | undefined {
@@ -14,6 +16,7 @@ function storage(): Storage | undefined {
 export function App() {
   const [lang, setLang] = useState<Lang>(() => loadLang(storage()));
   const state = useVillage();
+  const terminal = useTerminalPanel();
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -52,7 +55,7 @@ export function App() {
         </div>
       </header>
       <main className="world">
-        <VillageCanvas village={village} lang={lang} />
+        <VillageCanvas village={village} lang={lang} onSelect={terminal.select} />
         {state.status === "up" && state.sheetError && (
           <div className="sheet-error" role="alert">
             <b>{t(lang, "sheetProblem")}</b>
@@ -80,6 +83,15 @@ export function App() {
           </div>
         )}
       </main>
+      {terminal.open && (
+        <TerminalPanel
+          key={terminal.open.window.id}
+          window={terminal.open.window}
+          title={terminal.open.title}
+          lang={lang}
+          onClose={terminal.close}
+        />
+      )}
     </div>
   );
 }

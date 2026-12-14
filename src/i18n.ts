@@ -12,6 +12,9 @@ const en = {
   workshops: "workshops",
   apprentices: "apprentices",
   language: "Language",
+  closeTerminal: "Close terminal",
+  terminalKeys: "Terminal keys",
+  terminalEnded: "This terminal ended.",
 } as const;
 
 export type Lang = "en" | "es";
@@ -31,6 +34,9 @@ const es: Record<Key, string> = {
   workshops: "talleres",
   apprentices: "aprendices",
   language: "Idioma",
+  closeTerminal: "Cerrar terminal",
+  terminalKeys: "Teclas de la terminal",
+  terminalEnded: "Esta terminal terminó.",
 };
 
 export const dictionary: Record<Lang, Record<Key, string>> = { en, es };
