@@ -11,6 +11,10 @@ export interface BoardSession {
   contextTokens?: number;
   turnWait?: { since: string };
   nativeWait?: { since: string };
+  /** Set by any tool's `PostToolUse`, so it sees Read and Edit, which `lastSignal` never does. */
+  lastTool?: { name: string; ts: string };
+  /** The last shell or MCP action: the only place a Bash command is visible. */
+  lastSignal?: { kind: "shell" | "mcp"; tool: string; command?: string };
 }
 
 /** The board carries no state, so these two numbers are what turn its timestamps into one. */
@@ -35,6 +39,17 @@ function parsePolicy(value: unknown): Policy | undefined {
   return { stallMinutes, contextThresholdTokens };
 }
 
+function parseLastTool(value: unknown): BoardSession["lastTool"] {
+  const { name, ts } = (value ?? {}) as Record<string, unknown>;
+  return typeof name === "string" && typeof ts === "string" ? { name, ts } : undefined;
+}
+
+function parseLastSignal(value: unknown): BoardSession["lastSignal"] {
+  const { kind, tool, command } = (value ?? {}) as Record<string, unknown>;
+  if ((kind !== "shell" && kind !== "mcp") || typeof tool !== "string") return undefined;
+  return { kind, tool, command: typeof command === "string" ? command : undefined };
+}
+
 export function parseBoard(value: unknown): Board | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   const sessions = (value as { sessions?: unknown }).sessions;
@@ -55,6 +70,8 @@ export function parseBoard(value: unknown): Board | undefined {
       contextTokens: typeof s.contextTokens === "number" ? s.contextTokens : undefined,
       turnWait: wait(s.turnWait),
       nativeWait: wait(s.nativeWait),
+      lastTool: parseLastTool(s.lastTool),
+      lastSignal: parseLastSignal(s.lastSignal),
     });
   }
   return { sessions: kept, policy: parsePolicy((value as { policy?: unknown }).policy) };

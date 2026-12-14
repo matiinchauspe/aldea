@@ -1,4 +1,5 @@
 import type { Board, BoardSession, Policy } from "./board";
+import { activityOf, type Activity } from "./activity";
 import { FIRST_RING, RING_STEP, ringPlot, ringSlot, type Plot } from "./rings";
 import type { SessionStateFacts } from "./sessionstate";
 import type { Sheet } from "./sheet";
@@ -27,6 +28,7 @@ export interface Apprentice {
   parentId?: string;
   facts: SessionStateFacts;
   contextTokens?: number;
+  activity?: Activity;
 }
 
 export interface Village {
@@ -50,6 +52,8 @@ export interface Sources {
   commits: Record<string, number>;
   outside: ReadonlySet<string>;
   spawns?: readonly Spawn[];
+  /** A tool the mapping does not name leaves the apprentice doing what it last showed. */
+  activities?: Readonly<Record<string, Activity>>;
 }
 
 /** One "+ Create apprentice" press, remembered until it expires. */
@@ -159,6 +163,13 @@ export function heldSessions(live: BoardSession[], spawns: readonly Spawn[]): Se
   return held;
 }
 
+function sessionActivity(session: BoardSession): Activity | undefined {
+  if (!session.lastTool) return undefined;
+  const signal = session.lastSignal;
+  const command = signal?.kind === "shell" && signal.tool === session.lastTool.name ? signal.command : undefined;
+  return activityOf(session.lastTool.name, command);
+}
+
 /** Sorted so the same inputs always yield the same village: a reload keeps every plot where it was. */
 export function buildVillage(board: Board, sources: Sources = NO_SOURCES): Village {
   const { sheet } = sources;
@@ -207,6 +218,7 @@ export function buildVillage(board: Board, sources: Sources = NO_SOURCES): Villa
         lastEventTs: session.lastEventTs,
       },
       contextTokens: session.contextTokens,
+      activity: sessionActivity(session) ?? sources.activities?.[session.id],
     };
     if (held.has(session.id)) {
       return { ...common, project: session.project, place: "square" as const, nameplate: projectName(session.project) };
