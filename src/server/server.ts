@@ -1,7 +1,7 @@
-import { buildVillage, type Village } from "../model/village";
 import { watchBoard } from "./tenaza";
+import { createWorld, type VillageMessage, type WorldOptions } from "./world";
 
-export type VillageMessage = { status: "up"; village: Village } | { status: "down" };
+export type { VillageMessage };
 
 export interface ServerOptions {
   port: number;
@@ -10,6 +10,8 @@ export interface ServerOptions {
   page: Bun.Serve.Routes<undefined, "/">["/"];
   development?: boolean;
   retryMs?: number;
+  /** The village's other sources; without them the village is Tenaza's board alone. */
+  world?: Pick<WorldOptions, "home" | "commitCount" | "pollMs">;
 }
 
 const HEARTBEAT_MS = 15_000;
@@ -35,11 +37,15 @@ export function startServer(options: ServerOptions) {
   };
 
   const stop = new AbortController();
+  const world = createWorld({ ...options.world, onChange: publish });
   void watchBoard(
     options.tenazaUrl,
     {
-      onBoard: (board) => publish({ status: "up", village: buildVillage(board) }),
-      onDown: () => publish({ status: "down" }),
+      onBoard: (board) => world.setBoard(board),
+      onDown: () => {
+        world.setDown();
+        publish({ status: "down" });
+      },
     },
     stop.signal,
     options.retryMs,
@@ -81,6 +87,7 @@ export function startServer(options: ServerOptions) {
     server,
     stop() {
       stop.abort();
+      world.stop();
       for (const client of clients) client.close();
       clients.clear();
       void server.stop(true);

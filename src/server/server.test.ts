@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Board } from "../model/board";
 import { board } from "../model/fixtures";
-import { startServer, type VillageMessage } from "./server";
+import { startServer, type ServerOptions, type VillageMessage } from "./server";
 import { frameData, takeFrames } from "./tenaza";
 
 const cleanup: (() => void)[] = [];
@@ -8,7 +12,7 @@ afterEach(() => {
   while (cleanup.length) cleanup.pop()!();
 });
 
-function fakeTenaza() {
+function fakeTenaza(frame: Board = board) {
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -17,7 +21,7 @@ function fakeTenaza() {
       if (new URL(request.url).pathname !== "/events") return new Response("no", { status: 404 });
       const body = new ReadableStream({
         start(controller) {
-          controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ v: 1, ...board })}\n\n`));
+          controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ v: 1, ...frame })}\n\n`));
         },
       });
       return new Response(body, { headers: { "content-type": "text/event-stream" } });
@@ -27,8 +31,8 @@ function fakeTenaza() {
   return `http://127.0.0.1:${server.port}`;
 }
 
-function aldea(tenazaUrl: string) {
-  const running = startServer({ port: 0, tenazaUrl, page: new Response("page"), retryMs: 20 });
+function aldea(tenazaUrl: string, world?: ServerOptions["world"]) {
+  const running = startServer({ port: 0, tenazaUrl, page: new Response("page"), retryMs: 20, world });
   cleanup.push(running.stop);
   return running.server;
 }
@@ -61,7 +65,7 @@ describe("server", () => {
     const message = await nextMessage(await fetch(`http://127.0.0.1:${server.port}/api/village`));
     expect(message.status).toBe("up");
     if (message.status !== "up") return;
-    expect(message.village.workshops.map((w) => w.name)).toEqual(["reservee", "tenaza", "yunque"]);
+    expect(message.village.workshops.map((w) => w.name)).toEqual(["tenaza", "yunque"]);
     expect(message.village.apprentices).toHaveLength(5);
   });
 
@@ -79,6 +83,86 @@ describe("server", () => {
     const own = await fetch(url, { headers: { origin: `http://127.0.0.1:${server.port}` } });
     expect(own.status).toBe(200);
     void own.body?.cancel();
+  });
+});
+
+function tempHome() {
+  const home = mkdtempSync(join(tmpdir(), "aldea-test-"));
+  cleanup.push(() => rmSync(home, { recursive: true, force: true }));
+  return home;
+}
+
+async function village(server: { port?: number }): Promise<VillageMessage> {
+  return nextMessage(await fetch(`http://127.0.0.1:${server.port}/api/village`));
+}
+
+describe("the workshop sheet", () => {
+  test("lays the village out from talleres.toml and counts commits into tiers", async () => {
+    const home = tempHome();
+    writeFileSync(
+      join(home, "talleres.toml"),
+      '[yunque]\nbarrio = "herreria"\nrepo = "me/yunque"\ncolor = "#3a7bd5"\n',
+    );
+    const server = aldea(fakeTenaza(), { home, commitCount: async () => 1500, pollMs: 20 });
+    const deadline = Date.now() + 3000;
+    let yunque;
+    while (Date.now() < deadline) {
+      const message = await village(server);
+      if (message.status === "up") yunque = message.village.workshops.find((w) => w.project === "yunque");
+      if (yunque?.tier === "hall") break;
+      await Bun.sleep(30);
+    }
+    expect(yunque).toMatchObject({ inForge: true, tier: "hall", color: "#3a7bd5" });
+  });
+
+  test("a malformed sheet is reported with its line, and the village still draws", async () => {
+    const home = tempHome();
+    writeFileSync(join(home, "talleres.toml"), '[yunque]\ncolor = "red"\n');
+    const message = await village(aldea(fakeTenaza(), { home }));
+    expect(message.status).toBe("up");
+    if (message.status !== "up") return;
+    expect(message.sheetError?.line).toBe(2);
+    expect(message.village.workshops.map((w) => w.name)).toEqual(["tenaza", "yunque"]);
+  });
+
+  test("a missing sheet is no error", async () => {
+    const message = await village(aldea(fakeTenaza(), { home: tempHome() }));
+    expect(message.status === "up" && message.sheetError).toBeFalsy();
+  });
+
+  test("a reload keeps every plot, and a new project never moves an existing one", async () => {
+    const home = tempHome();
+    const first = await village(aldea(fakeTenaza(), { home }));
+    if (first.status !== "up") throw new Error("down");
+    const plots = JSON.parse(readFileSync(join(home, "plots.json"), "utf8"));
+    expect(Object.keys(plots).sort()).toEqual(["tenaza", "yunque"]);
+
+    const grown: Board = { sessions: [{ id: "n", project: "aaa-new" }, ...board.sessions] };
+    const second = await village(aldea(fakeTenaza(grown), { home }));
+    if (second.status !== "up") throw new Error("down");
+    for (const w of first.village.workshops) {
+      expect(second.village.workshops.find((x) => x.project === w.project)?.plot).toEqual(w.plot);
+    }
+  });
+
+  test("a session in a plain folder with no repo goes to the Outskirts; a real repo root gets a workshop", async () => {
+    const home = tempHome();
+    const repo = join(home, "a-repo");
+    mkdirSync(join(repo, ".git"), { recursive: true });
+    const frame: Board = {
+      sessions: [
+        { id: "in", project: repo },
+        { id: "out", project: join(home, "plain-folder") },
+        { id: "none", project: "(sin proyecto)" },
+      ],
+    };
+    const message = await village(aldea(fakeTenaza(frame)));
+    if (message.status !== "up") throw new Error("down");
+    const place = (id: string) => message.village.apprentices.find((a) => a.id === id)?.place;
+    expect(place("in")).toBe("workshop");
+    expect(place("out")).toBe("outskirts");
+    expect(place("none")).toBe("outskirts");
+    expect(message.village.workshops.map((w) => w.name)).toEqual(["a-repo"]);
   });
 });
 
