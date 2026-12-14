@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Apprentice } from "../../model/village";
-import { advanceWalks, pruneWalks, walkAt, WALK_SPEED, type Route, type Seen, type Spot, type WalkState } from "./walks";
+import { advanceWalks, gaitAt, pruneWalks, walkAt, walkHeading, WALK_SPEED, type Route, type Seen, type Spot, type WalkState } from "./walks";
 
 const person = (id: string): Apprentice => ({ id, project: "p", place: "workshop", nameplate: id, facts: { ended: false, waitingForHuman: false } });
 const seen = (...ids: string[]) => new Map<string, Seen>(ids.map((id) => [id, { apprentice: person(id), color: "#fff", at: { x: 5, y: 6 }, dest: "stand" }]));
@@ -84,5 +84,70 @@ describe("apprentice walks", () => {
     const halfway = walkAt(second.walks.get("a")!, second.walks.get("a")!.duration / 2).at;
     const third = advance(second, to("b#0", { x: 0, y: 20 }), second.walks.get("a")!.duration / 2);
     expect(third.walks.get("a")!.path[0]).toEqual(halfway);
+  });
+
+  describe("trips", () => {
+    const worker = (activity: Apprentice["activity"]): Apprentice => ({ ...person("a"), activity });
+    const at = (apprentice: Apprentice, dest: string, spot: Spot) => new Map<string, Seen>([["a", { apprentice, color: "#fff", at: spot, dest }]]);
+
+    test("going out to a gathering site the apprentice carries its tool, not a load", () => {
+      const first = advance(empty, at(worker("read"), "stand", { x: 1, y: 1 }), 0);
+      const out = advance(first, at(worker("read"), "g.1#0", { x: 9, y: 9 }), 10).walks.get("a")!;
+      expect(out.trip).toEqual({ activity: "read", loaded: false });
+    });
+
+    test("coming home from a site the load rides along", () => {
+      const first = advance(empty, at(worker("web"), "p.1#0", { x: 9, y: 9 }), 0);
+      const back = advance(first, at(worker("web"), "stand", { x: 1, y: 1 }), 10).walks.get("a")!;
+      expect(back.trip).toEqual({ activity: "web", loaded: true });
+    });
+
+    test("planks ride the way out to the scaffold and the hammer comes back alone", () => {
+      const first = advance(empty, at(worker("edit"), "stand", { x: 1, y: 1 }), 0);
+      const out = advance(first, at(worker("edit"), "scaffold:p#0", { x: 2, y: 2 }), 10).walks.get("a")!;
+      expect(out.trip).toEqual({ activity: "edit", loaded: true });
+      const back = advance(advance(first, at(worker("edit"), "scaffold:p#0", { x: 2, y: 2 }), 0), at(worker("edit"), "stand", { x: 1, y: 1 }), 10).walks.get("a")!;
+      expect(back.trip).toEqual({ activity: "edit", loaded: false });
+    });
+
+    test("an apprentice turned round before it reached the site brings nothing home", () => {
+      const first = advance(empty, at(worker("read"), "stand", { x: 1, y: 1 }), 0);
+      const going = advance(first, at(worker("read"), "g.1#0", { x: 30, y: 30 }), 0);
+      const turned = advance(going, at(worker("read"), "stand", { x: 1, y: 1 }), 100).walks.get("a")!;
+      expect(turned.trip).toEqual({ activity: "read", loaded: false });
+    });
+
+    test("walking out of the village and a walk with no tool have no trip", () => {
+      const first = advance(empty, seen("a", "b"), 0);
+      expect(advance(first, seen("a"), 5).walks.get("b")!.trip).toBeUndefined();
+    });
+
+    test("a spot that merely shifts keeps the trip it was on", () => {
+      const first = advance(empty, at(worker("read"), "stand", { x: 1, y: 1 }), 0);
+      const going = advance(first, at(worker("read"), "g.1#0", { x: 9, y: 9 }), 0);
+      const shifted = advance(going, at(worker("read"), "g.1#0", { x: 9, y: 10 }), 10).walks.get("a")!;
+      expect(shifted.trip).toEqual({ activity: "read", loaded: false });
+    });
+  });
+
+  describe("heading and gait", () => {
+    const route = (path: Spot[]) => ({ apprentice: person("a"), color: "#fff", path, start: 0, duration: 10_000, leaving: false, dest: "x" });
+
+    test("the apprentice faces where it is going on the screen", () => {
+      expect(walkHeading(route([{ x: 0, y: 0 }, { x: 10, y: 10 }]), 1000)).toBe("front");
+      expect(walkHeading(route([{ x: 0, y: 0 }, { x: -10, y: -10 }]), 1000)).toBe("back");
+      expect(walkHeading(route([{ x: 0, y: 0 }, { x: 10, y: -10 }]), 1000)).toBe("right");
+      expect(walkHeading(route([{ x: 0, y: 0 }, { x: -10, y: 10 }]), 1000)).toBe("left");
+    });
+
+    test("at the end of the walk it keeps facing the way it came in", () => {
+      expect(walkHeading(route([{ x: 0, y: 0 }, { x: 10, y: -10 }]), 10_000)).toBe("right");
+    });
+
+    test("the gait advances with the distance covered", () => {
+      const walk = route([{ x: 0, y: 0 }, { x: 10, y: 0 }]);
+      expect(gaitAt(walk, 0)).toBe(0);
+      expect(gaitAt(walk, 2000)).toBeCloseTo(2 * gaitAt(walk, 1000), 9);
+    });
   });
 });

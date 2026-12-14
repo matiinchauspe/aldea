@@ -1,4 +1,6 @@
 import type { Apprentice } from "../../model/village";
+import { iso } from "./iso";
+import { directionOf, type Dir, type Trip } from "./pose";
 
 export interface Spot {
   x: number;
@@ -16,6 +18,7 @@ export interface Walk {
   duration: number;
   leaving: boolean;
   dest: string;
+  trip?: Trip;
 }
 
 function lengthOf(path: Spot[]): number {
@@ -63,6 +66,23 @@ function moved(was: Seen, now: Seen): boolean {
 
 export type Route = (from: Spot, to: Spot) => Spot[];
 
+const STAND = "stand";
+
+/**
+ * A load rides the way back from a gathering site, and planks ride the way out to a scaffold. The
+ * trip is only loaded on the way back if the apprentice got there: one turned round mid-walk has
+ * nothing yet.
+ */
+function tripOf(was: Seen, now: Seen, arrived: boolean): Trip | undefined {
+  if (now.dest !== STAND) {
+    const activity = now.apprentice.activity;
+    return activity && { activity, loaded: activity === "edit" };
+  }
+  const activity = was.apprentice.activity;
+  if (was.dest === STAND || !activity) return undefined;
+  return { activity, loaded: arrived && activity !== "edit" };
+}
+
 /** An ended session leaves the board, so its absence is what makes the apprentice walk out. */
 export function advanceWalks(state: WalkState, next: Map<string, Seen>, square: Spot, gate: Spot, now: number, route: Route): WalkState {
   const walks = new Map(state.walks);
@@ -78,7 +98,10 @@ export function advanceWalks(state: WalkState, next: Map<string, Seen>, square: 
       const walk = walks.get(id);
       const was = state.seen.get(id);
       if (!was) walks.set(id, { ...entry, ...walkTo(route(square, entry.at), now), leaving: false });
-      else if (moved(was, entry)) walks.set(id, { ...entry, ...walkTo(route(here(id, was), entry.at), now), leaving: false });
+      else if (moved(was, entry)) {
+        const arrived = !walk || walk.leaving || walkAt(walk, now).done;
+        walks.set(id, { ...entry, ...walkTo(route(here(id, was), entry.at), now), leaving: false, trip: tripOf(was, entry, arrived) });
+      }
       else if (walk) walks.set(id, { ...walk, path: [...walk.path.slice(0, -1), entry.at] });
     }
   }
@@ -88,3 +111,26 @@ export function advanceWalks(state: WalkState, next: Map<string, Seen>, square: 
 export function pruneWalks(walks: Map<string, Walk>, now: number): Map<string, Walk> {
   return new Map([...walks].filter(([, walk]) => !walkAt(walk, now).done));
 }
+
+const LOOK_AHEAD_MS = 150;
+
+export function walkHeading(walk: Walk, now: number): Dir {
+  const here = walkAt(walk, now).at;
+  const ahead = walkAt(walk, now + LOOK_AHEAD_MS).at;
+  let dx = ahead.x - here.x;
+  let dy = ahead.y - here.y;
+  if (Math.hypot(dx, dy) < 1e-6) {
+    const behind = walkAt(walk, now - LOOK_AHEAD_MS).at;
+    dx = here.x - behind.x;
+    dy = here.y - behind.y;
+  }
+  const [sx, sy] = iso(dx, dy);
+  return directionOf(sx, sy);
+}
+
+/** Tied to WALK_SPEED, so it matches the feet only on walks not stretched to MIN_WALK_MS. */
+export function gaitAt(walk: Walk, now: number): number {
+  return Math.max(0, (now - walk.start) / 1000) * WALK_SPEED * GAIT_PER_TILE;
+}
+
+const GAIT_PER_TILE = 3.4;
