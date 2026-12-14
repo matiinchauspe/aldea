@@ -4,8 +4,12 @@ import type { Apprentice, Village, Workshop } from "../../model/village";
 import { clampCamera, fitCamera, panBy, zoomAt, type Camera, type Size } from "./camera";
 import { hourOf, skyAt } from "./daylight";
 import { GroundBake } from "./ground";
-import { islandBounds, islandRadius, villageBounds } from "./layout";
+import { apprenticeSpots, entrance, islandBounds, islandRadius, villageBounds } from "./layout";
+import { colorOf } from "./buildings";
+import { iso } from "./iso";
+import { advanceWalks, pruneWalks, type WalkState } from "./walks";
 import { pick, reselect } from "./pick";
+import { stateOf } from "../../model/states";
 import { drawVillage, type Picks } from "./scene";
 
 const EMPTY: Village = { workshops: [], apprentices: [], outskirts: { x: 0, y: 28 } };
@@ -22,6 +26,8 @@ interface Props {
   onSelect?(apprentice: Apprentice): void;
   selected?: string;
   onSelectWorkshop?(workshop: Workshop | undefined): void;
+  /** `seq` changes on every jump, so asking for the same apprentice twice still re-centres. */
+  focus?: { id: string; seq: number };
 }
 
 interface Live {
@@ -37,14 +43,15 @@ interface Live {
   roofsOff: boolean;
   picks: Picks;
   frame: number;
+  walking: WalkState;
 }
 
 /** Keys typed into the terminal, a field or anything editable must never toggle the roofs. */
-function typing(target: EventTarget | null): boolean {
+export function typing(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest("input, textarea, select, [contenteditable], .xterm") !== null;
 }
 
-export function VillageCanvas({ village, lang, selected, onSelect, onSelectWorkshop }: Props) {
+export function VillageCanvas({ village, lang, selected, onSelect, onSelectWorkshop, focus }: Props) {
   const ref = useRef<HTMLCanvasElement>(null);
   const live = useRef<Live>({
     village: EMPTY,
@@ -59,6 +66,7 @@ export function VillageCanvas({ village, lang, selected, onSelect, onSelectWorks
     roofsOff: false,
     picks: { people: [], buildings: [] },
     frame: 0,
+    walking: { seen: undefined, walks: new Map() },
   });
   const bake = useRef<GroundBake>(undefined);
   const callbacks = useRef({ onSelect, onSelectWorkshop });
@@ -110,11 +118,16 @@ export function VillageCanvas({ village, lang, selected, onSelect, onSelectWorks
         if (next !== target) moving = true;
       }
 
+      const now = Date.now();
+      state.walking = { ...state.walking, walks: pruneWalks(state.walking.walks, now) };
+      const animating =
+        state.walking.walks.size > 0 || current.apprentices.some((a) => stateOf(a, current, new Date(now)) === "waiting");
+
       const camera = state.camera;
       state.picks = drawVillage(
         ctx,
         current,
-        { open: state.open, hover: state.hover, selected: state.selected },
+        { open: state.open, hover: state.hover, selected: state.selected, walks: state.walking.walks, now },
         {
           size,
           dpr,
@@ -130,7 +143,7 @@ export function VillageCanvas({ village, lang, selected, onSelect, onSelectWorks
           },
         },
       );
-      if (moving) schedule();
+      if (moving || animating) schedule();
     };
     const schedule = () => {
       if (state.frame === 0) state.frame = requestAnimationFrame(render);
@@ -181,10 +194,30 @@ export function VillageCanvas({ village, lang, selected, onSelect, onSelectWorks
     const state = live.current;
     state.village = village ?? EMPTY;
     state.hasVillage = village !== undefined;
+    if (village) {
+      const spots = apprenticeSpots(village);
+      const workshops = new Map(village.workshops.map((w) => [w.project, w] as const));
+      const next = new Map<string, { apprentice: Apprentice; color: string; at: { x: number; y: number } }>();
+      for (const apprentice of village.apprentices) {
+        const at = spots.get(apprentice.id);
+        const workshop = workshops.get(apprentice.project);
+        if (at) next.set(apprentice.id, { apprentice, at, color: workshop ? colorOf(workshop) : "#8a8178" });
+      }
+      state.walking = advanceWalks(state.walking, next, { x: 0, y: 0 }, entrance(village), Date.now());
+    }
     state.lang = lang;
     state.selected = selected;
     request.current();
   }, [village, lang, selected]);
+
+  useEffect(() => {
+    const state = live.current;
+    const spot = focus && apprenticeSpots(state.village).get(focus.id);
+    if (!spot || !state.camera) return;
+    const [x, y] = iso(spot.x, spot.y);
+    state.camera = clampCamera({ ...state.camera, x, y }, islandBounds(islandRadius(state.village)));
+    request.current();
+  }, [focus]);
 
   const at = (event: PointerEvent<HTMLCanvasElement>) => {
     const box = event.currentTarget.getBoundingClientRect();

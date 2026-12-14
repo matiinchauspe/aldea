@@ -1,3 +1,5 @@
+import type { SessionState } from "../../model/sessionstate";
+import { contextBarOf, stateOf } from "../../model/states";
 import type { Apprentice, Village, Workshop } from "../../model/village";
 import { buildingDepth, colorOf, drawBuilding, outlineOf, windowGlows } from "./buildings";
 import { toScreen, type Camera, type Size } from "./camera";
@@ -12,13 +14,13 @@ import {
   islandBounds,
   islandRadius,
   lanterns,
-  outskirtsSpot,
   OUTSKIRTS_HALF,
   SQUARE_HALF,
-  standingSpot,
+  apprenticeSpots,
 } from "./layout";
 import type { BuildingHit, PersonHit } from "./pick";
 import { paintGround, roadTo } from "./terrain";
+import { walkAt, type Walk } from "./walks";
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -34,6 +36,10 @@ export interface SceneState {
   open: ReadonlyMap<string, number>;
   hover?: string;
   selected?: string;
+  /** Only this map draws an apprentice walking out, since the village has dropped it. */
+  walks?: ReadonlyMap<string, Walk>;
+  /** Wall-clock ms, shared by the state ladder and the pulse phase. */
+  now?: number;
 }
 
 export interface View {
@@ -215,9 +221,23 @@ function drawSign(ctx: Ctx, gate: { x: number; y: number }, labels: Labels, scal
   ctx.restore();
 }
 
-function drawApprentice(ctx: Ctx, apprentice: Apprentice, at: { x: number; y: number }, color: string) {
+const PULSE_MS = 1400;
+/** The same "needs you" red Tenaza's context bar uses past the threshold. */
+const NEEDS_YOU = "#e5484d";
+
+function drawApprentice(ctx: Ctx, apprentice: Apprentice, at: { x: number; y: number }, color: string, state: SessionState, now: number) {
   const [px, py] = iso(at.x, at.y);
   const h = hash(apprentice.id);
+  if (state === "waiting") {
+    const phase = (now % PULSE_MS) / PULSE_MS;
+    ctx.beginPath();
+    ctx.ellipse(px, py, 11 + phase * 14, 5.5 + phase * 7, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = NEEDS_YOU;
+    ctx.globalAlpha = 1 - phase;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
   ctx.beginPath();
   ctx.ellipse(px, py, 9, 4.5, 0, 0, Math.PI * 2);
   ctx.fillStyle = "rgba(0,0,0,.25)";
@@ -238,6 +258,48 @@ function drawApprentice(ctx: Ctx, apprentice: Apprentice, at: { x: number; y: nu
   ctx.fill();
   ctx.fillStyle = color;
   ctx.fillRect(px - 7, py - 35, 14, 3);
+  if (state === "waiting") glyph(ctx, "!", px + 13, py - 44, NEEDS_YOU, "#fff");
+  else if (state === "stalled") glyph(ctx, "z", px + 13, py - 44, "#6b6f7a", "#f3ead9");
+}
+
+function glyph(ctx: Ctx, text: string, x: number, y: number, bg: string, fg: string) {
+  ctx.beginPath();
+  ctx.arc(x, y, 8, 0, Math.PI * 2);
+  ctx.fillStyle = bg;
+  ctx.fill();
+  ctx.fillStyle = fg;
+  ctx.font = "800 12px system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, x, y + 0.5);
+}
+
+const BAR_CELL_W = 5;
+const BAR_H = 5;
+
+function drawContextBar(ctx: Ctx, bar: NonNullable<ReturnType<typeof contextBarOf>>, cx: number, top: number) {
+  const { track, label: text } = bar;
+  const width = track.cells * BAR_CELL_W;
+  const left = cx - width / 2;
+  ctx.font = "600 10px system-ui, sans-serif";
+  const plateW = Math.max(width, ctx.measureText(text).width) + 12;
+  ctx.beginPath();
+  ctx.roundRect(cx - plateW / 2, top, plateW, BAR_H + 22, 6);
+  ctx.fillStyle = "rgba(23,17,13,.85)";
+  ctx.fill();
+  ctx.fillStyle = track.flagged ? NEEDS_YOU : "#f3ead9";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, cx, top + 8);
+  const y = top + 16;
+  for (let i = 0; i < track.cells; i++) {
+    const over = i >= track.thresholdCell;
+    const filled = over ? i - track.thresholdCell < track.overFilled : i < track.beforeFilled;
+    ctx.fillStyle = filled ? (over ? NEEDS_YOU : "#6fb46f") : "rgba(243,234,217,.18)";
+    ctx.fillRect(left + i * BAR_CELL_W, y, BAR_CELL_W - 1, BAR_H);
+  }
+  ctx.fillStyle = "#f5c45e";
+  ctx.fillRect(left + track.thresholdCell * BAR_CELL_W - 1, y - 2, 1.5, BAR_H + 4);
 }
 
 function drawNight(ctx: Ctx, size: Size, light: Light) {
@@ -332,21 +394,24 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   }
 
   const people: PersonHit[] = [];
-  const byPlace = new Map<string, number>();
-  for (const apprentice of village.apprentices) {
-    const workshop: Workshop | undefined = apprentice.place === "workshop" ? workshops.get(apprentice.project) : undefined;
-    if (apprentice.place === "workshop" && !workshop) continue;
-    const place = workshop ? workshop.project : "\0outskirts";
-    const index = byPlace.get(place) ?? 0;
-    byPlace.set(place, index + 1);
-    const spot = workshop ? standingSpot(workshop, index) : outskirtsSpot(village.outskirts, index);
+  const now = state.now ?? Date.now();
+  const clock = new Date(now);
+  const spots = apprenticeSpots(village);
+  const place = (
+    apprentice: Apprentice,
+    spot: { x: number; y: number },
+    color: string,
+    apprenticeState: SessionState,
+    bar: ReturnType<typeof contextBarOf>,
+    pickable: boolean,
+  ) => {
     const p = iso(spot.x, spot.y);
-    if (!visible(p)) continue;
-    const color = workshop ? colorOf(workshop) : "#8a8178";
+    if (!visible(p)) return;
     items.push({
       depth: spot.x + spot.y + 0.01,
       draw: () => {
-        drawApprentice(ctx, apprentice, spot, color);
+        drawApprentice(ctx, apprentice, spot, color, apprenticeState, now);
+        if (!pickable) return;
         const [sx, sy] = asScreen(p);
         people.push({ apprentice, left: sx - 11 * zoom, right: sx + 11 * zoom, top: sy - 40 * zoom, bottom: sy + 4 * zoom });
       },
@@ -355,9 +420,27 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
         ctx.translate(p[0], p[1] - 62);
         ctx.scale(labelScale, labelScale);
         label(ctx, apprentice.nameplate, 0, -9, "rgba(23,17,13,.85)", "#f3ead9", 11);
+        if (bar) drawContextBar(ctx, bar, 0, -40);
         ctx.restore();
       },
     });
+  };
+  for (const apprentice of village.apprentices) {
+    const spot = spots.get(apprentice.id);
+    if (!spot) continue;
+    const workshop: Workshop | undefined = apprentice.place === "workshop" ? workshops.get(apprentice.project) : undefined;
+    const walk = state.walks?.get(apprentice.id);
+    place(
+      apprentice,
+      walk ? walkAt(walk, now).at : spot,
+      workshop ? colorOf(workshop) : "#8a8178",
+      stateOf(apprentice, village, clock),
+      contextBarOf(apprentice, village),
+      true,
+    );
+  }
+  for (const walk of state.walks?.values() ?? []) {
+    if (walk.leaving) place(walk.apprentice, walkAt(walk, now).at, walk.color, "working", undefined, false);
   }
 
   items.sort((a, b) => a.depth - b.depth);

@@ -9,7 +9,7 @@ const workshop = (project: string): Workshop => ({
   inForge: false,
   tier: "cabin",
 });
-const person = (id: string): Apprentice => ({ id, project: "yunque", place: "workshop", nameplate: id });
+const person = (id: string): Apprentice => ({ id, project: "yunque", place: "workshop", nameplate: id, facts: { ended: false, waitingForHuman: false } });
 
 const yunque = workshop("yunque");
 const outline: [number, number][] = [[100, 100], [300, 100], [300, 300], [100, 300]];

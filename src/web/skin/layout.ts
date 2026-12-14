@@ -71,6 +71,22 @@ export function outskirtsSpot(at: { x: number; y: number }, index: number): { x:
   return { x: at.x - 1.5 + index * 0.6 + side, y: at.y - 1.5 + index * 0.6 - side };
 }
 
+/** The scene and the camera both read this, so they never disagree. */
+export function apprenticeSpots(village: Village): Map<string, { x: number; y: number }> {
+  const workshops = new Map(village.workshops.map((w) => [w.project, w] as const));
+  const byPlace = new Map<string, number>();
+  const spots = new Map<string, { x: number; y: number }>();
+  for (const apprentice of village.apprentices) {
+    const workshop = apprentice.place === "workshop" ? workshops.get(apprentice.project) : undefined;
+    if (apprentice.place === "workshop" && !workshop) continue;
+    const place = workshop ? workshop.project : "\0outskirts";
+    const index = byPlace.get(place) ?? 0;
+    byPlace.set(place, index + 1);
+    spots.set(apprentice.id, workshop ? standingSpot(workshop, index) : outskirtsSpot(village.outskirts, index));
+  }
+  return spots;
+}
+
 export const SQUARE_HALF = 2.5;
 /** The Forge's yard, matching the model's Forge slots. */
 export const FORGE_YARD = { x0: -10.5, x1: 10.5, y0: -14.5, y1: -5.2 };
