@@ -67,6 +67,7 @@ body {
   cursor: pointer;
 }
 .seg button[aria-pressed="true"] { background: #47341f; color: var(--gold); }
+.stage { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .world { flex: 1; position: relative; min-height: 0; }
 .world canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
 .roofs {
@@ -154,3 +155,33 @@ body {
   padding: 4px 10px;
   cursor: pointer;
 }
+.chip-button { font: inherit; font-size: 13px; cursor: pointer; }
+.workshop-panel {
+  flex: none;
+  height: min(42vh, 380px);
+  display: flex;
+  flex-direction: column;
+  background: var(--surf);
+  border-top: 4px solid #8a5a2b;
+}
+.wp-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 12px; background: #261c15; }
+.wp-head button { font: inherit; font-size: 12px; color: var(--mute); background: none; border: 1px solid var(--line); border-radius: 6px; padding: 3px 9px; cursor: pointer; }
+.wp-body { flex: 1; min-height: 0; overflow: auto; padding: 10px 14px; }
+.wp-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; align-items: start; }
+.wp-section h3 { margin: 0 0 6px; font-size: 13px; color: var(--gold); text-transform: uppercase; letter-spacing: 0.04em; }
+.wp-section h4 { margin: 10px 0 4px; font-size: 12px; color: var(--mute); }
+.wp-section ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.wp-section a, .wp-link { color: var(--text); }
+.wp-link { background: none; border: 0; padding: 0; font: inherit; text-decoration: underline; cursor: pointer; }
+.wp-empty { margin: 0; color: var(--mute); }
+.wp-unavailable { margin: 0; padding: 6px 8px; border-radius: 6px; background: #5a2320; border: 1px solid #a8483f; font-size: 13px; }
+.wp-effort-title { display: flex; justify-content: space-between; gap: 8px; }
+.wp-age { color: var(--mute); white-space: nowrap; font-size: 12px; }
+.wp-step { color: var(--mute); font-size: 13px; }
+.wp-baton { max-height: 200px; overflow: auto; white-space: pre-wrap; font: 12px ui-monospace, monospace; background: #1b1b1b; padding: 8px; border-radius: 6px; }
+.wp-pr { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+.wp-check { font-size: 12px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); }
+.wp-pass { color: #8fd18f; }
+.wp-fail { color: #ff9a8f; }
+.wp-pending { color: var(--gold); }
+.wp-none { color: var(--mute); }
