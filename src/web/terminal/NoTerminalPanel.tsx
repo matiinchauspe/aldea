@@ -18,9 +18,11 @@ export function NoTerminalPanel({ reason, title, lang, onClose }: Props) {
   return (
     <aside className="terminal-panel">
       <div className="terminal-head">
-        <span>{title}</span>
-        <button onClick={onClose} aria-label={t(lang, "closeTerminal")}>
-          ×
+        <span className="terminal-dot" data-ended="true" aria-hidden="true" />
+        <b className="terminal-title">{title}</b>
+        <span className="spacer" />
+        <button className="close-button" onClick={onClose} aria-label={t(lang, "closeTerminal")}>
+          ✕
         </button>
       </div>
       <p className="terminal-none" data-reason={reason}>

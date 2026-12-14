@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { loadLang, saveLang, t, type Key, type Lang } from "../i18n";
-import { countStates, nextWaiting } from "../model/states";
+import { countStates, nextWaiting, stateOf } from "../model/states";
+import { ActivityLog } from "./chrome/ActivityLog";
+import { KeyHints } from "./chrome/KeyHints";
+import "./chrome/overlay.css";
+import { useJournal } from "./chrome/useJournal";
+import { colorOf } from "./skin/buildings";
 import { typing, VillageCanvas } from "./skin/canvas";
 import { WorkshopPanel } from "./workshop/WorkshopPanel";
 import type { Selection } from "./workshop/useWorkshop";
@@ -14,6 +19,8 @@ import { useVillage } from "./useVillage";
 
 /** Stalled is a matter of silence, which no board frame announces, so the bar re-reads the clock. */
 const CLOCK_MS = 30_000;
+
+const ORB: Record<Phase, string> = { dawn: "rise", day: "sun", golden: "gold", dusk: "dusk", night: "moon" };
 
 const PHASE_KEY: Record<Phase, Key> = {
   dawn: "phaseDawn",
@@ -38,6 +45,7 @@ export function App() {
   const [selection, setSelection] = useState<Selection | undefined>();
   const [now, setNow] = useState(() => Date.now());
   const [focus, setFocus] = useState<{ id: string; seq: number } | undefined>();
+  const [roofsOff, setRoofsOff] = useState(false);
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -53,6 +61,7 @@ export function App() {
   const plates = usePlates(state.status === "up");
   const phase = phaseAt(hourOf(new Date(now)));
   const counts = village ? countStates(village, new Date(now)) : undefined;
+  const entries = useJournal(village);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), CLOCK_MS);
@@ -71,6 +80,7 @@ export function App() {
     const onKey = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey || typing(event.target)) return;
       if (event.key === "n" || event.key === "N") jump.current();
+      if (event.key === "r" || event.key === "R") setRoofsOff((off) => !off);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -79,55 +89,70 @@ export function App() {
   const panelTitle =
     selection?.project === undefined ? t(lang, "outskirtsPanel") : (selected?.name ?? selection.project);
 
+  const waiting = counts?.waiting ?? 0;
+  const panelOpen = selection !== undefined && village !== undefined && (selection.project === undefined || selected !== undefined);
+
   return (
     <div className="app">
       <header className="top">
-        <span className="brand">Aldea</span>
+        <span className="brand">
+          <span className="logo" aria-hidden="true">
+            ⚒
+          </span>
+          Aldea
+        </span>
         {village && (
-          <>
+          <div className="chips">
             <span className="chip">
-              <b>{village.workshops.length}</b>
-              {t(lang, "workshops")}
-            </span>
-            <span className="chip">
-              <b>{village.apprentices.length}</b>
-              {t(lang, "apprentices")}
-            </span>
-            <span className="chip">
+              <span aria-hidden="true">🔨</span>
               <b>{counts?.working}</b>
               {t(lang, "working")}
             </span>
-            <span className="chip chip-alert" data-active={(counts?.waiting ?? 0) > 0}>
-              <b>{counts?.waiting}</b>
+            <span className="chip chip-alert" data-active={waiting > 0}>
+              <span className="dot" aria-hidden="true" />
+              <b>{waiting}</b>
               {t(lang, "waitingOnYou")}
             </span>
             {totals && (
               <>
                 <span className="chip">
+                  <span aria-hidden="true">⇄</span>
                   <b>{totals.pulls}</b>
                   {t(lang, "prs")}
                 </span>
                 <span className="chip">
+                  <span aria-hidden="true">▤</span>
                   <b>{totals.tickets}</b>
                   {t(lang, "ticketsCount")}
                 </span>
               </>
             )}
-            <button className="chip chip-button" onClick={() => jump.current()}>
-              {t(lang, "nextWaiting")} <kbd>N</kbd>
-            </button>
-          </>
+            <span className="chip">
+              <span aria-hidden="true">⌂</span>
+              <b>{village.workshops.length}</b>
+              {t(lang, "workshops")}
+            </span>
+            <span className="chip">
+              <span aria-hidden="true">☺</span>
+              <b>{village.apprentices.length}</b>
+              {t(lang, "apprentices")}
+            </span>
+          </div>
         )}
         <span className="spacer" />
         <span className="chip clock" data-phase={phase}>
+          <span className={`orb orb-${ORB[phase]}`} aria-hidden="true" />
           <b>{clockTime(new Date(now))}</b>
           {t(lang, PHASE_KEY[phase])}
         </span>
         {village && (
-          <button className="chip chip-button" onClick={() => setSelection({})}>
-            {t(lang, "outskirtsPanel")}
+          <button className="tool-button" onClick={() => setSelection({})}>
+            <span aria-hidden="true">⛺</span> {t(lang, "outskirtsPanel")}
           </button>
         )}
+        <button className="tool-button" aria-pressed={roofsOff} onClick={() => setRoofsOff((off) => !off)}>
+          <span aria-hidden="true">⌂</span> {t(lang, roofsOff ? "roofsOn" : "roofsOff")} <kbd>R</kbd>
+        </button>
         <div className="seg" role="group" aria-label={t(lang, "language")}>
           {(["en", "es"] as const).map((code) => (
             <button key={code} aria-pressed={lang === code} onClick={() => choose(code)}>
@@ -135,18 +160,28 @@ export function App() {
             </button>
           ))}
         </div>
+        {village && (
+          <button className="primary" disabled={waiting === 0} onClick={() => jump.current()}>
+            {t(lang, "nextWaiting")}
+            <span className="count">{waiting}</span>
+            <kbd>N</kbd>
+          </button>
+        )}
       </header>
-      <div className="stage">
+      <div className="stage" data-panel={panelOpen} data-terminal={terminal.open !== undefined}>
         <main className="world">
           <VillageCanvas
             village={village}
             plates={plates}
             lang={lang}
+            roofsOff={roofsOff}
             selected={selected?.project}
             onSelect={terminal.select}
             focus={focus}
             onSelectWorkshop={(workshop) => setSelection(workshop ? { project: workshop.project } : undefined)}
           />
+          <ActivityLog entries={entries} lang={lang} />
+          <KeyHints lang={lang} />
           {state.status === "up" && state.sheetError && (
             <div className="sheet-error" role="alert">
               <b>{t(lang, "sheetProblem")}</b>
@@ -174,10 +209,14 @@ export function App() {
             </div>
           )}
         </main>
-        {selection && village && (selection.project === undefined || selected) && (
+        {panelOpen && selection && village && (
           <WorkshopPanel
             selection={selection}
             title={panelTitle}
+            place={selection.project === undefined ? "camp" : selected?.inForge ? "station" : "workshop"}
+            tier={selection.project === undefined || selected?.inForge ? undefined : selected?.tier}
+            color={selected ? colorOf(selected) : undefined}
+            stateOf={(apprentice) => stateOf(apprentice, village, new Date(now))}
             apprentices={village.apprentices.filter((a) => a.place === "workshop" && a.project === selection.project)}
             lang={lang}
             onSelectApprentice={terminal.select}
@@ -185,19 +224,19 @@ export function App() {
             onClose={() => setSelection(undefined)}
           />
         )}
+        {terminal.open &&
+          ("window" in terminal.open ? (
+            <TerminalPanel
+              key={terminal.open.window.id}
+              window={terminal.open.window}
+              title={terminal.open.title}
+              lang={lang}
+              onClose={terminal.close}
+            />
+          ) : (
+            <NoTerminalPanel reason={terminal.open.reason} title={terminal.open.title} lang={lang} onClose={terminal.close} />
+          ))}
       </div>
-      {terminal.open &&
-        ("window" in terminal.open ? (
-          <TerminalPanel
-            key={terminal.open.window.id}
-            window={terminal.open.window}
-            title={terminal.open.title}
-            lang={lang}
-            onClose={terminal.close}
-          />
-        ) : (
-          <NoTerminalPanel reason={terminal.open.reason} title={terminal.open.title} lang={lang} onClose={terminal.close} />
-        ))}
     </div>
   );
 }

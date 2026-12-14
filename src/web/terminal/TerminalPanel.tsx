@@ -24,7 +24,7 @@ export function TerminalPanel({ window: target, title, lang, onClose }: Props) {
     const host = container.current;
     if (!host) return;
     setEnded(false);
-    const terminal = new Terminal({ fontSize: 13, cursorBlink: true, theme: { background: "#1b1b1b" } });
+    const terminal = new Terminal({ fontSize: 13, cursorBlink: true, theme: { background: "#0f0d0c", foreground: "#e2ddd5" } });
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(host);
@@ -66,9 +66,14 @@ export function TerminalPanel({ window: target, title, lang, onClose }: Props) {
   return (
     <aside className="terminal-panel">
       <div className="terminal-head">
-        <span>{title}</span>
-        <button onClick={onClose} aria-label={t(lang, "closeTerminal")}>
-          ×
+        <span className="terminal-dot" data-ended={ended} aria-hidden="true" />
+        <b className="terminal-title">{title}</b>
+        <span className="terminal-sub">
+          {target.name} · {target.path}
+        </span>
+        <span className="spacer" />
+        <button className="close-button" onClick={onClose} aria-label={t(lang, "closeTerminal")}>
+          ✕
         </button>
       </div>
       <div className="terminal-body" ref={container} />

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useRef, type PointerEvent } from "react";
 import { t, type Lang } from "../../i18n";
 import type { Apprentice, Village, Workshop } from "../../model/village";
 import { clampCamera, fitCamera, panBy, zoomAt, type Camera, type Size } from "./camera";
@@ -26,6 +26,7 @@ interface Props {
   village: Village | undefined;
   plates?: Plates;
   lang: Lang;
+  roofsOff?: boolean;
   onSelect?(apprentice: Apprentice): void;
   selected?: string;
   onSelectWorkshop?(workshop: Workshop | undefined): void;
@@ -51,12 +52,12 @@ interface Live {
   spots: Map<string, { x: number; y: number }>;
 }
 
-/** Keys typed into the terminal, a field or anything editable must never toggle the roofs. */
+/** Keys typed into the terminal, a field or anything editable must never reach the map's shortcuts. */
 export function typing(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest("input, textarea, select, [contenteditable], .xterm") !== null;
 }
 
-export function VillageCanvas({ village, plates, lang, selected, onSelect, onSelectWorkshop, focus }: Props) {
+export function VillageCanvas({ village, plates, lang, roofsOff = false, selected, onSelect, onSelectWorkshop, focus }: Props) {
   const ref = useRef<HTMLCanvasElement>(null);
   const live = useRef<Live>({
     village: EMPTY,
@@ -79,15 +80,7 @@ export function VillageCanvas({ village, plates, lang, selected, onSelect, onSel
   const callbacks = useRef({ onSelect, onSelectWorkshop });
   callbacks.current = { onSelect, onSelectWorkshop };
   const drag = useRef<{ x: number; y: number; moved: boolean } | undefined>(undefined);
-  const [roofsOff, setRoofsOff] = useState(false);
   const request = useRef<() => void>(() => {});
-  const toggleRoofs = useRef(() => {});
-  toggleRoofs.current = () => {
-    const state = live.current;
-    state.roofsOff = !state.roofsOff;
-    setRoofsOff(state.roofsOff);
-    request.current();
-  };
 
   useEffect(() => {
     const canvas = ref.current;
@@ -187,7 +180,6 @@ export function VillageCanvas({ village, plates, lang, selected, onSelect, onSel
 
     const onKey = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey || typing(event.target)) return;
-      if (event.key === "r" || event.key === "R") toggleRoofs.current();
       if (event.key === "Escape" && state.selected !== undefined) callbacks.current.onSelectWorkshop?.(undefined);
     };
     window.addEventListener("keydown", onKey);
@@ -231,8 +223,9 @@ export function VillageCanvas({ village, plates, lang, selected, onSelect, onSel
     state.lang = lang;
     state.selected = selected;
     state.plates = plates ?? {};
+    state.roofsOff = roofsOff;
     request.current();
-  }, [village, plates, lang, selected]);
+  }, [village, plates, lang, selected, roofsOff]);
 
   useEffect(() => {
     const state = live.current;
@@ -310,13 +303,6 @@ export function VillageCanvas({ village, plates, lang, selected, onSelect, onSel
         onPointerCancel={() => (drag.current = undefined)}
         onPointerLeave={onPointerLeave}
       />
-      <button
-        className="roofs"
-        aria-pressed={roofsOff}
-        onClick={() => toggleRoofs.current()}
-      >
-        {t(lang, roofsOff ? "roofsOn" : "roofsOff")} <kbd>R</kbd>
-      </button>
     </>
   );
 }
