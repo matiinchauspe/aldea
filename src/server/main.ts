@@ -19,6 +19,7 @@ const { server } = startServer({
   terminals,
   development: process.env.NODE_ENV !== "production",
   world: { home, commitCount: ghCommitCount },
+  apprentice: { workspace: process.env.ALDEA_WORKSPACE, claude: process.env.ALDEA_CLAUDE },
   workshop: { workspace: process.env.ALDEA_WORKSPACE, linearKey: process.env.LINEAR_API_KEY, listPulls: ghPulls, pullActions: ghPullActions },
 });
 console.log(`aldea on http://${server.hostname}:${server.port}, reading Tenaza at ${tenazaUrl} and the sheet in ${home}`);

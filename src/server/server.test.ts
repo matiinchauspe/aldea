@@ -245,6 +245,65 @@ describe("terminal websocket", () => {
   });
 });
 
+describe("create apprentice", () => {
+  function withHost(workspace: string | null = "/work/yunque") {
+    const opened: { name: string; cwd: string; command: string }[] = [];
+    const host: TerminalHost = {
+      ...fakeTerminals().host,
+      open: async (window) => {
+        opened.push(window);
+        return { id: "@7", name: window.name, command: "claude", path: window.cwd };
+      },
+    };
+    const running = startServer({
+      port: 0,
+      tenazaUrl: fakeTenaza(),
+      page: new Response("page"),
+      retryMs: 20,
+      terminals: host,
+      apprentice: { workspace: workspace ?? undefined, claude: "/stubs/claude" },
+    });
+    cleanup.push(running.stop);
+    const base = `http://127.0.0.1:${running.server.port}`;
+    const ready = async () => void (await nextMessage(await fetch(`${base}/api/village`)));
+    const post = (body: unknown, headers: Record<string, string> = {}) =>
+      fetch(`${base}/api/apprentice`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
+    return { opened, ready, post, base };
+  }
+
+  test("opens one window at the workspace root running claude with a prompt that names the project and ticket", async () => {
+    const { opened, ready, post } = withHost();
+    await ready();
+    const response = await post({ project: "yunque", ticket: "aldea-v1/10" });
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as { window: { id: string } }).window.id).toBe("@7");
+    expect(opened).toHaveLength(1);
+    expect(opened[0]).toMatchObject({ name: "aldea-v1/10", cwd: "/work/yunque" });
+    expect(opened[0]!.command).toStartWith("'/stubs/claude' 'Your first shell command must be exactly: tenaza label project=yunque ticket=aldea-v1/10.");
+  });
+
+  test("answers 403 to a foreign Origin, 405 to a GET, 404 for an unknown workshop, 400 for an unsafe word", async () => {
+    const { opened, ready, post, base } = withHost();
+    await ready();
+    expect((await post({ project: "yunque", ticket: "1" }, { origin: "http://evil.example" })).status).toBe(403);
+    expect((await fetch(`${base}/api/apprentice`)).status).toBe(405);
+    expect((await post({ project: "nowhere", ticket: "1" })).status).toBe(404);
+    expect((await post({ project: "yunque", ticket: "1; rm -rf ~" })).status).toBe(400);
+    expect((await post({ project: "yunque" })).status).toBe(400);
+    expect(opened).toEqual([]);
+  });
+
+  test("refuses when ALDEA_WORKSPACE is not set, and has no route without a terminal host", async () => {
+    const { opened, ready, post } = withHost(null);
+    const bare = aldea(fakeTenaza());
+    expect((await fetch(`http://127.0.0.1:${bare.port}/api/apprentice`, { method: "POST" })).status).toBe(404);
+    await ready();
+    const response = await post({ project: "yunque", ticket: "1" });
+    expect(response.status).toBe(503);
+    expect(opened).toEqual([]);
+  });
+});
+
 describe("SSE framing", () => {
   test("keeps a partial frame in the rest and reads the data of a complete one", () => {
     const { frames, rest } = takeFrames('data: {"a":1}\n\ndata: {"b"');

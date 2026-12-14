@@ -1,5 +1,6 @@
 import { parseResize } from "../terminal/protocol";
 import type { TerminalHost, TerminalViewer } from "../terminal/host";
+import { createApprentices, type ApprenticeOptions } from "./apprentice";
 import { watchBoard } from "./tenaza";
 import { createWorkshopService, type WorkshopOptions } from "./workshop";
 import { createWorld, type VillageMessage, type WorldOptions } from "./world";
@@ -18,6 +19,8 @@ export interface ServerOptions {
   /** The village's other sources; without them the village is Tenaza's board alone. */
   world?: Pick<WorldOptions, "home" | "commitCount" | "pollMs">;
   workshop?: WorkshopOptions;
+  /** Needs `terminals`; without them the create route answers 404. */
+  apprentice?: ApprenticeOptions;
 }
 
 interface TerminalSocket {
@@ -49,6 +52,7 @@ export function startServer(options: ServerOptions) {
   };
 
   const workshops = createWorkshopService(options.workshop ?? {});
+  const apprentices = options.terminals && createApprentices(options.terminals, options.apprentice ?? {});
   const stop = new AbortController();
   const world = createWorld({ ...options.world, onChange: publish });
   void watchBoard(
@@ -64,7 +68,7 @@ export function startServer(options: ServerOptions) {
     options.retryMs,
   );
 
-  const server = Bun.serve<TerminalSocket, "/" | "/api/terminals" | "/api/terminal" | "/api/village" | "/api/workshop" | "/api/totals" | "/api/baton" | "/api/pull">({
+  const server = Bun.serve<TerminalSocket, "/" | "/api/terminals" | "/api/terminal" | "/api/apprentice" | "/api/village" | "/api/workshop" | "/api/totals" | "/api/baton" | "/api/pull">({
     hostname: "127.0.0.1",
     port: options.port,
     development: options.development,
@@ -84,6 +88,23 @@ export function startServer(options: ServerOptions) {
         const windowId = new URL(request.url).searchParams.get("window");
         if (!windowId) return new Response("Missing window", { status: 400 });
         if (!server.upgrade(request, { data: { windowId } })) return new Response("Expected a websocket", { status: 426 });
+      },
+      "/api/apprentice": async (request) => {
+        if (!apprentices) return new Response("Not found", { status: 404 });
+        if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
+        if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });
+        const snapshot = world.snapshot();
+        if (!snapshot) return Response.json({ error: "Tenaza is down" }, { status: 503 });
+        const body = (await request.json().catch(() => undefined)) as Record<string, unknown> | undefined;
+        const { project, ticket } = body ?? {};
+        if (typeof project !== "string" || typeof ticket !== "string")
+          return Response.json({ error: "Expected project and ticket" }, { status: 400 });
+        if (!snapshot.village.workshops.some((w) => w.project === project))
+          return Response.json({ error: "No such workshop" }, { status: 404 });
+        const created = await apprentices.create(project, ticket, world.liveIds());
+        if (!created.ok) return Response.json({ error: created.error }, { status: created.status });
+        world.addSpawn(created.spawn);
+        return Response.json({ window: created.window });
       },
       "/api/workshop": async (request) => {
         if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });

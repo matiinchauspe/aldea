@@ -2,18 +2,22 @@ import { existsSync, mkdirSync, readFileSync, watch, writeFileSync } from "node:
 import { join } from "node:path";
 import type { Board } from "../model/board";
 import { parseSheet, type Sheet, type SheetError } from "../model/sheet";
-import { assignSlots, buildVillage, type SlotBook, type Sources, type Village } from "../model/village";
+import { assignSlots, buildVillage, type SlotBook, type Sources, type Spawn, type Village } from "../model/village";
 import type { CommitCounter } from "./github";
 
 export type VillageMessage =
   | { status: "up"; village: Village; sheetError?: SheetError }
   | { status: "down" };
 
+/** Without a bound, a claude that failed before labelling would hold its session in the Square for good. */
+const SPAWN_TTL_MS = 10 * 60_000;
+
 export interface WorldOptions {
   /** Holds `talleres.toml` and the remembered plots (`ALDEA_HOME`). Without it the world has no sheet and remembers nothing. */
   home?: string;
   commitCount?: CommitCounter;
   pollMs?: number;
+  now?: () => number;
   onChange(message: VillageMessage): void;
 }
 
@@ -49,6 +53,8 @@ export function createWorld(options: WorldOptions) {
   let board: Board | undefined;
   let sheet: Sheet = new Map();
   let sheetError: SheetError | undefined;
+  const now = options.now ?? Date.now;
+  let spawns: { spawn: Spawn; at: number }[] = [];
   let latest: { village: Village; board: Board; sheet: Sheet } | undefined;
 
   function loadSheet() {
@@ -72,7 +78,10 @@ export function createWorld(options: WorldOptions) {
     if (board === undefined) return;
     loadSheet();
     const outside = new Set(board.sessions.map((s) => s.project).filter(outsideRepo));
-    const sources: Sources = { sheet, slots, commits, outside };
+    const live = board.sessions.filter((session) => session.endedAt === undefined);
+    // An answered spawn stays until it expires: dropping it would let a duplicate for the same ticket claim its session.
+    spawns = spawns.filter(({ at }) => now() - at < SPAWN_TTL_MS);
+    const sources: Sources = { sheet, slots, commits, outside, spawns: spawns.map(({ spawn }) => spawn) };
     const village = buildVillage(board, sources);
     const wanted = village.workshops.map((w) => ({ project: w.project, forge: sheet.get(w.project)?.forge ?? false }));
     const next = assignSlots(slots, wanted);
@@ -133,6 +142,11 @@ export function createWorld(options: WorldOptions) {
       board = next;
       rebuild();
       if (first) void refreshCommits();
+    },
+    liveIds: () => (board?.sessions ?? []).filter((s) => s.endedAt === undefined).map((s) => s.id),
+    addSpawn(spawn: Spawn) {
+      spawns.push({ spawn, at: now() });
+      rebuild();
     },
     /** Without this the poll republishes a village from a board Tenaza has stopped serving. */
     setDown() {
