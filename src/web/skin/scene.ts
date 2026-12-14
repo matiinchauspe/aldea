@@ -19,7 +19,9 @@ import {
   apprenticeSpots,
 } from "./layout";
 import type { BuildingHit, PersonHit } from "./pick";
-import { paintGround, roadTo } from "./terrain";
+import { MARKET } from "../../model/pockets";
+import { roadsOf, type Spot } from "./roads";
+import { paintGround } from "./terrain";
 import { walkAt, type Walk } from "./walks";
 
 type Ctx = CanvasRenderingContext2D;
@@ -27,6 +29,7 @@ type Ctx = CanvasRenderingContext2D;
 export interface Labels {
   square: string;
   forge: string;
+  market: string;
   outskirts: string;
   subtitle: string;
   counts: string;
@@ -38,6 +41,8 @@ export interface SceneState {
   selected?: string;
   /** Only this map draws an apprentice walking out, since the village has dropped it. */
   walks?: ReadonlyMap<string, Walk>;
+  /** Settled by the canvas when the village arrived, so a state flip between messages never teleports an apprentice. */
+  spots?: ReadonlyMap<string, Spot>;
   /** Wall-clock ms, shared by the state ladder and the pulse phase. */
   now?: number;
 }
@@ -87,15 +92,26 @@ function label(ctx: Ctx, text: string, cx: number, top: number, bg: string, fg: 
   ctx.fillText(text, cx, top + height / 2 + 0.5);
 }
 
-function road(ctx: Ctx, from: Pt, to: Pt, width: number, fill: string) {
-  const a = iso(from[0], from[1]);
-  const b = iso(to[0], to[1]);
-  ctx.lineCap = "round";
-  ctx.strokeStyle = "rgba(95,90,45,.16)";
-  ctx.lineWidth = width + 8;
+/** Lanes are straight-sample polylines; curving through midpoints hides the facets. */
+function trace(ctx: Ctx, line: readonly Spot[]) {
+  const pts = line.map((p) => iso(p.x, p.y));
   ctx.beginPath();
-  ctx.moveTo(a[0], a[1]);
-  ctx.lineTo(b[0], b[1]);
+  ctx.moveTo(pts[0]![0], pts[0]![1]);
+  for (let i = 1; i < pts.length - 1; i++) {
+    const [x, y] = pts[i]!;
+    const [nx, ny] = pts[i + 1]!;
+    ctx.quadraticCurveTo(x, y, (x + nx) / 2, (y + ny) / 2);
+  }
+  const last = pts[pts.length - 1]!;
+  ctx.lineTo(last[0], last[1]);
+}
+
+function road(ctx: Ctx, line: readonly Spot[], width: number, fill: string, verge = width * 0.7) {
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  trace(ctx, line);
+  ctx.strokeStyle = "rgba(95,90,45,.12)";
+  ctx.lineWidth = width + verge;
   ctx.stroke();
   ctx.strokeStyle = fill;
   ctx.lineWidth = width;
@@ -103,12 +119,36 @@ function road(ctx: Ctx, from: Pt, to: Pt, width: number, fill: string) {
 }
 
 function drawFlatGround(ctx: Ctx, village: Village, labels: Labels, lod: boolean) {
-  const gate = entrance(village);
-  road(ctx, [0, 0], [gate.x, gate.y], 24, "#8d8573");
-  village.workshops.forEach((_, i) => {
-    const [from, to] = roadTo(village, i);
-    road(ctx, from, to, 14, "#bfa06a");
-  });
+  const roads = roadsOf(village);
+  for (const [a, b] of roads.trails) road(ctx, [a, b], 6, "rgba(178,150,104,.55)", 6);
+  for (const lane of roads.lanes) road(ctx, lane, 17, "#bfa06a");
+  for (const lane of roads.lanes) {
+    ctx.lineCap = "round";
+    trace(ctx, lane);
+    ctx.strokeStyle = "rgba(225,205,160,.28)";
+    ctx.lineWidth = 8;
+    ctx.stroke();
+  }
+  for (const [a, b] of roads.footpaths) road(ctx, [a, b], 9, "#c4a877", 6);
+  road(ctx, roads.avenue, 41, "#6d665a", 14);
+  road(ctx, roads.avenue, 34, "#9a9284", 0);
+  if (!lod) {
+    ctx.strokeStyle = "rgba(60,50,38,.3)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let i = 1; i < roads.avenue.length; i++) {
+      const a = roads.avenue[i - 1]!;
+      const b = roads.avenue[i]!;
+      const steps = Math.floor(Math.hypot(b.x - a.x, b.y - a.y) / 0.6);
+      for (let k = 0; k < steps; k++) {
+        const t = k / steps;
+        const [px, py] = iso(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+        ctx.moveTo(px - 14, py - 3.5);
+        ctx.lineTo(px + 14, py + 3.5);
+      }
+    }
+    ctx.stroke();
+  }
 
   polygon(
     ctx,
@@ -144,6 +184,40 @@ function drawFlatGround(ctx: Ctx, village: Village, labels: Labels, lod: boolean
   const half = OUTSKIRTS_HALF;
   polygon(ctx, [iso(x - half, y - half), iso(x + half, y - half), iso(x + half, y + half), iso(x - half, y + half)], "#8a8a56");
   label(ctx, labels.outskirts, iso(x, y)[0], iso(x, y + half + 0.3)[1], "rgba(23,17,13,.72)", "#f3ead9", 11);
+}
+
+function drawMarket(ctx: Ctx, label: string) {
+  const [mx, my] = iso(MARKET.x, MARKET.y);
+  ctx.beginPath();
+  ctx.ellipse(mx, my, 34, 15, 0, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(0,0,0,.2)";
+  ctx.fill();
+  ctx.fillStyle = "#7a5232";
+  for (const sx of [-24, 24]) ctx.fillRect(mx + sx - 2, my - 34, 4, 34);
+  ctx.fillStyle = "#a07a4b";
+  ctx.fillRect(mx - 24, my - 14, 48, 8);
+  const stripes = 6;
+  for (let i = 0; i < stripes; i++) {
+    ctx.fillStyle = i % 2 ? "#f3ead9" : "#c0392b";
+    ctx.beginPath();
+    ctx.moveTo(mx - 30 + (i * 60) / stripes, my - 44);
+    ctx.lineTo(mx - 30 + ((i + 1) * 60) / stripes, my - 44);
+    ctx.lineTo(mx - 27 + ((i + 1) * 54) / stripes, my - 32);
+    ctx.lineTo(mx - 27 + (i * 54) / stripes, my - 32);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.font = "600 10px system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#f3ead9";
+  const w = ctx.measureText(label).width + 10;
+  ctx.fillStyle = "rgba(23,17,13,.72)";
+  ctx.beginPath();
+  ctx.roundRect(mx - w / 2, my + 6, w, 15, 7);
+  ctx.fill();
+  ctx.fillStyle = "#f3ead9";
+  ctx.fillText(label, mx, my + 14);
 }
 
 function drawFountain(ctx: Ctx) {
@@ -343,7 +417,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   const visible = (p: Pt) => p[0] > view0.x0 && p[0] < view0.x1 && p[1] > view0.y0 && p[1] < view0.y1;
 
   const frame = groundFrame(bounds);
-  const key = `${radius}|${village.workshops.map((w) => `${w.plot.x.toFixed(2)},${w.plot.y.toFixed(2)},${w.tier}`).join(";")}|${village.outskirts.x.toFixed(2)}`;
+  const key = `${radius}|${village.rings}|${village.workshops.map((w) => `${w.plot.x.toFixed(2)},${w.plot.y.toFixed(2)},${w.tier}`).join(";")}|${village.outskirts.x.toFixed(2)}`;
   const surface = view.bake.ensure(key, (g) => paintGround(g, frame, radius, village));
   if (surface) {
     ctx.imageSmoothingQuality = "high";
@@ -364,6 +438,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     if (visible(iso(post.x, post.y))) items.push({ depth: post.x + post.y, draw: () => drawLantern(ctx, post, lit) });
   }
   items.push({ depth: 0.3, draw: () => drawFountain(ctx) });
+  items.push({ depth: MARKET.x + MARKET.y, draw: () => drawMarket(ctx, view.labels.market) });
   items.push({ depth: gate.x + gate.y, draw: () => drawSign(ctx, gate, view.labels, Math.min(3, Math.max(0.75, 1 / zoom))) });
 
   const buildings: BuildingHit[] = [];
@@ -426,7 +501,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     });
   };
   for (const apprentice of village.apprentices) {
-    const spot = spots.get(apprentice.id);
+    const spot = state.spots?.get(apprentice.id) ?? spots.get(apprentice.id);
     if (!spot) continue;
     const workshop: Workshop | undefined = apprentice.place === "workshop" ? workshops.get(apprentice.project) : undefined;
     const walk = state.walks?.get(apprentice.id);

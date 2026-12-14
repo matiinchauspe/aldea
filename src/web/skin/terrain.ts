@@ -1,8 +1,10 @@
+import { overflowFor, pocketsFor, type Pocket } from "../../model/pockets";
 import type { Village } from "../../model/village";
 import { noise } from "./colors";
 import type { GroundFrame } from "./ground";
 import { iso, type Pt } from "./iso";
-import { entrance, footprintOf, keepClear } from "./layout";
+import { entrance, keepClear } from "./layout";
+import { roadsOf } from "./roads";
 
 const SOIL_DEPTH = 34;
 const GRASS = ["#7ba84d", "#70a046", "#5f8c3b"];
@@ -37,11 +39,6 @@ function distToSegment(px: number, py: number, a: Pt, b: Pt): number {
   const len = dx * dx + dy * dy;
   const t = len === 0 ? 0 : Math.max(0, Math.min(1, ((px - a[0]) * dx + (py - a[1]) * dy) / len));
   return Math.hypot(px - a[0] - t * dx, py - a[1] - t * dy);
-}
-
-export function roadTo(village: Village, index: number): [Pt, Pt] {
-  const w = village.workshops[index]!;
-  return [[0, 0], [w.plot.x, w.plot.y + footprintOf(w).d / 2 + 0.4]];
 }
 
 function tree(ctx: Ctx, x: number, y: number, size: number, kind: number) {
@@ -138,9 +135,11 @@ export function paintGround(ctx: Ctx, frame: GroundFrame, radius: number, villag
 
 function paintForest(ctx: Ctx, R: number, village: Village) {
   const clear = keepClear(village);
-  const roads: [Pt, Pt][] = village.workshops.map((_, i) => roadTo(village, i));
-  const gate = entrance(village);
-  roads.push([[0, 0], [gate.x, gate.y]]);
+  const net = roadsOf(village);
+  const roads: [Pt, Pt][] = [];
+  for (const line of [net.avenue, ...net.lanes]) for (let i = 1; i < line.length; i++) roads.push([[line[i - 1]!.x, line[i - 1]!.y], [line[i]!.x, line[i]!.y]]);
+  for (const [a, b] of [...net.footpaths, ...net.trails]) roads.push([[a.x, a.y], [b.x, b.y]]);
+  const pockets = pocketsFor(village.rings);
   const trees: { x: number; y: number; size: number; kind: number }[] = [];
   const step = 1.7;
   for (let gx = -R + 1; gx < R - 0.5; gx += step) {
@@ -153,11 +152,40 @@ function paintForest(ctx: Ctx, R: number, village: Village) {
       if (noise(n + 2) > density) continue;
       if (clear.some((b) => x > b.x0 && x < b.x1 && y > b.y0 && y < b.y1)) continue;
       if (roads.some(([p, q]) => distToSegment(x, y, p, q) < 2.2)) continue;
+      if (pockets.some((p) => Math.hypot(p.at.x - x, p.at.y - y) < 2.6)) continue;
       trees.push({ x, y, size: 0.8 + noise(n + 3) * 0.6, kind: Math.floor(noise(n + 4) * 4) });
     }
   }
   trees.sort((p, q) => p.x + p.y - (q.x + q.y));
   for (const tr of trees) tree(ctx, tr.x, tr.y, tr.size, tr.kind);
+  const sites = [...pockets, overflowFor("grove", village.rings), overflowFor("outcrop", village.rings), overflowFor("pond", village.rings)];
+  sites.sort((p, q) => p.at.x + p.at.y - (q.at.x + q.at.y));
+  for (const site of sites) paintPocket(ctx, site);
+}
+
+const ROCK = ["#9a948a", "#b3ada1", "#7f7a70"];
+
+function rock(ctx: Ctx, x: number, y: number, size: number, seed: number) {
+  const [px, py] = iso(x, y);
+  ellipse(ctx, [px + 2, py + 1], 11 * size, 4.5 * size, "rgba(20,30,10,.25)");
+  polygon(ctx, [[px - 11 * size, py], [px - 7 * size, py - 11 * size], [px + 3 * size, py - 15 * size], [px + 11 * size, py - 5 * size], [px + 10 * size, py]], ROCK[seed % 3]!, "rgba(0,0,0,.25)");
+  polygon(ctx, [[px - 7 * size, py - 11 * size], [px + 3 * size, py - 15 * size], [px + 11 * size, py - 5 * size], [px + 1 * size, py - 6 * size]], "rgba(255,255,255,.18)");
+}
+
+function paintPocket(ctx: Ctx, site: Pocket) {
+  const { x, y } = site.at;
+  const big = site.id.startsWith("edge.") ? 1.5 : 1;
+  const seed = Math.round(x * 31 + y * 17);
+  if (site.kind === "grove") {
+    for (let i = 0; i < 4; i++) tree(ctx, x + (noise(seed + i) - 0.5) * 2.2 * big, y + (noise(seed + i + 9) - 0.5) * 1.6 * big, 0.75 + noise(seed + i + 3) * 0.3, Math.floor(noise(seed + i + 5) * 4));
+  } else if (site.kind === "outcrop") {
+    for (let i = 0; i < 3; i++) rock(ctx, x + (noise(seed + i) - 0.5) * 1.8 * big, y + (noise(seed + i + 9) - 0.5) * 1.4 * big, (0.55 + noise(seed + i + 3) * 0.4) * big, seed + i);
+  } else {
+    const [px, py] = iso(x, y);
+    ellipse(ctx, [px, py], 36 * big, 18 * big, "#8d8470");
+    ellipse(ctx, [px, py - 1], 31 * big, 15 * big, "#5aa3cf");
+    ellipse(ctx, [px - 7 * big, py - 3], 14 * big, 5 * big, "rgba(255,255,255,.22)");
+  }
 }
 
 

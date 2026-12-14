@@ -1,6 +1,7 @@
 const en = {
   townSquare: "Town Square",
   forge: "The Forge",
+  market: "Market",
   outskirts: "Outskirts",
   villageSubtitle: "Workshop village",
   roofsOff: "Roofs off",
@@ -63,6 +64,7 @@ export type Key = keyof typeof en;
 const es: Record<Key, string> = {
   townSquare: "Plaza",
   forge: "La Herrería",
+  market: "Mercado",
   outskirts: "Afueras",
   villageSubtitle: "Aldea de talleres",
   roofsOff: "Sin techos",

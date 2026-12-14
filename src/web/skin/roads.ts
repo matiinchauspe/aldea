@@ -1,0 +1,200 @@
+import { MARKET, overflowFor, pocketsFor } from "../../model/pockets";
+import { bandRadius, FORGE_BOX, polar, ringPlots } from "../../model/rings";
+import type { Village } from "../../model/village";
+import { entrance, footprintOf } from "./layout";
+
+export interface Spot {
+  x: number;
+  y: number;
+}
+
+export interface Roads {
+  avenue: Spot[];
+  lanes: Spot[][];
+  footpaths: [Spot, Spot][];
+  trails: [Spot, Spot][];
+  route(from: Spot, to: Spot): Spot[];
+}
+
+const LANE_STEP = 2;
+const SQUARE_NODE: Spot = { x: 0, y: 0 };
+
+const inForge = (p: Spot) => p.x > FORGE_BOX.x0 - 0.5 && p.x < FORGE_BOX.x1 + 0.5 && p.y > FORGE_BOX.y0 - 0.5 && p.y < FORGE_BOX.y1 + 0.5;
+const dist = (a: Spot, b: Spot) => Math.hypot(a.x - b.x, a.y - b.y);
+
+interface Graph {
+  nodes: Spot[];
+  edges: Map<number, Map<number, number>>;
+}
+
+function connect(graph: Graph, a: number, b: number) {
+  if (a === b) return;
+  const w = dist(graph.nodes[a]!, graph.nodes[b]!);
+  for (const [from, to] of [[a, b], [b, a]] as const) {
+    const out = graph.edges.get(from) ?? new Map<number, number>();
+    out.set(to, w);
+    graph.edges.set(from, out);
+  }
+}
+
+function nearest(graph: Graph, p: Spot, among?: Iterable<number>): number {
+  let best = 0;
+  let bestD = Infinity;
+  for (const i of among ?? graph.nodes.keys()) {
+    const d = dist(graph.nodes[i]!, p);
+    if (d < bestD) {
+      bestD = d;
+      best = i;
+    }
+  }
+  return best;
+}
+
+function shortest(graph: Graph, from: number, to: number): number[] {
+  const best = new Map<number, number>([[from, 0]]);
+  const via = new Map<number, number>();
+  const open = new Set([from]);
+  while (open.size > 0) {
+    let at = -1;
+    for (const i of open) if (at < 0 || best.get(i)! < best.get(at)!) at = i;
+    open.delete(at);
+    if (at === to) break;
+    for (const [next, w] of graph.edges.get(at) ?? []) {
+      const d = best.get(at)! + w;
+      if (d < (best.get(next) ?? Infinity)) {
+        best.set(next, d);
+        via.set(next, at);
+        open.add(next);
+      }
+    }
+  }
+  if (!best.has(to)) return [from, to];
+  const path = [to];
+  while (path[0] !== from) path.unshift(via.get(path[0]!)!);
+  return path;
+}
+
+const cache = new WeakMap<Village, Roads>();
+
+export function roadsOf(village: Village): Roads {
+  const cached = cache.get(village);
+  if (cached) return cached;
+  const roads = build(village);
+  cache.set(village, roads);
+  return roads;
+}
+
+function build(village: Village): Roads {
+  const graph: Graph = { nodes: [SQUARE_NODE], edges: new Map() };
+  const add = (p: Spot) => graph.nodes.push(p) - 1;
+
+  const lanes: Spot[][] = [];
+  const bands: { ids: (number | undefined)[] }[] = [];
+  const avenueIds: number[] = [0];
+  for (let band = 0; band <= village.rings; band++) {
+    const radius = bandRadius(band);
+    const samples = Math.ceil((2 * Math.PI * radius) / LANE_STEP / 8) * 8;
+    const ids: (number | undefined)[] = [];
+    for (let i = 0; i < samples; i++) {
+      const p = polar(radius, (i / samples) * 2 * Math.PI);
+      ids.push(inForge(p) ? undefined : add(p));
+    }
+    for (let i = 0; i < samples; i++) {
+      const a = ids[i];
+      const b = ids[(i + 1) % samples];
+      if (a !== undefined && b !== undefined) connect(graph, a, b);
+    }
+    let start = ids.findIndex((id) => id === undefined);
+    const loop = start < 0;
+    if (loop) start = 0;
+    let run: Spot[] = [];
+    for (let k = 0; k <= samples; k++) {
+      const id = ids[(start + k) % samples];
+      if (id === undefined) {
+        if (run.length > 1) lanes.push(run);
+        run = [];
+      } else if (k < samples || loop) run.push(graph.nodes[id]!);
+    }
+    if (run.length > 1) lanes.push(run);
+    bands.push({ ids });
+    const onAvenue = ids[samples / 8];
+    if (onAvenue !== undefined) avenueIds.push(onAvenue);
+  }
+  // Connectors are placed only where their midpoint clears the ring's plots; a hit tries the next
+  // offset, and with no clear offset none is drawn.
+  const clearOfPlots = (at: Spot, ring: number) => ringPlots(ring).every((plot) => Math.abs(at.x - plot.x) > 2.9 || Math.abs(at.y - plot.y) > 2.5);
+  const link = (from: number, to: number) => {
+    connect(graph, from, to);
+    lanes.push([graph.nodes[from]!, graph.nodes[to]!]);
+  };
+  const sampleAt = (band: number, angle: number, offset: number): number | undefined => {
+    const ids = bands[band]!.ids;
+    return ids[(((Math.round((angle / (2 * Math.PI)) * ids.length) + offset) % ids.length) + ids.length) % ids.length];
+  };
+  for (const angle of [0, Math.PI / 2]) {
+    const id = sampleAt(0, angle, 0);
+    if (id !== undefined) link(0, id);
+  }
+  for (let band = 1; band < bands.length; band++) {
+    for (let j = 0; j < 3; j++) {
+      const angle = (j * 2 * Math.PI) / 3 + band * 0.9 + 0.4;
+      for (const offset of [0, 1, -1, 2, -2, 3, -3, 4, -4]) {
+        const inner = sampleAt(band - 1, angle, offset);
+        const outer = sampleAt(band, angle, offset);
+        if (inner === undefined || outer === undefined) continue;
+        const [a, b] = [graph.nodes[inner]!, graph.nodes[outer]!];
+        if (!clearOfPlots({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, band - 1)) continue;
+        link(inner, outer);
+        break;
+      }
+    }
+  }
+  const gate = entrance(village);
+  const gateId = add(gate);
+  avenueIds.push(gateId);
+  for (let i = 1; i < avenueIds.length; i++) connect(graph, avenueIds[i - 1]!, avenueIds[i]!);
+  const avenue = avenueIds.map((id) => graph.nodes[id]!);
+
+  const footpaths: [Spot, Spot][] = [];
+  const trails: [Spot, Spot][] = [];
+  const laneNodes = bands.flatMap((b) => b.ids.filter((id): id is number => id !== undefined));
+  for (const workshop of village.workshops) {
+    const door = { x: workshop.plot.x, y: workshop.plot.y + footprintOf(workshop).d / 2 + 0.4 };
+    const doorId = add(door);
+    let target: number;
+    if (workshop.inForge) target = nearest(graph, door, [0, ...laneNodes]);
+    else {
+      // Door faces the camera, so prefer lanes in front of it; fall back to any near lane when none are.
+      const ring = Math.round((Math.hypot(workshop.plot.x, workshop.plot.y) - bandRadius(0) - 3.5) / 7);
+      const near = [ring, ring + 1].flatMap((band) => (bands[band]?.ids ?? []).filter((id): id is number => id !== undefined));
+      const ahead = near.filter((id) => graph.nodes[id]!.y >= door.y - 0.3);
+      target = nearest(graph, door, ahead.length > 0 ? ahead : near.length > 0 ? near : laneNodes);
+    }
+    connect(graph, doorId, target);
+    footpaths.push([door, graph.nodes[target]!]);
+  }
+
+  const sites = [...pocketsFor(village.rings), overflowFor("grove", village.rings), overflowFor("outcrop", village.rings), overflowFor("pond", village.rings)];
+  for (const site of sites) {
+    const id = add(site.at);
+    const target = nearest(graph, site.at, laneNodes);
+    connect(graph, id, target);
+    trails.push([site.at, graph.nodes[target]!]);
+  }
+  const marketId = add(MARKET);
+  connect(graph, marketId, 0);
+  trails.push([MARKET, SQUARE_NODE]);
+
+  return {
+    avenue,
+    lanes,
+    footpaths,
+    trails,
+    route(from, to) {
+      const a = nearest(graph, from);
+      const b = nearest(graph, to);
+      const mid = shortest(graph, a, b).map((id) => graph.nodes[id]!);
+      return [from, ...mid, to];
+    },
+  };
+}

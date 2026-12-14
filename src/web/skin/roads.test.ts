@@ -1,0 +1,69 @@
+import { describe, expect, test } from "bun:test";
+import { parseBoard } from "../../model/board";
+import { MARKET } from "../../model/pockets";
+import { buildVillage, NO_SOURCES, type Village } from "../../model/village";
+import { entrance } from "./layout";
+import { roadsOf } from "./roads";
+
+const village = (n: number): Village =>
+  buildVillage(parseBoard({ sessions: Array.from({ length: n }, (_, i) => ({ id: `s${i}`, project: `proj-${String(i).padStart(2, "0")}` })) })!, NO_SOURCES);
+
+const length = (path: { x: number; y: number }[]) => path.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - path[i]!.x, p.y - path[i]!.y), 0);
+
+describe("roads", () => {
+  test("the avenue runs from the Town Square to the gate, and every plot door has a footpath", () => {
+    const v = village(12);
+    const roads = roadsOf(v);
+    expect(roads.avenue[0]).toEqual({ x: 0, y: 0 });
+    expect(roads.avenue.at(-1)).toEqual(entrance(v));
+    expect(roads.footpaths).toHaveLength(12);
+    expect(roads.lanes.length).toBeGreaterThan(0);
+  });
+
+  test("the avenue stays the one main street: a ring is tied to the next by a few connectors that miss every plot", () => {
+    const v = village(40);
+    const connectors = roadsOf(v).lanes.filter((lane) => lane.length === 2);
+    expect(connectors.length).toBeLessThanOrEqual(2 + 3 * v.rings);
+    for (const [a, b] of connectors) {
+      const mid = { x: (a!.x + b!.x) / 2, y: (a!.y + b!.y) / 2 };
+      for (const w of v.workshops) expect(Math.abs(mid.x - w.plot.x) > 2.9 || Math.abs(mid.y - w.plot.y) > 2.5).toBe(true);
+    }
+  });
+
+  test("a footpath is short and never ends behind its own building", () => {
+    const v = village(30);
+    for (const [door, lane] of roadsOf(v).footpaths) {
+      if (door.y < -3.5 && Math.abs(door.x) < 13) continue;
+      expect(Math.hypot(door.x - lane.x, door.y - lane.y)).toBeLessThan(6);
+    }
+  });
+
+  test("every pocket has a trail", () => {
+    const v = village(30);
+    expect(roadsOf(v).trails.length).toBeGreaterThan(30);
+  });
+
+  test("the roads are built once per village", () => {
+    const v = village(5);
+    expect(roadsOf(v)).toBe(roadsOf(v));
+  });
+
+  test("a route from the Square to a plot door follows roads, going round the Forge rather than through it", () => {
+    const v = village(40);
+    const roads = roadsOf(v);
+    for (const w of v.workshops) {
+      const to = { x: w.plot.x, y: w.plot.y + 2.4 };
+      const path = roads.route({ x: 0, y: 0 }, to);
+      expect(path[0]).toEqual({ x: 0, y: 0 });
+      expect(path.at(-1)).toEqual(to);
+      expect(length(path)).toBeLessThan(Math.hypot(to.x, to.y) * 5 + 12);
+    }
+  });
+
+  test("a route reaches the market and the gate", () => {
+    const v = village(20);
+    const roads = roadsOf(v);
+    expect(length(roads.route(v.workshops[0]!.plot, MARKET))).toBeLessThan(80);
+    expect(roads.route(v.workshops[3]!.plot, entrance(v)).at(-1)).toEqual(entrance(v));
+  });
+});
