@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import page from "../web/index.html";
-import { ghCommitCount, ghPulls } from "./github";
+import { ghCommitCount, ghPullActions, ghPulls } from "./github";
 import { startServer } from "./server";
 import { createTmuxHost } from "./terminal/tmux";
 
@@ -19,6 +19,6 @@ const { server } = startServer({
   terminals,
   development: process.env.NODE_ENV !== "production",
   world: { home, commitCount: ghCommitCount },
-  workshop: { workspace: process.env.ALDEA_WORKSPACE, linearKey: process.env.LINEAR_API_KEY, listPulls: ghPulls },
+  workshop: { workspace: process.env.ALDEA_WORKSPACE, linearKey: process.env.LINEAR_API_KEY, listPulls: ghPulls, pullActions: ghPullActions },
 });
 console.log(`aldea on http://${server.hostname}:${server.port}, reading Tenaza at ${tenazaUrl} and the sheet in ${home}`);

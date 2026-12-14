@@ -126,6 +126,90 @@ describe("workshop panel data", () => {
   });
 });
 
+describe("PR actions", () => {
+  const run = (status: string, conclusion: string) => ({ status, conclusion, name: "ci" });
+  const pr = (number: number, rollup: unknown[], labels: { name: string }[] = []) => ({
+    number,
+    title: `PR ${number}`,
+    url: `u${number}`,
+    isDraft: false,
+    labels,
+    statusCheckRollup: rollup,
+  });
+  const sheet = snapshot('[yunque]\nrepo = "me/yunque"\n');
+
+  function harness(listed: unknown[], fail?: "label" | "merge") {
+    const calls: string[] = [];
+    const svc = service({
+      listPulls: async () => listed,
+      pullActions: {
+        async addLabel(repo, number, label) {
+          if (fail === "label") throw new Error("gh: no permission");
+          calls.push(`label ${repo}#${number} ${label}`);
+        },
+        async merge(repo, number) {
+          if (fail === "merge") throw new Error("gh: not mergeable");
+          calls.push(`merge ${repo}#${number}`);
+        },
+      },
+    });
+    return { svc, calls };
+  }
+
+  test("adds the Fragua label to the PR of the sheet's repo", async () => {
+    const { svc, calls } = harness([pr(7, [run("COMPLETED", "FAILURE")])]);
+    expect(await svc.actOnPull(sheet, "yunque", 7, "fragua")).toEqual({ ok: true });
+    expect(calls).toEqual(["label me/yunque#7 agent:review"]);
+  });
+
+  test("merges only a PR whose checks are green, judged on a fresh read", async () => {
+    for (const rollup of [[run("IN_PROGRESS", "")], [run("COMPLETED", "FAILURE")], []]) {
+      const { svc, calls } = harness([pr(7, rollup)]);
+      expect(await svc.actOnPull(sheet, "yunque", 7, "merge")).toMatchObject({ ok: false, status: 409 });
+      expect(calls).toEqual([]);
+    }
+    const { svc, calls } = harness([pr(7, [run("COMPLETED", "SUCCESS")])]);
+    expect(await svc.actOnPull(sheet, "yunque", 7, "merge")).toEqual({ ok: true });
+    expect(calls).toEqual(["merge me/yunque#7"]);
+  });
+
+  test("a PR that is not open, a project with no repo and a missing gh change nothing", async () => {
+    const { svc, calls } = harness([pr(7, [])]);
+    expect(await svc.actOnPull(sheet, "yunque", 8, "merge")).toMatchObject({ ok: false, status: 404 });
+    expect(await svc.actOnPull(snapshot('[yunque]\n'), "yunque", 7, "fragua")).toMatchObject({ ok: false, status: 404 });
+    expect(await service({}).actOnPull(sheet, "yunque", 7, "fragua")).toMatchObject({ ok: false, status: 503 });
+    expect(calls).toEqual([]);
+  });
+
+  test("a failed gh call surfaces its reason", async () => {
+    const label = harness([pr(7, [])], "label");
+    expect(await label.svc.actOnPull(sheet, "yunque", 7, "fragua")).toEqual({
+      ok: false,
+      status: 502,
+      error: "gh: no permission",
+    });
+    const merge = harness([pr(7, [run("COMPLETED", "SUCCESS")])], "merge");
+    expect(await merge.svc.actOnPull(sheet, "yunque", 7, "merge")).toMatchObject({ ok: false, error: "gh: not mergeable" });
+  });
+
+  test("an action drops the cached PR list so the next read shows its effect", async () => {
+    let listings = 0;
+    const svc = service({
+      workspace: workspace(),
+      listPulls: async () => {
+        listings++;
+        return [pr(7, [])];
+      },
+      pullActions: { addLabel: async () => {}, merge: async () => {} },
+    });
+    await svc.workshop(sheet, "yunque", false);
+    await svc.actOnPull(sheet, "yunque", 7, "fragua");
+    const before = listings;
+    await svc.workshop(sheet, "yunque", false);
+    expect(listings).toBe(before + 1);
+  });
+});
+
 describe("the Linear source", () => {
   const ok =
     (body: unknown): Fetcher =>

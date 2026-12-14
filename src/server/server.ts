@@ -64,7 +64,7 @@ export function startServer(options: ServerOptions) {
     options.retryMs,
   );
 
-  const server = Bun.serve<TerminalSocket, "/" | "/api/terminals" | "/api/terminal" | "/api/village" | "/api/workshop" | "/api/baton">({
+  const server = Bun.serve<TerminalSocket, "/" | "/api/terminals" | "/api/terminal" | "/api/village" | "/api/workshop" | "/api/baton" | "/api/pull">({
     hostname: "127.0.0.1",
     port: options.port,
     development: options.development,
@@ -92,6 +92,18 @@ export function startServer(options: ServerOptions) {
         const params = new URL(request.url).searchParams;
         const payload = await workshops.workshop(snapshot, params.get("project") ?? undefined, params.has("refresh"));
         return payload ? Response.json(payload) : new Response("No such workshop", { status: 404 });
+      },
+      "/api/pull": async (request) => {
+        if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
+        if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });
+        const snapshot = world.snapshot();
+        if (!snapshot) return Response.json({ error: "Tenaza is down" }, { status: 503 });
+        const body = (await request.json().catch(() => undefined)) as Record<string, unknown> | undefined;
+        const { project, number, action } = body ?? {};
+        if (typeof project !== "string" || !Number.isInteger(number) || (action !== "fragua" && action !== "merge"))
+          return Response.json({ error: "Expected project, number and action" }, { status: 400 });
+        const result = await workshops.actOnPull(snapshot, project, number as number, action);
+        return result.ok ? Response.json({ ok: true }) : Response.json({ error: result.error }, { status: result.status });
       },
       "/api/baton": (request) => {
         if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });

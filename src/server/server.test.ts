@@ -294,3 +294,60 @@ describe("the workshop endpoints", () => {
     expect((await fetch(`${base}/api/workshop?project=yunque`, { headers: { origin: "http://evil.example" } })).status).toBe(403);
   });
 });
+
+describe("the PR action endpoint", () => {
+  function withRepo(listed: unknown[]) {
+    const home = tempHome();
+    writeFileSync(join(home, "talleres.toml"), '[yunque]\nrepo = "me/yunque"\n');
+    const calls: string[] = [];
+    const running = startServer({
+      port: 0,
+      tenazaUrl: fakeTenaza(),
+      page: new Response("page"),
+      retryMs: 20,
+      world: { home },
+      workshop: {
+        listPulls: async () => listed,
+        pullActions: {
+          addLabel: async (repo, number, label) => void calls.push(`label ${repo}#${number} ${label}`),
+          merge: async (repo, number) => void calls.push(`merge ${repo}#${number}`),
+        },
+      },
+    });
+    cleanup.push(running.stop);
+    const base = `http://127.0.0.1:${running.server.port}`;
+    const post = async (body: unknown, headers: Record<string, string> = {}) => {
+      const deadline = Date.now() + 3000;
+      for (;;) {
+        const response = await fetch(`${base}/api/pull`, { method: "POST", body: JSON.stringify(body), headers });
+        if (response.status !== 503 || Date.now() > deadline) return response;
+        await Bun.sleep(30);
+      }
+    };
+    return { post, calls, base };
+  }
+
+  const listing = (conclusion: string) => [
+    { number: 7, title: "t", url: "u", isDraft: false, labels: [], statusCheckRollup: [{ status: "COMPLETED", conclusion }] },
+  ];
+
+  test("runs an action, refuses a red merge with its reason, and refuses a bad body", async () => {
+    const ok = withRepo(listing("SUCCESS"));
+    expect((await ok.post({ project: "yunque", number: 7, action: "merge" })).status).toBe(200);
+    expect(ok.calls).toEqual(["merge me/yunque#7"]);
+    expect((await ok.post({ project: "yunque", number: 7 })).status).toBe(400);
+
+    const bad = withRepo(listing("FAILURE"));
+    const refused = await bad.post({ project: "yunque", number: 7, action: "merge" });
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({ error: "checks are fail" });
+    expect(bad.calls).toEqual([]);
+  });
+
+  test("refuses a foreign Origin and any method but POST", async () => {
+    const { post, calls, base } = withRepo(listing("SUCCESS"));
+    expect((await post({ project: "yunque", number: 7, action: "fragua" }, { origin: "http://evil.example" })).status).toBe(403);
+    expect((await fetch(`${base}/api/pull`)).status).toBe(405);
+    expect(calls).toEqual([]);
+  });
+});

@@ -10,13 +10,13 @@ import {
   type LastActivity,
   type NextTicket,
 } from "../model/notebook";
-import { parsePulls, type Pull } from "../model/pulls";
+import { FRAGUA_LABEL, parsePulls, refusal, type Pull, type PullAction } from "../model/pulls";
 import type { Source } from "../model/source";
 import { nextTakeable, openTickets, parseArtifacts, type ArtifactFile, type Ticket } from "../model/tickets";
 import type { Board } from "../model/board";
 import type { Sheet } from "../model/sheet";
 import type { Village } from "../model/village";
-import type { PullLister } from "./github";
+import type { PullActions, PullLister } from "./github";
 import { fetchOpenIssues, type Fetcher } from "./linear";
 
 export interface WorkshopPayload {
@@ -40,9 +40,12 @@ export interface WorkshopOptions {
   linearKey?: string;
   fetcher?: Fetcher;
   listPulls?: PullLister;
+  pullActions?: PullActions;
   /** How long a Linear or `gh` answer is reused; the manual refresh skips it. */
   ttlMs?: number;
 }
+
+export type ActionResult = { ok: true } | { ok: false; status: 404 | 409 | 502 | 503; error: string };
 
 const BATON_FILE = /^handoff-[\w.-]+\.md$/;
 
@@ -184,6 +187,30 @@ export function createWorkshopService(options: WorkshopOptions) {
         tickets,
         pulls,
       };
+    },
+
+    /**
+     * Re-read: the panel's copy can be a minute old, and a merge must not rest on it.
+     * The repo comes from the sheet, never from the client.
+     */
+    async actOnPull(snapshot: Snapshot, project: string, number: number, action: PullAction): Promise<ActionResult> {
+      const repo = snapshot.sheet.get(project)?.repo;
+      if (repo === undefined) return { ok: false, status: 404, error: "no repo in the sheet for this project" };
+      const { listPulls, pullActions } = options;
+      if (!listPulls || !pullActions) return { ok: false, status: 503, error: "gh is not available" };
+      try {
+        const pull = parsePulls(await listPulls(repo)).find((p) => p.number === number);
+        if (!pull) return { ok: false, status: 404, error: `#${number} is not an open PR` };
+        const why = refusal(pull, action);
+        if (why) return { ok: false, status: 409, error: why };
+        if (action === "merge") await pullActions.merge(repo, number);
+        else await pullActions.addLabel(repo, number, FRAGUA_LABEL);
+        return { ok: true };
+      } catch (error) {
+        return { ok: false, status: 502, error: error instanceof Error ? error.message : String(error) };
+      } finally {
+        cache.delete(`pulls:${repo}`);
+      }
     },
 
     /** The name is matched against the real listing, never joined into a path. */
