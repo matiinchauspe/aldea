@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { t, type Lang } from "../../i18n";
 import type { Apprentice, Village, Workshop } from "../../model/village";
-import { clampCamera, fitCamera, panBy, zoomAt, type Camera, type Size } from "./camera";
+import { clampCamera, fitCamera, openingCamera, panBy, zoomAt, type Camera, type Size } from "./camera";
 import { hourOf, skyAt } from "./daylight";
 import { GroundBake } from "./ground";
-import { apprenticeSpots, destinationOf, entrance, islandBounds, islandRadius, villageBounds } from "./layout";
+import { apprenticeSpots, destinationOf, entrance, islandRadius, islandTop, villageBounds } from "./layout";
 import { colorOf } from "./buildings";
 import { iso } from "./iso";
 import { roadsOf } from "./roads";
@@ -21,6 +21,9 @@ const OPEN_STEP = 0.12;
 /** The clock moves slowly; a repaint twice a minute keeps dusk on time. */
 const CLOCK_MS = 30_000;
 const WHEEL_STEP = 1.0015;
+const ZOOM_STEP = 1.25;
+/** The prototype opens a little up and right of the Square's centre. */
+const OPENING_AT: [number, number] = [60, -10];
 
 interface Props {
   village: Village | undefined;
@@ -89,6 +92,26 @@ export function VillageCanvas({ village, plates, lang, selected, onSelect, onSel
     request.current();
   };
 
+  const settle = (camera: Camera) => {
+    const state = live.current;
+    return clampCamera(camera, islandTop(islandRadius(state.village)), state.size);
+  };
+  const zoom = useRef({ by: (_factor: number) => {}, fit: () => {} });
+  zoom.current = {
+    by: (factor) => {
+      const state = live.current;
+      if (!state.camera) return;
+      state.camera = settle(zoomAt(state.camera, factor, state.size.width / 2, state.size.height / 2, state.size));
+      request.current();
+    },
+    fit: () => {
+      const state = live.current;
+      if (state.size.width === 0) return;
+      state.camera = settle(fitCamera(villageBounds(state.village), state.size));
+      request.current();
+    },
+  };
+
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
@@ -112,9 +135,11 @@ export function VillageCanvas({ village, plates, lang, selected, onSelect, onSel
 
       const { village: current } = state;
       if (!state.camera || (state.hasVillage && !state.fitted)) {
-        state.camera = fitCamera(villageBounds(current), size);
+        state.camera = openingCamera(OPENING_AT, islandTop(islandRadius(current)), size);
         state.fitted = state.hasVillage;
       }
+      // A resize or a growing island changes what the view may show, so the camera is re-settled every frame.
+      state.camera = settle(state.camera);
 
       let moving = false;
       for (const w of current.workshops) {
@@ -179,8 +204,7 @@ export function VillageCanvas({ village, plates, lang, selected, onSelect, onSel
       event.preventDefault();
       if (!state.camera) return;
       const box = canvas.getBoundingClientRect();
-      const zoomed = zoomAt(state.camera, WHEEL_STEP ** -event.deltaY, event.clientX - box.left, event.clientY - box.top, state.size);
-      state.camera = clampCamera(zoomed, islandBounds(islandRadius(state.village)));
+      state.camera = settle(zoomAt(state.camera, WHEEL_STEP ** -event.deltaY, event.clientX - box.left, event.clientY - box.top, state.size));
       schedule();
     };
     canvas.addEventListener("wheel", onWheel, { passive: false });
@@ -188,6 +212,9 @@ export function VillageCanvas({ village, plates, lang, selected, onSelect, onSel
     const onKey = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey || typing(event.target)) return;
       if (event.key === "r" || event.key === "R") toggleRoofs.current();
+      if (event.key === "+" || event.key === "=") zoom.current.by(ZOOM_STEP);
+      if (event.key === "-" || event.key === "_") zoom.current.by(1 / ZOOM_STEP);
+      if (event.key === "0") zoom.current.fit();
       if (event.key === "Escape" && state.selected !== undefined) callbacks.current.onSelectWorkshop?.(undefined);
     };
     window.addEventListener("keydown", onKey);
@@ -239,7 +266,7 @@ export function VillageCanvas({ village, plates, lang, selected, onSelect, onSel
     const spot = focus && apprenticeSpots(state.village).get(focus.id);
     if (!spot || !state.camera) return;
     const [x, y] = iso(spot.x, spot.y);
-    state.camera = clampCamera({ ...state.camera, x, y }, islandBounds(islandRadius(state.village)));
+    state.camera = settle({ ...state.camera, x, y });
     request.current();
   }, [focus]);
 
@@ -262,7 +289,7 @@ export function VillageCanvas({ village, plates, lang, selected, onSelect, onSel
       press.moved = true;
       if (state.camera) {
         const panned = panBy(state.camera, event.clientX - press.x, event.clientY - press.y);
-        state.camera = clampCamera(panned, islandBounds(islandRadius(state.village)));
+        state.camera = settle(panned);
       }
       press.x = event.clientX;
       press.y = event.clientY;
@@ -317,6 +344,17 @@ export function VillageCanvas({ village, plates, lang, selected, onSelect, onSel
       >
         {t(lang, roofsOff ? "roofsOn" : "roofsOff")} <kbd>R</kbd>
       </button>
+      <div className="zoom" role="group" aria-label={t(lang, "zoom")}>
+        <button title={`${t(lang, "zoomIn")} (+)`} aria-label={t(lang, "zoomIn")} onClick={() => zoom.current.by(ZOOM_STEP)}>
+          +
+        </button>
+        <button title={`${t(lang, "zoomOut")} (−)`} aria-label={t(lang, "zoomOut")} onClick={() => zoom.current.by(1 / ZOOM_STEP)}>
+          −
+        </button>
+        <button title={`${t(lang, "zoomFit")} (0)`} aria-label={t(lang, "zoomFit")} onClick={() => zoom.current.fit()}>
+          ⤢
+        </button>
+      </div>
     </>
   );
 }

@@ -2,7 +2,8 @@ import type { Apprentice, Tier, Village, Workshop } from "../../model/village";
 import type { Work } from "../../model/gathering";
 import { stateOf } from "../../model/states";
 import { hash } from "./colors";
-import { iso, type Rect } from "./iso";
+import type { Diamond } from "./camera";
+import { iso, TH, TW, type Rect } from "./iso";
 
 export type StyleKey = "house" | "mill" | "tower" | "barn" | "hall" | "forge";
 export type Roof = "gableX" | "gableY" | "pyramid";
@@ -167,6 +168,13 @@ export function islandBounds(radius: number): Rect {
   const left = iso(-radius, radius);
   const right = iso(radius, -radius);
   return { minX: left[0], maxX: right[0], minY: iso(-radius, -radius)[1], maxY: iso(radius, radius)[1] + SOIL_DEPTH };
+}
+
+/** Half a tile in from the rim, so the grass's edge stroke never shows either. */
+const RIM = 0.5;
+
+export function islandTop(radius: number): Diamond {
+  return { cx: 0, cy: 0, halfW: (radius - RIM) * TW, halfH: (radius - RIM) * TH };
 }
 
 export function entrance(village: Village): { x: number; y: number } {

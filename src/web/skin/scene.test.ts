@@ -1,0 +1,111 @@
+import { describe, expect, test } from "bun:test";
+import { board } from "../../model/fixtures";
+import { buildVillage } from "../../model/village";
+import { skyAt } from "./daylight";
+import { GroundBake } from "./ground";
+import { drawVillage, type Labels } from "./scene";
+
+type Matrix = [number, number, number, number, number, number];
+
+interface Op {
+  name: string;
+  /** How many device pixels one unit of the current transform spans. */
+  scale: number;
+  text?: string;
+}
+
+const multiply = (m: Matrix, n: Matrix): Matrix => [
+  m[0] * n[0] + m[2] * n[1],
+  m[1] * n[0] + m[3] * n[1],
+  m[0] * n[2] + m[2] * n[3],
+  m[1] * n[2] + m[3] * n[3],
+  m[0] * n[4] + m[2] * n[5] + m[4],
+  m[1] * n[4] + m[3] * n[5] + m[5],
+];
+
+const DRAWS = new Set(["fill", "stroke", "fillRect", "strokeRect", "drawImage", "fillText", "strokeText"]);
+
+/** A 2D context that keeps only the transform and the order of what was drawn. */
+function recorder() {
+  const ops: Op[] = [];
+  let m: Matrix = [1, 0, 0, 1, 0, 0];
+  const stack: Matrix[] = [];
+  const props: Record<string | symbol, unknown> = {};
+  const gradient = { addColorStop() {} };
+  const methods: Record<string, (...args: never[]) => unknown> = {
+    save: () => void stack.push(m),
+    restore: () => void (m = stack.pop() ?? m),
+    setTransform: (a: number, b: number, c: number, d: number, e: number, f: number) => void (m = [a, b, c, d, e, f]),
+    translate: (x: number, y: number) => void (m = multiply(m, [1, 0, 0, 1, x, y])),
+    scale: (x: number, y: number) => void (m = multiply(m, [x, 0, 0, y, 0, 0])),
+    rotate: (r: number) => void (m = multiply(m, [Math.cos(r), Math.sin(r), -Math.sin(r), Math.cos(r), 0, 0])),
+    measureText: (text: string) => ({ width: text.length * 6 }),
+    createLinearGradient: () => gradient,
+    createRadialGradient: () => gradient,
+    isContextLost: () => false,
+  };
+  const ctx = new Proxy(props, {
+    get(target, key) {
+      if (typeof key === "string" && key in methods) return methods[key];
+      if (typeof key === "string" && DRAWS.has(key)) {
+        return (...args: unknown[]) => ops.push({ name: key, scale: Math.hypot(m[0], m[1]), text: key.endsWith("Text") ? String(args[0]) : undefined });
+      }
+      if (key in target) return target[key];
+      return () => {};
+    },
+    set(target, key, value) {
+      target[key] = value;
+      return true;
+    },
+  });
+  return { ctx: ctx as unknown as CanvasRenderingContext2D, ops };
+}
+
+const labels: Labels = {
+  square: "Town Square",
+  forge: "The Forge",
+  market: "Market",
+  outskirts: "Outskirts",
+  subtitle: "Workshop village",
+  unlabelled: "no label yet",
+  counts: "5 apprentices · 3 workshops",
+  grove: "Grove",
+  quarry: "Quarry",
+  lake: "Lake",
+  road: "Road",
+};
+
+const village = buildVillage(board);
+const DPR = 2;
+const names = new Set([labels.square, labels.market, labels.outskirts, ...village.workshops.map((w) => w.name), "01"]);
+
+function draw(zoom: number, hour = 12) {
+  const { ctx, ops } = recorder();
+  const bake = new GroundBake(() => ({ width: 0, height: 0, getContext: () => null, addEventListener() {} }) as unknown as HTMLCanvasElement);
+  drawVillage(ctx, village, { open: new Map(), now: Date.parse("2026-12-14T12:00:00Z") }, {
+    size: { width: 1440, height: 900 },
+    dpr: DPR,
+    camera: { x: 0, y: 0, zoom },
+    light: skyAt(hour),
+    bake,
+    labels,
+  });
+  return ops;
+}
+
+describe("labels sit on the screen, not in the world", () => {
+  for (const zoom of [0.35, 0.78, 1.6, 2.8]) {
+    test(`at zoom ${zoom} every plate, tag and place label is drawn at one screen size`, () => {
+      const drawn = draw(zoom).filter((op) => op.text !== undefined && names.has(op.text));
+      expect(drawn.map((op) => op.text)).toContain(labels.square);
+      for (const op of drawn) expect(op.scale).toBeCloseTo(DPR);
+    });
+
+    test(`at zoom ${zoom} nothing in the world draws after the first label`, () => {
+      const ops = draw(zoom, 23);
+      const first = ops.findIndex((op) => op.text !== undefined && names.has(op.text));
+      expect(first).toBeGreaterThan(0);
+      for (const op of ops.slice(first)) expect(op.scale).toBeCloseTo(DPR);
+    });
+  }
+});

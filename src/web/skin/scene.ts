@@ -156,7 +156,7 @@ function paving(ctx: Ctx, x0: number, y0: number, x1: number, y1: number) {
   ctx.stroke();
 }
 
-function drawFlatGround(ctx: Ctx, village: Village, labels: Labels, lod: boolean) {
+function drawFlatGround(ctx: Ctx, village: Village, lod: boolean) {
   const roads = roadsOf(village);
   for (const [a, b] of roads.trails) road(ctx, [a, b], 6, "rgba(178,150,104,.55)", 6);
   for (const lane of roads.lanes) road(ctx, lane, 17, "#bfa06a");
@@ -210,21 +210,16 @@ function drawFlatGround(ctx: Ctx, village: Village, labels: Labels, lod: boolean
     }
     ctx.stroke();
   }
-  label(ctx, labels.square, 0, iso(0, SQUARE_HALF + 0.2)[1] + 4, "rgba(23,17,13,.72)", "#f3ead9", 11);
-
   if (village.workshops.some((w) => w.inForge)) {
     const { x0, x1, y0, y1 } = FORGE_YARD;
     polygon(ctx, [iso(x0, y0), iso(x1, y0), iso(x1, y1), iso(x0, y1)], "#8f8574");
     if (!lod) paving(ctx, x0, y0, x1, y1);
   }
 
-  const { x, y } = village.outskirts;
-  const half = OUTSKIRTS_HALF;
-  drawClearing(ctx, village.outskirts, half);
-  label(ctx, labels.outskirts, iso(x, y)[0], iso(x, y + half + 0.3)[1], "rgba(23,17,13,.72)", "#f3ead9", 11);
+  drawClearing(ctx, village.outskirts, OUTSKIRTS_HALF);
 }
 
-function drawMarket(ctx: Ctx, label: string) {
+function drawMarket(ctx: Ctx) {
   const [mx, my] = iso(MARKET.x, MARKET.y);
   ctx.beginPath();
   ctx.ellipse(mx, my, 34, 15, 0, 0, Math.PI * 2);
@@ -245,17 +240,6 @@ function drawMarket(ctx: Ctx, label: string) {
     ctx.closePath();
     ctx.fill();
   }
-  ctx.font = "600 10px system-ui, sans-serif";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillStyle = "#f3ead9";
-  const w = ctx.measureText(label).width + 10;
-  ctx.fillStyle = "rgba(23,17,13,.72)";
-  ctx.beginPath();
-  ctx.roundRect(mx - w / 2, my + 6, w, 15, 7);
-  ctx.fill();
-  ctx.fillStyle = "#f3ead9";
-  ctx.fillText(label, mx, my + 14);
 }
 
 function drawFountain(ctx: Ctx) {
@@ -334,6 +318,8 @@ function drawSign(ctx: Ctx, gate: { x: number; y: number }, labels: Labels, scal
 }
 
 const PULSE_MS = 1400;
+/** A standing figure's height in world pixels, so a tag sits just above the head. */
+const HEAD = 60;
 
 function facingOf(at: Pt, target: Pt | undefined, working: boolean): Dir {
   return working && target ? (target[0] >= at[0] ? "right" : "left") : "front";
@@ -425,12 +411,12 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   } else {
     polygon(ctx, [iso(-radius, -radius), iso(radius, -radius), iso(radius, radius), iso(-radius, radius)], "#6f9f48", "#4c7a2c", 3);
   }
-  drawFlatGround(ctx, village, view.labels, lod);
+  drawFlatGround(ctx, village, lod);
 
   const lit = lanternsLit(light);
   const gate = entrance(village);
   const workshops = new Map(village.workshops.map((w) => [w.project, w] as const));
-  const labelScale = Math.min(2, Math.max(0.85, 0.9 / zoom));
+  const plaqueScale = Math.min(2, Math.max(0.85, 0.9 / zoom));
 
   type Item = { depth: number; draw: () => void; plate?: () => void };
   const items: Item[] = [];
@@ -438,7 +424,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     if (visible(iso(post.x, post.y))) items.push({ depth: post.x + post.y, draw: () => drawLantern(ctx, post, lit) });
   }
   items.push({ depth: 0.3, draw: () => drawFountain(ctx) });
-  items.push({ depth: MARKET.x + MARKET.y, draw: () => drawMarket(ctx, view.labels.market) });
+  items.push({ depth: MARKET.x + MARKET.y, draw: () => drawMarket(ctx) });
   items.push({ depth: gate.x + gate.y, draw: () => drawSign(ctx, gate, view.labels, Math.min(3, Math.max(0.75, 1 / zoom))) });
 
   const buildings: BuildingHit[] = [];
@@ -460,12 +446,8 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
         if (lit) for (const at of windowGlows(workshop)) glows.push({ at, radius: 34 });
       },
       plate: () => {
-        const top = iso(f.x + f.w / 2, f.y + f.d / 2, (f.H + f.rh) * (1 - open * 0.8) + 40);
-        ctx.save();
-        ctx.translate(top[0], top[1]);
-        ctx.scale(labelScale, labelScale);
-        drawWorkshopPlate(ctx, workshop.name, colorOf(workshop), badgesOf(state.plates?.[workshop.project]), 0, 6);
-        ctx.restore();
+        const [sx, sy] = asScreen(iso(f.x + f.w / 2, f.y + f.d / 2, (f.H + f.rh) * (1 - open * 0.8) + 14));
+        drawWorkshopPlate(ctx, workshop.name, colorOf(workshop), badgesOf(state.plates?.[workshop.project]), sx, sy - 4);
       },
     });
   }
@@ -491,7 +473,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
           if (lit) for (const at of forgeGlows(forgeCrew)) glows.push({ at, radius: 40 });
         },
       });
-      if (zoom >= 0.5) items.push({ depth: plaqueDepth, draw: () => drawPlaque(ctx, forgeCrew, view.labels.forge, labelScale) });
+      if (zoom >= 0.5) items.push({ depth: plaqueDepth, draw: () => drawPlaque(ctx, forgeCrew, view.labels.forge, plaqueScale) });
     }
   }
   if (scenery?.key !== key) {
@@ -546,11 +528,8 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
       },
       plate: () => {
         if (folded.has(apprentice.id)) return;
-        ctx.save();
-        ctx.translate(p[0], p[1] - 70);
-        ctx.scale(labelScale, labelScale);
-        drawTag(ctx, tag, bar?.track, color, waiting, 0, 8);
-        ctx.restore();
+        const [sx, sy] = asScreen([p[0], p[1] - HEAD]);
+        drawTag(ctx, tag, bar?.track, color, waiting, sx, sy - 6);
       },
     });
   };
@@ -607,16 +586,20 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     ctx.globalCompositeOperation = "source-over";
   }
 
-  ctx.setTransform(world.dpr, 0, 0, world.dpr, world.e, world.f);
+  // Labels go on last, in screen pixels: one size at any zoom, and no post or roof can cover them.
+  const placeLabel = (text: string, at: Pt, below: number) => {
+    const [sx, sy] = asScreen(at);
+    if (sx > -100 && sx < size.width + 100 && sy > -30 && sy < size.height + 30) label(ctx, text, sx, sy + below, "rgba(23,17,13,.72)", "#f3ead9", 11);
+  };
+  placeLabel(view.labels.square, iso(0, SQUARE_HALF + 0.2), 4);
+  placeLabel(view.labels.market, iso(MARKET.x, MARKET.y), 6);
+  placeLabel(view.labels.outskirts, iso(village.outskirts.x, village.outskirts.y + OUTSKIRTS_HALF + 0.3), 0);
   const crowds = clusterPlates(plateSpots, zoom).flatMap((c) => (c.kind === "cluster" ? [c] : []));
   for (const crowd of crowds) for (const id of crowd.ids) folded.add(id);
   for (const item of items) item.plate?.();
   for (const crowd of crowds) {
-    ctx.save();
-    ctx.translate(crowd.x, crowd.y - 70);
-    ctx.scale(labelScale, labelScale);
-    drawCluster(ctx, crowd.label, crowd.colors, 0, 8);
-    ctx.restore();
+    const [sx, sy] = asScreen([crowd.x, crowd.y - HEAD]);
+    drawCluster(ctx, crowd.label, crowd.colors, sx, sy - 6);
   }
 
   return { people, buildings };
