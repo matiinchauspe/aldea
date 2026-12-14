@@ -57,6 +57,9 @@ const en = {
   ticketsCount: "tickets",
   nextWaiting: "Next waiting",
   noLabelYet: "no label yet…",
+  noTerminalOutsideTmux: "I run outside tmux, so aldea has no terminal of mine to show. Open me where you started me.",
+  noTerminalElsewhere: "I run in tmux, but not in aldea's own session. Move my window into the `aldea` session, or open it where it is.",
+  noTerminalAmbiguous: "Another window shares my directory, so aldea cannot tell which of them is mine.",
 } as const;
 
 export type Lang = "en" | "es";
@@ -121,6 +124,9 @@ const es: Record<Key, string> = {
   ticketsCount: "tickets",
   nextWaiting: "Próximo en espera",
   noLabelYet: "sin etiqueta aún…",
+  noTerminalOutsideTmux: "Corro fuera de tmux, así que aldea no tiene una terminal mía para mostrar. Abrime donde me arrancaste.",
+  noTerminalElsewhere: "Corro en tmux, pero no en la sesión propia de aldea. Mové mi ventana a la sesión `aldea`, o abrila donde está.",
+  noTerminalAmbiguous: "Otra ventana comparte mi directorio, así que aldea no sabe cuál de ellas es la mía.",
 };
 
 export const dictionary: Record<Lang, Record<Key, string>> = { en, es };

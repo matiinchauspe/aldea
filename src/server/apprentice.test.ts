@@ -51,7 +51,7 @@ describe("the launched command", () => {
 });
 
 describe("refusals", () => {
-  const never = { windows: async () => [], open: async () => Promise.reject(new Error("opened")), attach: async () => Promise.reject(new Error("no")) };
+  const never = { windows: async () => [], elsewhere: async () => [], open: async () => Promise.reject(new Error("opened")), attach: async () => Promise.reject(new Error("no")) };
 
   test("without a workspace there is nowhere to open the window", async () => {
     expect(await createApprentices(never, {}).create("p", "t", [])).toMatchObject({ ok: false, status: 503 });

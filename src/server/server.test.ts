@@ -174,6 +174,7 @@ function fakeTerminals() {
   let events: ViewerEvents | undefined;
   const host: TerminalHost = {
     windows: async () => [{ id: "@1", name: "w", command: "sh", path: "/p" }],
+    elsewhere: async () => [{ id: "@2", name: "other", command: "zsh", path: "/q" }],
     open: async () => ({ id: "@1", name: "w", command: "sh", path: "/p" }),
     attach: async (id, e) => {
       if (id !== "@1") throw new Error("no window");
@@ -204,7 +205,7 @@ function connect(port: number, window: string, origin: string) {
 describe("terminal websocket", () => {
   test("refuses a foreign Origin before upgrading, on both terminal routes", async () => {
     const server = aldea(fakeTenaza(), undefined, fakeTerminals().host);
-    for (const path of ["/api/terminal?window=@1", "/api/terminals"]) {
+    for (const path of ["/api/terminal?window=@1", "/api/terminals", "/api/terminals/elsewhere"]) {
       const response = await fetch(`http://127.0.0.1:${server.port}${path}`, { headers: { origin: "http://evil.example" } });
       expect(response.status).toBe(403);
     }

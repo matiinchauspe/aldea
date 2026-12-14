@@ -26,6 +26,8 @@ export interface Apprentice {
   place: "workshop" | "outskirts" | "square";
   ticket?: string;
   nameplate: string;
+  /** Where the session runs, the only link to its tmux window; `project` may be a workshop's name instead. */
+  dir?: string;
   role?: string;
   parentId?: string;
   facts: SessionStateFacts;
@@ -226,6 +228,7 @@ export function buildVillage(board: Board, sources: Sources = NO_SOURCES): Villa
   const apprentices: Apprentice[] = live.map((session) => {
     const common = {
       id: session.id,
+      dir: session.project,
       role: session.role,
       parentId: session.parentId,
       facts: {

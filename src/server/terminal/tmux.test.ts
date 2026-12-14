@@ -45,6 +45,14 @@ describe("tmux adapter", () => {
     await until(() => seen().includes("hello-from-window"), "the window's output");
   });
 
+  test("windows of another session are elsewhere, and aldea's own are not", async () => {
+    const own = await host.open({ name: "own", cwd: "/tmp", command: "sleep 30" });
+    tmux("new-session", "-d", "-s", "other", "-n", "away", "-c", "/tmp", "sleep 30");
+    const away = (await host.elsewhere()).map((w) => w.name);
+    expect(away).toContain("away");
+    expect((await host.elsewhere()).map((w) => w.id)).not.toContain(own.id);
+  });
+
   test("an unknown window is refused", async () => {
     await expect(host.attach("@9999", { onData: () => {}, onExit: () => {} })).rejects.toThrow("no window");
   });

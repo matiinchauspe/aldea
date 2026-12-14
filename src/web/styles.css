@@ -155,6 +155,7 @@ body {
   padding: 4px 10px;
   cursor: pointer;
 }
+.terminal-none { margin: 0; padding: 18px 16px; color: var(--mute); line-height: 1.5; }
 .chip-button { font: inherit; font-size: 13px; cursor: pointer; }
 .chip-alert[data-active="true"] { border-color: #e5484d; color: #f3ead9; }
 .workshop-panel {

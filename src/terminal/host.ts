@@ -28,6 +28,8 @@ export interface OpenWindow {
 /** tmux is the only adapter in v1; Orca plugs in here later. */
 export interface TerminalHost {
   windows(): Promise<TerminalWindow[]>;
+  /** Windows the host runs outside aldea's own session, so a miss can say "not here" rather than "nowhere". */
+  elsewhere(): Promise<TerminalWindow[]>;
   open(window: OpenWindow): Promise<TerminalWindow>;
   /** Rejects when the window is gone. A viewer never changes what another client of the host shows. */
   attach(windowId: string, events: ViewerEvents): Promise<TerminalViewer>;

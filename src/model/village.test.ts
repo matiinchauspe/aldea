@@ -152,6 +152,11 @@ tickets = "linear:RES"
     expect(village.apprentices.find((a) => a.id === "s-path")).toMatchObject({ project: "reservee", nameplate: "RES-12 · reservee" });
   });
 
+  test("an apprentice keeps the directory its session runs in, whatever workshop it joined", () => {
+    const village = buildVillage(board, sources(sheet));
+    expect(village.apprentices.find((a) => a.id === "s-path")?.dir).toBe("/Users/someone/work/reservee");
+  });
+
   test("a sheet project with no live session still has its workshop", () => {
     const village = buildVillage({ sessions: [] }, sources(sheet));
     expect(village.workshops.map((w) => w.project)).toEqual(["reservee", "yunque"]);

@@ -68,7 +68,7 @@ export function startServer(options: ServerOptions) {
     options.retryMs,
   );
 
-  const server = Bun.serve<TerminalSocket, "/" | "/api/terminals" | "/api/terminal" | "/api/apprentice" | "/api/village" | "/api/workshop" | "/api/totals" | "/api/plates" | "/api/baton" | "/api/pull">({
+  const server = Bun.serve<TerminalSocket, "/" | "/api/terminals" | "/api/terminals/elsewhere" | "/api/terminal" | "/api/apprentice" | "/api/village" | "/api/workshop" | "/api/totals" | "/api/plates" | "/api/baton" | "/api/pull">({
     hostname: "127.0.0.1",
     port: options.port,
     development: options.development,
@@ -81,6 +81,12 @@ export function startServer(options: ServerOptions) {
         if (!terminals) return new Response("Not found", { status: 404 });
         if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });
         return Response.json(await terminals.windows());
+      },
+      "/api/terminals/elsewhere": async (request) => {
+        const terminals = options.terminals;
+        if (!terminals) return new Response("Not found", { status: 404 });
+        if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });
+        return Response.json(await terminals.elsewhere());
       },
       "/api/terminal": (request) => {
         if (!options.terminals) return new Response("Not found", { status: 404 });

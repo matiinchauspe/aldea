@@ -1,22 +1,23 @@
 import { useCallback, useState } from "react";
 import type { Apprentice } from "../../model/village";
 import type { TerminalWindow } from "../../terminal/host";
-import { windowFor } from "../../terminal/link";
+import { linkFor, type TerminalLink } from "../../terminal/link";
 
-export interface OpenTerminal {
-  window: TerminalWindow;
-  title: string;
-}
+export type OpenTerminal = TerminalLink & { title: string };
 
-/** An apprentice with no window in aldea's tmux session opens nothing: those are read-only. */
+/** A miss opens the panel with the reason, so a touch never looks ignored. */
 export function useTerminalPanel() {
   const [open, setOpen] = useState<OpenTerminal | undefined>();
   const select = useCallback(async (apprentice: Apprentice) => {
     try {
-      const response = await fetch("/api/terminals");
-      if (!response.ok) return;
-      const window = windowFor(apprentice.project, (await response.json()) as TerminalWindow[]);
-      if (window) setOpen({ window, title: apprentice.nameplate });
+      const [own, elsewhere] = await Promise.all(
+        ["/api/terminals", "/api/terminals/elsewhere"].map(async (path) => {
+          const response = await fetch(path);
+          if (!response.ok) throw new Error(path);
+          return (await response.json()) as TerminalWindow[];
+        }),
+      );
+      setOpen({ ...linkFor(apprentice.dir ?? apprentice.project, own!, elsewhere!), title: apprentice.nameplate });
     } catch {
       // aldea's own server is unreachable; the village's connecting state already says so.
     }

@@ -4,6 +4,7 @@ import { countStates, nextWaiting } from "../model/states";
 import { typing, VillageCanvas } from "./skin/canvas";
 import { WorkshopPanel } from "./workshop/WorkshopPanel";
 import type { Selection } from "./workshop/useWorkshop";
+import { NoTerminalPanel } from "./terminal/NoTerminalPanel";
 import { TerminalPanel } from "./terminal/TerminalPanel";
 import { useTerminalPanel } from "./terminal/useTerminalPanel";
 import { usePlates } from "./usePlates";
@@ -171,15 +172,18 @@ export function App() {
           />
         )}
       </div>
-      {terminal.open && (
-        <TerminalPanel
-          key={terminal.open.window.id}
-          window={terminal.open.window}
-          title={terminal.open.title}
-          lang={lang}
-          onClose={terminal.close}
-        />
-      )}
+      {terminal.open &&
+        ("window" in terminal.open ? (
+          <TerminalPanel
+            key={terminal.open.window.id}
+            window={terminal.open.window}
+            title={terminal.open.title}
+            lang={lang}
+            onClose={terminal.close}
+          />
+        ) : (
+          <NoTerminalPanel reason={terminal.open.reason} title={terminal.open.title} lang={lang} onClose={terminal.close} />
+        ))}
     </div>
   );
 }

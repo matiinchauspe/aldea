@@ -37,8 +37,17 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
     return listed.ok ? parseWindows(listed.out) : [];
   };
 
+  // Viewer sessions share aldea's windows; the server-wide window id drops those duplicates.
+  const elsewhere = async () => {
+    const [all, own] = await Promise.all([run(["list-windows", "-a", "-F", WINDOW_FORMAT]), windows()]);
+    if (!all.ok) return [];
+    const owned = new Set(own.map((w) => w.id));
+    return parseWindows(all.out).filter((w) => !owned.has(w.id));
+  };
+
   return {
     windows,
+    elsewhere,
 
     async open({ name, cwd, command }: OpenWindow) {
       const exists = (await run(["has-session", "-t", exact])).ok;
