@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { t, type Key, type Lang } from "../../i18n";
 import type { Effort } from "../../model/notebook";
-import type { ChecksState } from "../../model/pulls";
+import { refusal, type ChecksState, type Pull, type PullAction } from "../../model/pulls";
 import type { Source } from "../../model/source";
 import type { Apprentice } from "../../model/village";
 import type { WorkshopPayload } from "../../server/workshop";
@@ -94,12 +94,93 @@ function Baton({ effort, lang }: { effort: Effort; lang: Lang }) {
   );
 }
 
+function PullRow({
+  pull,
+  project,
+  lang,
+  onChanged,
+}: {
+  pull: Pull;
+  project: string;
+  lang: Lang;
+  onChanged(): void;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | undefined>();
+
+  const run = async (action: PullAction) => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      const response = await fetch("/api/pull", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ project, number: pull.number, action }),
+      });
+      if (!response.ok) {
+        const body = (await response.json().catch(() => undefined)) as { error?: string } | undefined;
+        setError(body?.error ?? String(response.status));
+      } else onChanged();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure));
+    } finally {
+      setBusy(false);
+      setConfirming(false);
+    }
+  };
+
+  return (
+    <li className="wp-pr">
+      <span>
+        #{pull.number} {pull.title}
+      </span>
+      <span className={`wp-check wp-${pull.checks}`}>
+        {t(lang, "checks")}: {t(lang, CHECK_KEY[pull.checks])}
+      </span>
+      {pull.fragua !== "none" && (
+        <span className={`wp-check wp-${pull.fragua}`}>
+          {t(lang, "fragua")}: {t(lang, CHECK_KEY[pull.fragua])}
+        </span>
+      )}
+      <span className="wp-actions">
+        <button disabled={busy || refusal(pull, "fragua") !== undefined} onClick={() => void run("fragua")}>
+          {t(lang, "sendToFragua")}
+        </button>
+        {confirming ? (
+          <>
+            <button disabled={busy} onClick={() => void run("merge")}>
+              {t(lang, "confirmMerge")}
+            </button>
+            <button disabled={busy} onClick={() => setConfirming(false)}>
+              {t(lang, "cancel")}
+            </button>
+          </>
+        ) : (
+          <button disabled={busy || refusal(pull, "merge") !== undefined} onClick={() => setConfirming(true)}>
+            {t(lang, "mergePr")}
+          </button>
+        )}
+        <a href={pull.url} target="_blank" rel="noreferrer">
+          {t(lang, "openInGithub")}
+        </a>
+      </span>
+      {error && (
+        <p className="wp-unavailable" role="alert">
+          <b>{t(lang, "actionFailed")}</b> {error}
+        </p>
+      )}
+    </li>
+  );
+}
+
 function Panel({
   payload,
   apprentices,
   lang,
   onSelectApprentice,
-}: Omit<Props, "selection" | "title" | "onClose"> & { payload: WorkshopPayload }) {
+  onChanged,
+}: Omit<Props, "selection" | "title" | "onClose"> & { payload: WorkshopPayload; onChanged(): void }) {
   const { notebook } = payload;
   return (
     <div className="wp-columns">
@@ -181,19 +262,7 @@ function Panel({
                 ) : (
                   <ul>
                     {pulls.map((pull) => (
-                      <li key={pull.number} className="wp-pr">
-                        <a href={pull.url} target="_blank" rel="noreferrer">
-                          #{pull.number} {pull.title}
-                        </a>
-                        <span className={`wp-check wp-${pull.checks}`}>
-                          {t(lang, "checks")}: {t(lang, CHECK_KEY[pull.checks])}
-                        </span>
-                        {pull.fragua !== "none" && (
-                          <span className={`wp-check wp-${pull.fragua}`}>
-                            {t(lang, "fragua")}: {t(lang, CHECK_KEY[pull.fragua])}
-                          </span>
-                        )}
-                      </li>
+                      <PullRow key={pull.number} pull={pull} project={payload.project!} lang={lang} onChanged={onChanged} />
                     ))}
                   </ul>
                 )
@@ -242,6 +311,7 @@ export function WorkshopPanel({ selection, title, apprentices, lang, onSelectApp
             apprentices={apprentices}
             lang={lang}
             onSelectApprentice={onSelectApprentice}
+            onChanged={refresh}
           />
         )}
       </div>

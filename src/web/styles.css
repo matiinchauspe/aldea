@@ -180,6 +180,8 @@ body {
 .wp-step { color: var(--mute); font-size: 13px; }
 .wp-baton { max-height: 200px; overflow: auto; white-space: pre-wrap; font: 12px ui-monospace, monospace; background: #1b1b1b; padding: 8px; border-radius: 6px; }
 .wp-pr { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+.wp-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; flex-basis: 100%; }
+.wp-pr .wp-unavailable { flex-basis: 100%; }
 .wp-check { font-size: 12px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); }
 .wp-pass { color: #8fd18f; }
 .wp-fail { color: #ff9a8f; }
