@@ -41,7 +41,7 @@ export function styleFor(workshop: Workshop): Style {
 }
 
 /** Each tier is the same building bigger; a plot is sized for the Hall, so growth never reaches a neighbour. */
-export const TIER_SCALE: Record<Tier, number> = { cabin: 0.7, house: 0.86, hall: 1 };
+export const TIER_SCALE: Record<Tier, number> = { cabin: 0.7, house: 0.8, hall: 0.92 };
 
 export interface Footprint {
   /** `x`, `y`, `w`, `d` in tiles; `H`, `rh` in pixels. */

@@ -9,6 +9,9 @@ export const FIRST_RING = 9;
 export const RING_STEP = 7;
 const PLOT_SPACING = 7.5;
 
+/** The avenue is a ~1.2-tile street along x = y; a Hall's half-diagonal is about 3, plus a gap. */
+const AVENUE_CLEAR = 4.2;
+
 export const FORGE_BOX = { x0: -13, x1: 13, y0: -16.5, y1: -3.5 };
 
 export function* ringSlots(): Generator<{ plot: Plot; ring: number }> {
@@ -19,7 +22,8 @@ export function* ringSlots(): Generator<{ plot: Plot; ring: number }> {
       const angle = (i / capacity) * 2 * Math.PI - Math.PI / 2 + (ring % 2) * (Math.PI / capacity);
       const plot = { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius };
       const inForge = plot.x > FORGE_BOX.x0 && plot.x < FORGE_BOX.x1 && plot.y > FORGE_BOX.y0 && plot.y < FORGE_BOX.y1;
-      if (!inForge) yield { plot, ring };
+      const onAvenue = plot.x > 0 && Math.abs(plot.x - plot.y) / Math.SQRT2 < AVENUE_CLEAR;
+      if (!inForge && !onAvenue) yield { plot, ring };
     }
   }
 }

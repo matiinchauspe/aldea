@@ -120,9 +120,19 @@ function build(village: Village): Roads {
     const onAvenue = ids[samples / 8];
     if (onAvenue !== undefined) avenueIds.push(onAvenue);
   }
-  // Connectors are placed only where their midpoint clears the ring's plots; a hit tries the next
-  // offset, and with no clear offset none is drawn.
-  const clearOfPlots = (at: Spot, ring: number) => ringPlots(ring).every((plot) => Math.abs(at.x - plot.x) > 2.9 || Math.abs(at.y - plot.y) > 2.5);
+  // 2.9 x 2.5 is the largest building plus a margin, tested at every sample rather than the midpoint,
+  // so a long connector cannot clip a corner.
+  const clearOfPlots = (a: Spot, b: Spot, ring: number) => {
+    const steps = Math.ceil(dist(a, b) / 0.25);
+    return ringPlots(ring).every((plot) => {
+      for (let i = 0; i <= steps; i++) {
+        const x = a.x + ((b.x - a.x) * i) / steps;
+        const y = a.y + ((b.y - a.y) * i) / steps;
+        if (Math.abs(x - plot.x) <= 2.9 && Math.abs(y - plot.y) <= 2.5) return false;
+      }
+      return true;
+    });
+  };
   const link = (from: number, to: number) => {
     connect(graph, from, to);
     lanes.push([graph.nodes[from]!, graph.nodes[to]!]);
@@ -133,7 +143,7 @@ function build(village: Village): Roads {
   };
   for (const angle of [0, Math.PI / 2]) {
     const id = sampleAt(0, angle, 0);
-    if (id !== undefined) link(0, id);
+    if (id !== undefined && clearOfPlots(SQUARE_NODE, graph.nodes[id]!, 0)) link(0, id);
   }
   for (let band = 1; band < bands.length; band++) {
     for (let j = 0; j < 3; j++) {
@@ -143,7 +153,7 @@ function build(village: Village): Roads {
         const outer = sampleAt(band, angle, offset);
         if (inner === undefined || outer === undefined) continue;
         const [a, b] = [graph.nodes[inner]!, graph.nodes[outer]!];
-        if (!clearOfPlots({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, band - 1)) continue;
+        if (!clearOfPlots(a, b, band - 1)) continue;
         link(inner, outer);
         break;
       }
