@@ -36,7 +36,7 @@ export interface ContextBar {
   label: string;
 }
 
-const kilo = (tokens: number) => `${Math.round(tokens / 1000)}k`;
+export const kilo = (tokens: number) => `${Math.round(tokens / 1000)}k`;
 
 export function contextBarOf(apprentice: Apprentice, village: Pick<Village, "policy">): ContextBar | undefined {
   const { contextTokens } = apprentice;
