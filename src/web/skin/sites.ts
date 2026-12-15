@@ -14,7 +14,7 @@ interface Box {
 const ROAD_PAD = { avenue: 0.7, lane: 0.38, footpath: 0.3 };
 const BUILDING_PAD = 0.3;
 const SEARCH_STEP = 0.25;
-const SEARCH = { band: 1, overflow: 2 };
+const SEARCH = { band: 1.5, overflow: 2 };
 
 export interface Obstacles {
   segments: [Spot, Spot, number][];

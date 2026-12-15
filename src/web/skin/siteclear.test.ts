@@ -29,4 +29,13 @@ describe("site centres", () => {
       }
     }
   });
+
+  test("lanes swing wide enough of a band pocket that most have room for a lake a tile across", () => {
+    for (const v of [city(6, 0), city(15, 300)]) {
+      const ob = obstaclesOf(v);
+      const band = allPockets(v).filter((p) => p.kind !== "grove" && !p.id.startsWith("edge."));
+      const roomy = band.filter((p) => centreOf(p, ob).room >= 1.47);
+      expect(roomy.length / band.length).toBeGreaterThanOrEqual(0.75);
+    }
+  });
 });
