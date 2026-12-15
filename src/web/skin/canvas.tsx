@@ -44,7 +44,6 @@ interface Props {
   plates?: Plates;
   lang: Lang;
   roofsOff?: boolean;
-  /** Forces the sky to this hour; the page decides when, the canvas only paints it. */
   hour?: number;
   onSelect?(apprentice: Apprentice): void;
   selected?: string;

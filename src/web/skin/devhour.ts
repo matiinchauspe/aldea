@@ -1,6 +1,6 @@
 import { hourOf, phaseAt, timeOfHour, type Phase } from "./daylight";
 
-/** The hour the sky is forced to; `undefined` is live. Stall and timestamps never read it, so forcing night cannot stall a session. */
+/** `undefined` is live. Only the sky reads it, as a Date offset would also shift the stall check. */
 export type DevHour = number | undefined;
 
 export type DevAction = { kind: "set"; hour: number } | { kind: "step"; real: number } | { kind: "live" };
@@ -9,7 +9,6 @@ const STEP_HOURS = 6;
 
 const wrap = (hour: number) => ((hour % 24) + 24) % 24;
 
-/** `?time=19` or `?time=19:30`; anything else leaves the sky live. */
 export function parseTime(search: string): DevHour {
   const raw = new URLSearchParams(search).get("time");
   const match = raw === null ? null : /^(\d{1,2})(?::(\d{2}))?$/.exec(raw.trim());
