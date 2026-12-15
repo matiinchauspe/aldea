@@ -2,7 +2,8 @@ import type { Workshop } from "../../model/village";
 import { ellipse, fp, seg, solid } from "./buildings";
 import { lerp, noise } from "./colors";
 import { iso, type Pt } from "./iso";
-import { FORGE_BODY, footprintOf } from "./layout";
+import { bale, haystack, millstone, sacks, stall, stonePile, trough } from "./goods";
+import { FORGE_BODY, footprintOf, styleFor } from "./layout";
 import type { BlobCaster } from "./shadows";
 
 type Ctx = CanvasRenderingContext2D;
@@ -12,6 +13,8 @@ export interface Prop {
   draw(ctx: Ctx): void;
   /** Where its shadow starts and how far the sun throws it; props without one cast none. */
   cast?: BlobCaster;
+  /** The ground it covers in tiles, so a test can keep it off roads, walls and people. */
+  foot?: { x0: number; y0: number; x1: number; y1: number };
 }
 
 const casting = (x: number, y: number, reach: number, half: number): BlobCaster => ({ kind: "blob", x, y, reach, half });
@@ -115,28 +118,65 @@ function fence(ctx: Ctx, a: Pt, b: Pt) {
   ctx.stroke();
 }
 
-/** The front stays clear for the people standing there. */
+interface Foot {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+function stand(props: Prop[], foot: Foot, draw: (ctx: Ctx) => void, reach = 0.35, half = 4) {
+  const x = (foot.x0 + foot.x1) / 2;
+  const y = (foot.y0 + foot.y1) / 2;
+  props.push({ depth: x + y, draw, foot, cast: casting(x, y, reach, half) });
+}
+
+const around = (x: number, y: number, rx: number, ry: number): Foot => ({ x0: x - rx, y0: y - ry, x1: x + rx, y1: y + ry });
+
+/** The front stays clear for the people standing there; a bigger tier and each style add their own props. */
 export function yardProps(workshop: Workshop): Prop[] {
   const f = footprintOf(workshop);
   const props: Prop[] = [];
-  const add = (x: number, y: number, draw: (ctx: Ctx) => void, reach = 0.35, half = 4) => props.push({ depth: x + y, draw, cast: casting(x, y, reach, half) });
+  const put = (x: number, y: number, rx: number, ry: number, draw: (ctx: Ctx, x: number, y: number) => void, reach?: number, half?: number) =>
+    stand(props, around(x, y, rx, ry), (ctx) => draw(ctx, x, y), reach, half);
+  const right = f.x + f.w + 0.7;
+  const left = f.x - 0.9;
   const grown = workshop.tier !== "cabin";
-  add(f.x - 0.9, f.y + f.d * 0.55, (ctx) => woodpile(ctx, f.x - 0.9, f.y + f.d * 0.55), 0.2, 5);
-  add(f.x + f.w + 0.7, f.y + f.d * 0.3, (ctx) => {
-    crate(ctx, f.x + f.w + 0.7, f.y + f.d * 0.3);
-    crate(ctx, f.x + f.w + 0.7, f.y + f.d * 0.3 + 0.5);
+  const hall = workshop.tier === "hall";
+  put(left, f.y + f.d * 0.55, 0.5, 0.4, woodpile, 0.2, 5);
+  stand(props, { x0: right - 0.25, y0: f.y + f.d * 0.3 - 0.25, x1: right + 0.25, y1: f.y + f.d * 0.3 + 0.75 }, (ctx) => {
+    crate(ctx, right, f.y + f.d * 0.3);
+    crate(ctx, right, f.y + f.d * 0.3 + 0.5);
   });
-  if (grown) {
-    add(f.x + f.w + 0.6, f.y + f.d * 0.78, (ctx) => barrel(ctx, f.x + f.w + 0.6, f.y + f.d * 0.78));
-    add(f.x - 0.8, f.y + 0.3, (ctx) => bush(ctx, f.x - 0.8, f.y + 0.3, 1, true));
-    add(f.x - 1.5, f.y + f.d + 0.1, (ctx) => {
-      fence(ctx, [f.x - 1.5, f.y + 0.9], [f.x - 1.5, f.y + f.d + 0.1]);
-      fence(ctx, [f.x - 1.5, f.y + f.d + 0.1], [f.x - 0.3, f.y + f.d + 0.1]);
-    }, 0.25, 3);
+  if (!grown) return props;
+  switch (styleFor(workshop).kind) {
+    case "mill":
+      put(right - 0.1, f.y + f.d * 0.78, 0.5, 0.35, sacks, 0.3, 9);
+      put(left - 0.2, f.y + 0.4, 0.45, 0.4, millstone, 0.2, 8);
+      break;
+    case "tower":
+      put(right - 0.1, f.y + f.d * 0.78, 0.55, 0.45, stonePile, 0.3, 7);
+      put(left - 0.2, f.y + 0.4, 0.3, 0.3, barrel);
+      break;
+    case "barn":
+      put(right + 0.3, f.y + f.d * 0.8, 0.5, 0.3, trough, 0.2, 7);
+      put(left - 0.5, f.y + 0.5, 0.8, 0.5, haystack, 0.5, 18);
+      if (hall) put(right + 0.2, f.y + 0.1, 0.35, 0.25, (ctx, x, y) => bale(ctx, x, y), 0.2, 5);
+      break;
+    default:
+      put(right - 0.1, f.y + f.d * 0.78, 0.3, 0.3, barrel);
+      put(left - 0.2, f.y + 0.3, 0.4, 0.4, (ctx, x, y) => bush(ctx, x, y, 1, true), 0.35, 6);
   }
-  if (workshop.tier === "hall") {
-    add(f.x + f.w + 1.2, f.y + f.d + 0.3, (ctx) => cart(ctx, f.x + f.w + 1.2, f.y + f.d + 0.3));
-    add(f.x + f.w + 0.9, f.y + 0.2, (ctx) => bush(ctx, f.x + f.w + 0.9, f.y + 0.2, 1.1, false));
+  stand(props, { x0: f.x - 1.55, y0: f.y + 0.85, x1: f.x - 0.25, y1: f.y + f.d + 0.15 }, (ctx) => {
+    fence(ctx, [f.x - 1.5, f.y + 0.9], [f.x - 1.5, f.y + f.d + 0.1]);
+    fence(ctx, [f.x - 1.5, f.y + f.d + 0.1], [f.x - 0.3, f.y + f.d + 0.1]);
+  }, 0.25, 3);
+  if (hall) {
+    put(f.x + f.w + 2, f.y + f.d * 0.95, 0.75, 0.5, cart);
+    put(f.x + f.w + 0.9, f.y + 0.1, 0.4, 0.35, (ctx, x, y) => bush(ctx, x, y, 1.1, false), 0.35, 6);
+    if (styleFor(workshop).kind === "house" || styleFor(workshop).kind === "hall") {
+      stand(props, { x0: f.x + f.w * 0.1, y0: f.y - 1.7, x1: f.x + f.w * 0.1 + 1.7, y1: f.y - 0.5 }, (ctx) => stall(ctx, f.x + f.w * 0.1, f.y - 1.6, 1.6, 1, "#3f7d6b", true), 0.5, 18);
+    }
   }
   return props;
 }
@@ -144,15 +184,17 @@ export function yardProps(workshop: Workshop): Prop[] {
 export function forgeProps(): Prop[] {
   const { x, y, w, d } = FORGE_BODY;
   const props: Prop[] = [];
-  const add = (px: number, py: number, draw: (ctx: Ctx) => void, reach = 0.35, half = 4) => props.push({ depth: px + py, draw, cast: casting(px, py, reach, half) });
-  add(x - 1.1, y + 1, (ctx) => woodpile(ctx, x - 1.1, y + 1), 0.2, 5);
-  add(x - 1.1, y + 2.6, (ctx) => barrel(ctx, x - 1.1, y + 2.6));
-  add(x + w + 1.1, y + 1, (ctx) => barrel(ctx, x + w + 1.1, y + 1));
-  add(x + w + 1.1, y + 2.2, (ctx) => {
+  const put = (px: number, py: number, rx: number, ry: number, draw: (ctx: Ctx, x: number, y: number) => void, reach?: number, half?: number) =>
+    stand(props, around(px, py, rx, ry), (ctx) => draw(ctx, px, py), reach, half);
+  put(x - 1.1, y + 1, 0.5, 0.4, woodpile, 0.2, 5);
+  put(x - 1.1, y + 2.6, 0.3, 0.3, barrel);
+  put(x + w + 1.1, y + 1, 0.3, 0.3, barrel);
+  stand(props, { x0: x + w + 0.85, y0: y + 2, x1: x + w + 1.35, y1: y + 2.7 }, (ctx) => {
     crate(ctx, x + w + 1.1, y + 2.2);
     crate(ctx, x + w + 1.1, y + 2.2, 12);
   });
-  add(x + w + 1.2, y + d + 0.8, (ctx) => cart(ctx, x + w + 1.2, y + d + 0.8));
+  put(x + w + 1.2, y + d + 0.8, 0.75, 0.5, cart);
+  put(x - 1.2, y + d + 0.7, 0.55, 0.45, stonePile, 0.3, 7);
   return props;
 }
 
