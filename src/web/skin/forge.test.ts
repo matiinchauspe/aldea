@@ -1,27 +1,56 @@
 import { describe, expect, test } from "bun:test";
-import { buildVillage, type Village, type Workshop } from "../../model/village";
+import { buildVillage, forgePlot, NO_SOURCES, ringPlot, slotPlot, type SlotBook, type Village, type Workshop } from "../../model/village";
 import { forgeHits } from "./forge";
 import { iso } from "./iso";
-import { apprenticeSpots, FORGE_BODY, FORGE_YARD, forgeBay, forgeMembers } from "./layout";
+import { apprenticeSpots, FORGE_BODY, FORGE_YARD, forgeBay, forgeMembers, footprintOf, SQUARE_HALF } from "./layout";
 import { pick } from "./pick";
 
 const tool = (project: string, index: number): Workshop => ({
   project,
   name: project,
-  plot: { x: -7.5 + (index % 4) * 5, y: -11.5 + Math.floor(index / 4) * 4 },
+  plot: forgePlot(index),
   inForge: true,
   tier: "cabin",
 });
 
-const TOOLS = ["yunque", "fragua", "crisol", "tenaza", "buril"].map(tool);
+const TOOLS = ["yunque", "tenaza", "crisol", "buril", "lima"].map(tool);
+const front = FORGE_BODY.x + FORGE_BODY.w;
+const mid = (bay: { y0: number; y1: number }) => (bay.y0 + bay.y1) / 2;
+
+describe("where the Forge stands", () => {
+  test("west of the Town Square, long side to it, as in the prototype", () => {
+    expect(FORGE_BODY).toMatchObject({ x: -10.2, y: -5.5, w: 5, d: 11 });
+    expect(front).toBeLessThan(-SQUARE_HALF);
+    expect(FORGE_BODY.y + FORGE_BODY.d / 2).toBeCloseTo(0);
+    expect(iso(FORGE_BODY.x + FORGE_BODY.w / 2, 0)[0]).toBeLessThan(iso(0, 0)[0]);
+  });
+
+  test("its cobbled yard lies between its door and the Square", () => {
+    expect(FORGE_YARD.x0).toBeLessThan(FORGE_BODY.x);
+    expect(FORGE_YARD.x1).toBeGreaterThan(front + 2);
+    expect(FORGE_YARD.x1).toBeLessThan(-SQUARE_HALF);
+    expect(FORGE_YARD.y0).toBeLessThan(FORGE_BODY.y);
+    expect(FORGE_YARD.y1).toBeGreaterThan(FORGE_BODY.y + FORGE_BODY.d);
+  });
+
+  test("every Forge plot lies inside the building", () => {
+    for (let i = 0; i < 8; i++) {
+      const p = forgePlot(i);
+      expect(p.x).toBeGreaterThan(FORGE_BODY.x);
+      expect(p.x).toBeLessThan(front);
+      expect(p.y).toBeGreaterThan(FORGE_BODY.y);
+      expect(p.y).toBeLessThan(FORGE_BODY.y + FORGE_BODY.d);
+    }
+  });
+});
 
 describe("the Forge's bays", () => {
-  test("for any number of tools the bays sit side by side inside the building", () => {
+  test("for any number of tools the bays sit side by side along the front wall", () => {
     for (let count = 1; count <= 8; count++) {
       const bays = Array.from({ length: count }, (_, i) => forgeBay(i, count));
-      expect(bays[0]!.x0).toBeGreaterThanOrEqual(FORGE_BODY.x);
-      expect(bays[count - 1]!.x1).toBeLessThanOrEqual(FORGE_BODY.x + FORGE_BODY.w);
-      for (let i = 1; i < count; i++) expect(bays[i]!.x0).toBeCloseTo(bays[i - 1]!.x1);
+      expect(bays[0]!.y0).toBeGreaterThanOrEqual(FORGE_BODY.y);
+      expect(bays[count - 1]!.y1).toBeLessThanOrEqual(FORGE_BODY.y + FORGE_BODY.d);
+      for (let i = 1; i < count; i++) expect(bays[i]!.y0).toBeCloseTo(bays[i - 1]!.y1);
     }
   });
 
@@ -38,7 +67,7 @@ describe("the Forge's bays", () => {
 
 describe("clicking the Forge", () => {
   const hits = forgeHits(TOOLS, 0);
-  const frontWall = (bay: { x0: number; x1: number }) => iso((bay.x0 + bay.x1) / 2, FORGE_BODY.y + FORGE_BODY.d, 10);
+  const frontWall = (bay: { y0: number; y1: number }) => iso(front, mid(bay), 10);
 
   test("each tool's stretch of the wall reaches that project", () => {
     TOOLS.forEach((workshop, i) => {
@@ -48,14 +77,14 @@ describe("clicking the Forge", () => {
   });
 
   test("the yard in front of the building reaches nothing", () => {
-    const [x, y] = iso(0, FORGE_YARD.y1 - 1);
+    const [x, y] = iso(FORGE_YARD.x1 - 0.5, 0);
     expect(pick(x, y, [], hits)).toBeUndefined();
   });
 
   test("an open Forge keeps every bay clickable", () => {
     const open = forgeHits(TOOLS, 1);
     TOOLS.forEach((workshop, i) => {
-      const [x, y] = iso((forgeBay(i, TOOLS.length).x0 + forgeBay(i, TOOLS.length).x1) / 2, FORGE_BODY.y + FORGE_BODY.d - 0.5, 4);
+      const [x, y] = iso(front - 0.5, mid(forgeBay(i, TOOLS.length)), 4);
       expect(pick(x, y, [], open)).toEqual({ kind: "workshop", workshop });
     });
   });
@@ -79,10 +108,10 @@ describe("the people of the Forge", () => {
 
   test("everyone stands in the yard, in front of the building and never inside it", () => {
     for (const spot of apprenticeSpots(village).values()) {
-      expect(spot.y).toBeGreaterThan(FORGE_BODY.y + FORGE_BODY.d);
-      expect(spot.y).toBeLessThan(FORGE_YARD.y1);
-      expect(spot.x).toBeGreaterThan(FORGE_YARD.x0);
+      expect(spot.x).toBeGreaterThan(front);
       expect(spot.x).toBeLessThan(FORGE_YARD.x1);
+      expect(spot.y).toBeGreaterThan(FORGE_YARD.y0);
+      expect(spot.y).toBeLessThan(FORGE_YARD.y1);
     }
   });
 
@@ -91,8 +120,8 @@ describe("the people of the Forge", () => {
     TOOLS.forEach((w, i) => {
       const bay = forgeBay(i, TOOLS.length);
       const spot = spots.get(`${w.project}-0`)!;
-      expect(spot.x).toBeGreaterThan(bay.x0 - 0.5);
-      expect(spot.x).toBeLessThan(bay.x1);
+      expect(spot.y).toBeGreaterThan(bay.y0 - 0.5);
+      expect(spot.y).toBeLessThan(bay.y1);
     });
   });
 
@@ -104,5 +133,33 @@ describe("the people of the Forge", () => {
       outside: new Set(),
     });
     expect(forgeMembers(built.workshops).map((w) => w.project)).toEqual(["yunque"]);
+  });
+});
+
+describe("a slot book written while the Forge stood north-east", () => {
+  const forge = ["buril", "crisol", "tenaza", "yunque"];
+  const ring = ["agentic-workspace", "aldea", "diez-seguros", "legal-liquidations", "pehuapack", "reservee", "rudy", "teflmissf"];
+  const book: SlotBook = Object.fromEntries([
+    ...forge.map((project, index) => [project, { zone: "forge", index }] as const),
+    ...ring.map((project, index) => [project, { zone: "ring", index }] as const),
+  ]);
+  const village = buildVillage(
+    { sessions: [...forge, ...ring].map((project) => ({ id: project, project })) },
+    { ...NO_SOURCES, sheet: new Map(forge.map((p) => [p, { forge: true }])), slots: book, commits: Object.fromEntries(ring.map((p) => [p, 5000])) },
+  );
+  const yard = FORGE_YARD;
+  const clear = (w: Workshop) => {
+    const f = footprintOf({ ...w, tier: "hall" });
+    return f.x + f.w < yard.x0 || f.x > yard.x1 || f.y + f.d < yard.y0 || f.y > yard.y1;
+  };
+
+  test("still loads, every project in the slot it was given", () => {
+    expect(village.workshops).toHaveLength(12);
+    for (const w of village.workshops) expect(w.plot).toEqual(slotPlot(book[w.project]!));
+  });
+
+  test("puts no workshop under the moved Forge or its yard", () => {
+    for (const w of village.workshops) if (!w.inForge) expect({ project: w.project, clear: clear(w) }).toEqual({ project: w.project, clear: true });
+    for (let i = 0; i < 80; i++) expect({ i, clear: clear({ ...village.workshops[0]!, inForge: false, plot: ringPlot(i) }) }).toEqual({ i, clear: true });
   });
 });

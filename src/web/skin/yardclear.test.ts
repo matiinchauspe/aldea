@@ -20,6 +20,7 @@ function city(n: number, commits: number): Village {
     sheet.set(name, { forge: false, repo: `o/${name}` });
     counts[`o/${name}`] = commits;
   }
+  for (const tool of ["yunque", "tenaza", "crisol", "buril"]) sheet.set(tool, { forge: true });
   const sessions = [...sheet.keys()].map((project, i) => ({ id: `s${i}`, project }));
   return buildVillage({ sessions }, { sheet, slots: {}, commits: counts, outside: new Set() });
 }

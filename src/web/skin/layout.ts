@@ -128,26 +128,27 @@ export function apprenticeSpots(village: Village): Map<string, { x: number; y: n
 }
 
 export const SQUARE_HALF = 2.5;
-export const FORGE_YARD = { x0: -9.3, x1: 9.3, y0: -13, y1: -2.75 };
-
-export const FORGE_BODY: Footprint = { x: -7, y: -11.8, w: 14, d: 4.6, H: 56, rh: 32 };
-const FORGE_BAY_MAX = 3.2;
+export const FORGE_BODY: Footprint = { x: -10.2, y: -5.5, w: 5, d: 11, H: 58, rh: 34 };
+/** The building plus the cobbles before its door, which run up to the Square. */
+export const FORGE_YARD = { x0: FORGE_BODY.x - 0.4, x1: FORGE_BODY.x + FORGE_BODY.w + 2.4, y0: FORGE_BODY.y - 0.4, y1: FORGE_BODY.y + FORGE_BODY.d + 0.4 };
+export const FORGE_DOOR = { x: FORGE_BODY.x + FORGE_BODY.w, y: FORGE_BODY.y + FORGE_BODY.d / 2 };
+const FORGE_BAY_MAX = 2.6;
 
 /** In slot order, the order the model hands out Forge plots in, so bays keep their order as tools arrive. */
 export function forgeMembers(workshops: readonly Workshop[]): Workshop[] {
   return workshops.filter((w) => w.inForge).sort((a, b) => a.plot.y - b.plot.y || a.plot.x - b.plot.x);
 }
 
-export function forgeBay(index: number, count: number): { x0: number; x1: number } {
-  const width = Math.min(FORGE_BAY_MAX, FORGE_BODY.w / Math.max(count, 1));
-  const start = FORGE_BODY.x + (FORGE_BODY.w - width * count) / 2;
-  return { x0: start + index * width, x1: start + (index + 1) * width };
+export function forgeBay(index: number, count: number): { y0: number; y1: number } {
+  const depth = Math.min(FORGE_BAY_MAX, FORGE_BODY.d / Math.max(count, 1));
+  const start = FORGE_BODY.y + (FORGE_BODY.d - depth * count) / 2;
+  return { y0: start + index * depth, y1: start + (index + 1) * depth };
 }
 
 export function forgeStandingSpot(index: number, count: number, person: number): { x: number; y: number } {
   const bay = forgeBay(index, count);
-  const front = FORGE_BODY.y + FORGE_BODY.d + 1;
-  return { x: (bay.x0 + bay.x1) / 2 - 0.3 + (person % 2) * 0.6, y: front + Math.floor(person / 2) * 0.7 + (person % 2) * 0.35 };
+  const front = FORGE_DOOR.x + 0.8;
+  return { x: front + Math.floor(person / 2) * 0.6 + (person % 2) * 0.3, y: (bay.y0 + bay.y1) / 2 - 0.3 + (person % 2) * 0.6 };
 }
 
 export const OUTSKIRTS_HALF = 4;
@@ -190,8 +191,7 @@ export function lanterns(village: Village): { x: number; y: number }[] {
     posts.push({ x: w.plot.x + f.w / 2 + 0.6, y: w.plot.y + f.d / 2 + 0.3 });
   }
   if (village.workshops.some((w) => w.inForge)) {
-    const front = FORGE_BODY.y + FORGE_BODY.d + 0.7;
-    for (const x of [FORGE_BODY.x - 0.4, 0, FORGE_BODY.x + FORGE_BODY.w + 0.4]) posts.push({ x, y: front });
+    for (const y of [FORGE_YARD.y0 - 0.3, FORGE_YARD.y1 + 0.3]) posts.push({ x: FORGE_YARD.x1 - 0.3, y });
   }
   return posts;
 }
