@@ -99,6 +99,17 @@ const en = {
   stateWaiting: "waiting on you",
   stateStalled: "stalled",
   stateEnded: "ended",
+  tipOpen: "Open {name}",
+  tipOpenTerminal: "Click to open its terminal",
+  tipContext: "context {used} / {limit} (Tenaza threshold)",
+  tipCommit: "1 commit",
+  tipCommits: "{count} commits",
+  tipMore: "+{count} more",
+  actRead: "reading code",
+  actRun: "running tests",
+  actWeb: "researching the web",
+  actEdit: "editing code",
+  actGit: "working on the PR",
 } as const;
 
 export type Lang = "en" | "es";
@@ -205,6 +216,17 @@ const es: Record<Key, string> = {
   stateWaiting: "te espera",
   stateStalled: "trabado",
   stateEnded: "terminó",
+  tipOpen: "Abrir {name}",
+  tipOpenTerminal: "Click para abrir su terminal",
+  tipContext: "contexto {used} / {limit} (umbral de Tenaza)",
+  tipCommit: "1 commit",
+  tipCommits: "{count} commits",
+  tipMore: "+{count} más",
+  actRead: "leyendo código",
+  actRun: "corriendo tests",
+  actWeb: "investigando en la web",
+  actEdit: "editando código",
+  actGit: "trabajando en el PR",
 };
 
 export const dictionary: Record<Lang, Record<Key, string>> = { en, es };

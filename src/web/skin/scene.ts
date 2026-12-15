@@ -34,6 +34,7 @@ import { drawFarFigure, drawFigure } from "./figure";
 import { lookOf, phaseOf } from "./look";
 import { modeOf, poseOf, type Dir } from "./pose";
 import { arrange, RANK, type Box, type Plate } from "./declutter";
+import type { ClusterHit } from "./tooltip";
 import { edgeArrows, type Arrow, type Insets, type Target } from "./edge";
 import { clusterBox, drawArrow, drawCluster, drawTag, drawWorkshopPlate, NEEDS_YOU, PLACE_LABEL, tagBox, workshopBox } from "./plates";
 import { campProps, drawClearing, forgeProps, sceneryPlan, sceneryProp, yardProps, type Foot, type Prop, type Scenery } from "./props";
@@ -96,6 +97,7 @@ export interface Picks {
   buildings: BuildingHit[];
   arrows: Arrow[];
   plates: Box[];
+  clusters: ClusterHit[];
 }
 
 const LOD_ZOOM = 0.3;
@@ -631,20 +633,27 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     const plate = item.plate?.();
     if (plate) plates.push(plate);
   }
+  const crowdOf = new Map<Plate, (typeof crowds)[number]>();
   for (const crowd of crowds) {
     const [sx, sy] = asScreen([crowd.x, crowd.y - HEAD]);
-    plates.push({
+    const plate: Plate = {
       rank: RANK.cluster,
       slides: true,
       box: clusterBox(ctx, crowd.label, crowd.colors, sx, sy - 6),
       draw: (dy) => drawCluster(ctx, crowd.label, crowd.colors, sx, sy - 6 + dy),
-    });
+    };
+    crowdOf.set(plate, crowd);
+    plates.push(plate);
   }
   const shown = arrange(plates);
   for (const { plate, dy } of shown) plate.draw(dy);
+  const clusters = shown.flatMap(({ plate, dy }) => {
+    const crowd = crowdOf.get(plate);
+    return crowd ? [{ label: crowd.label, ids: crowd.ids, box: { ...plate.box, top: plate.box.top + dy } }] : [];
+  });
 
   const arrows = edgeArrows(away, size, view.insets);
   for (const arrow of arrows) drawArrow(ctx, arrow, now, still);
 
-  return { people, buildings, arrows, plates: shown.map(({ plate, dy }) => ({ ...plate.box, top: plate.box.top + dy })) };
+  return { people, buildings, arrows, plates: shown.map(({ plate, dy }) => ({ ...plate.box, top: plate.box.top + dy })), clusters };
 }
