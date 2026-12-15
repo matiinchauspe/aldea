@@ -1,5 +1,5 @@
 const RATE = 7;
-/** A frame after an idle spell would otherwise snap the roof the whole way. */
+/** A stalled frame, as in a throttled tab, would otherwise snap the roof the whole way. */
 const MAX_DT = 0.05;
 const SETTLE = 0.003;
 
