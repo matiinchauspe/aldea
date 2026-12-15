@@ -15,6 +15,8 @@ export interface Roads {
   lanes: Spot[][];
   footpaths: [Spot, Spot][];
   trails: [Spot, Spot][];
+  /** Where the avenue crosses a lane that runs on past it. */
+  crossings: Spot[];
   route(from: Spot, to: Spot): Spot[];
 }
 
@@ -172,6 +174,7 @@ function build(village: Village): Roads {
   const lanes: Spot[][] = [];
   const bands: { ids: (number | undefined)[] }[] = [];
   const avenueIds: number[] = [0];
+  const crossings: Spot[] = [];
   const pockets = pocketsFor(village.rings);
   for (let band = 0; band <= village.rings; band++) {
     const radius = bandRadius(band);
@@ -221,6 +224,7 @@ function build(village: Village): Roads {
     bands.push({ ids });
     const onAvenue = ids[samples / 8];
     if (onAvenue !== undefined) avenueIds.push(onAvenue);
+    if (onAvenue !== undefined && (ids[samples / 8 - 1] !== undefined || ids[samples / 8 + 1] !== undefined)) crossings.push(graph.nodes[onAvenue]!);
   }
   // 2.9 x 2.5 is the largest building plus a margin, tested at every sample rather than the midpoint,
   // so a long connector cannot clip a corner.
@@ -337,6 +341,7 @@ function build(village: Village): Roads {
     lanes,
     footpaths,
     trails,
+    crossings,
     route(from, to) {
       const a = nearest(graph, from);
       const b = nearest(graph, to);
@@ -378,6 +383,28 @@ export function postsOf(village: Village): Spot[] {
     postCache.set(village, posts);
   }
   return posts;
+}
+
+/** The prototype's (1.25, 0.2) sits on our wider avenue, so the corners between the roads are tried a little further out. */
+const SIGN_SPOTS: readonly Pair[] = [1.5, 1.75, 2].flatMap((s) => ([[1, 0.16], [0.16, 1], [-1, -0.16], [-0.16, -1]] as const).map(([x, y]): Pair => [x * s, y * s]));
+
+const signCache = new WeakMap<Village, Spot[]>();
+
+/** Beside each crossing, on the first side clear of the roads and the lanterns. */
+export function signpostsOf(village: Village): Spot[] {
+  let signs = signCache.get(village);
+  if (!signs) {
+    const strokes = strokesOf(village);
+    const posts = postsOf(village);
+    signs = roadsOf(village).crossings.flatMap((at) => {
+      const spot = SIGN_SPOTS.map(([dx, dy]) => ({ x: at.x + dx, y: at.y + dy })).find(
+        (p) => strokes.every(([a, b, pad]) => pointGap(p, a, b) >= pad + 0.2) && posts.every((q) => dist(p, q) >= 0.8),
+      );
+      return spot ? [spot] : [];
+    });
+    signCache.set(village, signs);
+  }
+  return signs;
 }
 
 function pointGap(p: Spot, a: readonly [number, number], b: readonly [number, number]): number {
@@ -443,6 +470,7 @@ export function keepOffOf(village: Village): Keep {
       strokes.push([[s.x, s.y], [s.x, s.y], 0.35]);
     }
   }
+  for (const s of signpostsOf(village)) strokes.push([[s.x, s.y], [s.x, s.y], 0.35]);
   if (village.workshops.some((w) => w.inForge)) bodies.push({ x0: FORGE_BODY.x, y0: FORGE_BODY.y, x1: FORGE_BODY.x + FORGE_BODY.w, y1: FORGE_BODY.y + FORGE_BODY.d });
   return { strokes, bodies };
 }

@@ -4,7 +4,7 @@ import { MARKET, overflowFor, pocketsFor, reachedPockets } from "../../model/poc
 import { bandRadius, FIRST_RING, RING_STEP } from "../../model/rings";
 import { buildVillage, NO_SOURCES, type Village } from "../../model/village";
 import { entrance } from "./layout";
-import { roadsOf } from "./roads";
+import { postsOf, roadsOf, signpostsOf, strokesOf } from "./roads";
 
 const village = (n: number): Village =>
   buildVillage(parseBoard({ sessions: Array.from({ length: n }, (_, i) => ({ id: `s${i}`, project: `proj-${String(i).padStart(2, "0")}` })) })!, NO_SOURCES);
@@ -99,5 +99,24 @@ describe("roads", () => {
     const roads = roadsOf(v);
     expect(length(roads.route(v.workshops[0]!.plot, MARKET))).toBeLessThan(80);
     expect(roads.route(v.workshops[3]!.plot, entrance(v)).at(-1)).toEqual(entrance(v));
+  });
+
+  test("a signpost stands beside each crossing of the avenue and a drawn lane, clear of every road and lantern", () => {
+    const v = village(12);
+    const roads = roadsOf(v);
+    const signs = signpostsOf(v);
+    expect(signs).toHaveLength(roads.crossings.length);
+    expect(signs.length).toBeGreaterThan(0);
+    const gap = (p: { x: number; y: number }, a: readonly number[], b: readonly number[]) => {
+      const [dx, dy] = [b[0]! - a[0]!, b[1]! - a[1]!];
+      const len = dx * dx + dy * dy;
+      const t = len === 0 ? 0 : Math.max(0, Math.min(1, ((p.x - a[0]!) * dx + (p.y - a[1]!) * dy) / len));
+      return Math.hypot(p.x - a[0]! - t * dx, p.y - a[1]! - t * dy);
+    };
+    signs.forEach((sign, i) => {
+      expect(Math.hypot(sign.x - roads.crossings[i]!.x, sign.y - roads.crossings[i]!.y)).toBeLessThan(2.2);
+      for (const [a, b, pad] of strokesOf(v)) expect(gap(sign, a, b)).toBeGreaterThanOrEqual(pad);
+      for (const post of postsOf(v)) expect(Math.hypot(sign.x - post.x, sign.y - post.y)).toBeGreaterThanOrEqual(0.8);
+    });
   });
 });

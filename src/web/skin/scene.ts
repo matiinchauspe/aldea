@@ -35,7 +35,7 @@ import { arrange, RANK, type Box, type Plate } from "./declutter";
 import { edgeArrows, type Arrow, type Insets, type Target } from "./edge";
 import { clusterBox, drawArrow, drawCluster, drawTag, drawWorkshopPlate, NEEDS_YOU, PLACE_LABEL, tagBox, workshopBox } from "./plates";
 import { campProps, drawClearing, forgeProps, sceneryPlan, sceneryProp, yardProps, type Foot, type Prop, type Scenery } from "./props";
-import { groundFeatures, keepOffOf, postsOf, type Spot } from "./roads";
+import { groundFeatures, keepOffOf, postsOf, signpostsOf, type Spot } from "./roads";
 import { OVEN, ovenMouth, plazaProps } from "./plaza";
 import { chimneyMouth, drawSmoke } from "./smoke";
 import { drawShadows, type Caster } from "./shadows";
@@ -131,6 +131,33 @@ function label(ctx: Ctx, text: string, cx: number, top: number, bg: string, fg: 
 function drawFlatGround(ctx: Ctx, village: Village, at: Viewport, lod: boolean) {
   drawSurface(ctx, village, at, lod);
   drawClearing(ctx, village.outskirts, OUTSKIRTS_HALF);
+}
+
+function drawSignpost(ctx: Ctx, at: { x: number; y: number }) {
+  const [px, py] = iso(at.x, at.y);
+  ctx.beginPath();
+  ctx.ellipse(px + 1, py, 5, 2, 0, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(0,0,0,.3)";
+  ctx.fill();
+  ctx.fillStyle = "#5a3b24";
+  ctx.fillRect(px - 1.3, py - 34, 2.6, 34);
+  for (const [dy, dir, color] of [
+    [-30, 1, "#8a6440"],
+    [-23, -1, "#7a5636"],
+  ] as const) {
+    ctx.beginPath();
+    ctx.moveTo(px, py + dy - 3);
+    ctx.lineTo(px + dir * 13, py + dy - 3);
+    ctx.lineTo(px + dir * 16, py + dy);
+    ctx.lineTo(px + dir * 13, py + dy + 3);
+    ctx.lineTo(px, py + dy + 3);
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.strokeStyle = "rgba(40,25,10,.5)";
+    ctx.lineWidth = 0.7;
+    ctx.stroke();
+  }
 }
 
 function drawLantern(ctx: Ctx, at: { x: number; y: number }, lit: boolean) {
@@ -346,6 +373,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     items.push({ depth: post.x + post.y, draw: () => drawLantern(ctx, post, lit) });
     if (!lod) casters.push({ kind: "blob", x: post.x, y: post.y, reach: 0.95, half: 1.6 });
   }
+  if (!lod) for (const sign of signpostsOf(village)) if (visible(iso(sign.x, sign.y))) items.push({ depth: sign.x + sign.y, draw: () => drawSignpost(ctx, sign) });
   items.push({ depth: gate.x + gate.y, draw: () => drawSign(ctx, gate, view.labels, Math.min(3, Math.max(0.75, 1 / zoom))) });
 
   const buildings: BuildingHit[] = [];
