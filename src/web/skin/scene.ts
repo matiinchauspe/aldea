@@ -11,6 +11,7 @@ import { lanternsLit, nightFinish, type Light } from "./daylight";
 import { drawForge, drawPlaque, FORGE_CHIMNEYS, forgeDepth, forgeGlows, forgeHits, plaqueAt, plaqueBox, plaqueDepth } from "./forge";
 import { groundFrame, type GroundBake } from "./ground";
 import { iso, type Pt } from "./iso";
+import { HALO, lamplight } from "./lamplight";
 import {
   entrance,
   footprintOf,
@@ -97,7 +98,6 @@ export interface Picks {
 
 const LOD_ZOOM = 0.3;
 /** A large glow's haze reaches this many times its radius, washing the ground around it. */
-const HALO = 2.2;
 
 const yardKeyOf = (w: Workshop) => `${w.project}|${w.plot.x}|${w.plot.y}|${w.tier}|${w.building}`;
 
@@ -590,9 +590,10 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     // A lantern hazes from its ground pool only: hazing its head too washes the dense square out at close zoom.
     for (const { at, radius: r } of glows) spot(at, r, 0.34 * n, "255,190,100", 1, true);
     for (const f of bugs) spot(iso(f.x, f.y, f.z), 12, 0.5 * f.k * n, "200,255,120");
+    const { pool, head } = lamplight(n);
     for (const post of postsOf(village)) {
-      spot(iso(post.x, post.y), 40 + n * 62, 0.42 * n, "255,170,90", 0.6, true);
-      spot(iso(post.x, post.y, 38), 40 + n * 30, 0.55 * n, "255,190,110");
+      spot(iso(post.x, post.y), pool.radius, pool.alpha, "255,170,90", pool.squash, true);
+      spot(iso(post.x, post.y, head.z), head.radius, head.alpha, "255,190,110");
     }
     spot(iso(0, 0, 18), 70, 0.22 * n, "255,190,110", 0.55);
     ctx.globalCompositeOperation = "source-over";
