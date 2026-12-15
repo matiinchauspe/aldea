@@ -42,8 +42,12 @@ export function styleFor(workshop: Workshop): Style {
   return STYLES[FREE_STYLES[hash(workshop.project) % FREE_STYLES.length]!];
 }
 
-/** Each tier is the same building bigger; a plot is sized for the Hall, so growth never reaches a neighbour. */
-export const TIER_SCALE: Record<Tier, number> = { cabin: 0.7, house: 0.8, hall: 0.92 };
+/** Each tier is the same building bigger, in the prototype's steps. */
+export const TIER_SCALE: Record<Tier, number> = { cabin: 0.64, house: 0.82, hall: 1 };
+/** The roof shrinks less than the walls, so a Cabin's roof reads steep and a Hall's reads tall. */
+const ROOF_SCALE: Record<Tier, number> = { cabin: 0.72, house: 0.85, hall: 1 };
+/** A plot is sized for a Hall at this fraction of its style's footprint: any wider and a Hall brushes the lanes. */
+const PLOT_FIT = 0.92;
 
 export interface Footprint {
   /** `x`, `y`, `w`, `d` in tiles; `H`, `rh` in pixels. */
@@ -58,9 +62,9 @@ export interface Footprint {
 export function footprintOf(workshop: Workshop): Footprint {
   const style = styleFor(workshop);
   const k = TIER_SCALE[workshop.tier];
-  const w = style.w * k;
-  const d = style.d * k;
-  return { x: workshop.plot.x - w / 2, y: workshop.plot.y - d / 2, w, d, H: style.H * k, rh: style.rh * k };
+  const w = style.w * k * PLOT_FIT;
+  const d = style.d * k * PLOT_FIT;
+  return { x: workshop.plot.x - w / 2, y: workshop.plot.y - d / 2, w, d, H: style.H * k, rh: style.rh * ROOF_SCALE[workshop.tier] };
 }
 
 /** Staggered so each nameplate sits on its own line instead of over its neighbour's. */

@@ -2,7 +2,7 @@ import { badgesOf, sourceLine, tagOf } from "../../model/plates";
 import type { SessionState } from "../../model/sessionstate";
 import { contextBarOf, stateOf } from "../../model/states";
 import type { Plates } from "../usePlates";
-import type { Apprentice, Village, Workshop } from "../../model/village";
+import type { Apprentice, Tier, Village, Workshop } from "../../model/village";
 import { ambientPlan, butterfliesOf, critterProps, drawBirds, drawButterflies, fireflyAt, pierProps, type Ambient } from "./ambient";
 import { buildingDepth, buildingHit, colorOf, drawBuilding, fp, screenGlows, solid, windowGlows, type Inside } from "./buildings";
 import { toScreen, type Camera, type Size } from "./camera";
@@ -44,6 +44,7 @@ import { campProps, drawClearing, forgeProps, sceneryPlan, sceneryProp, yardProp
 import { groundFeatures, keepOffOf, postsOf, signpostsOf, type Spot } from "./roads";
 import { OVEN, ovenMouth, plazaProps } from "./plaza";
 import { chimneyMouth, drawSmoke } from "./smoke";
+import { drawLevelUpLabel, drawScaffold } from "./levelup";
 import { drawShadows, type Caster } from "./shadows";
 import { drawOwnerLine, drawOwnerYard, ownerOf } from "./owner";
 import { drawSurface, type Viewport } from "./surface";
@@ -65,6 +66,7 @@ export interface Labels {
   lake: string;
   road: string;
   noSource: string;
+  tiers: Record<Tier, string>;
 }
 
 export interface SceneState {
@@ -78,6 +80,8 @@ export interface SceneState {
   /** Settled by the canvas when the village arrived, so a state flip between messages never teleports an apprentice. */
   spots?: ReadonlyMap<string, Spot>;
   plates?: Plates;
+  /** Each workshop playing its level-up beat, to the ms it started. */
+  grown?: ReadonlyMap<string, number>;
   /** Wall-clock ms, shared by the state ladder and the pulse phase. */
   now?: number;
   /** Ambient motion stops: every figure holds one pose and nothing pulses. The state ladder still reads `now`. */
@@ -509,12 +513,15 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     return n ? `${name} · ${n}` : name;
   };
   const clock = new Date(now);
+  const rising: { text: string; at: Pt; age: number }[] = [];
   for (const workshop of village.workshops) {
     if (workshop.inForge) continue;
     const open = state.open.get(workshop.project) ?? 0;
     const highlight = state.selected === workshop.project ? "selected" : state.hover === workshop.project ? "hover" : "none";
     const f = footprintOf(workshop);
     if (!visible(iso(f.x + f.w / 2, f.y + f.d / 2))) continue;
+    const grownAt = state.grown?.get(workshop.project);
+    if (grownAt !== undefined) rising.push({ text: view.labels.tiers[workshop.tier], at: iso(f.x + f.w / 2, f.y + f.d / 2, f.H + f.rh + 16), age: (now - grownAt) / 1000 });
     casters.push({ kind: "box", x: f.x, y: f.y, w: f.w, d: f.d, reach: (f.H + f.rh * 0.7) / 40 });
     items.push({
       depth: buildingDepth(workshop),
@@ -525,6 +532,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
         const hit = buildingHit(workshop, f, open);
         buildings.push({ ...hit, outline: hit.outline.map(asScreen), reach: hit.reach.map(asScreen) });
         if (lit) for (const at of windowGlows(workshop)) glows.push({ at, radius: 34 });
+        if (grownAt !== undefined) drawScaffold(ctx, f, (now - grownAt) / 1000);
       },
       plate: () => {
         const [ax, ay] = asScreen(iso(f.x + f.w + 0.25, f.y + f.d + 0.25));
@@ -851,6 +859,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     const crowd = crowdOf.get(plate);
     return crowd ? [{ label: crowd.label, ids: crowd.ids, box: { ...plate.box, top: plate.box.top + dy } }] : [];
   });
+  for (const { text, at, age } of rising) drawLevelUpLabel(ctx, text, asScreen(at), age);
 
   const arrows = edgeArrows(away, size, view.insets);
   for (const arrow of arrows) drawArrow(ctx, arrow, now, still);

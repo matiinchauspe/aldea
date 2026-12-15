@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { t, type Lang } from "../../i18n";
-import type { Apprentice, Village, Workshop } from "../../model/village";
+import type { Apprentice, Tier, Village, Workshop } from "../../model/village";
 import { clampCamera, fitCamera, minZoom, openingCamera, panBy, toScreen, zoomAt, type Camera, type Size } from "./camera";
 import { hourOf, lanternsLit, skyAt } from "./daylight";
 import { CloudLayer } from "./clouds";
@@ -14,6 +14,7 @@ import { hovered, pick, reselect } from "./pick";
 import { easeOpen, opensFor } from "./roofs";
 import { stateOf } from "../../model/states";
 import { drawVillage, type Picks } from "./scene";
+import { levelUps, tiersOf } from "./levelup";
 import { flightAt, startFlight, type Flight } from "./flight";
 import { ARROW_R } from "./plates";
 import { insetsFor, type Rect } from "./edge";
@@ -87,6 +88,9 @@ interface Live {
   reduced: boolean;
   /** The island radius last drawn, and when, so a growing island eases out over real time. */
   shown: { radius: number; at: number } | undefined;
+  /** The tiers of the last village, so the next one can tell which workshop grew. */
+  tiers: Map<string, Tier> | undefined;
+  grown: Map<string, number>;
 }
 
 /** Keys typed into the terminal, a field or anything editable must never reach the map's shortcuts. */
@@ -125,6 +129,8 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
     flight: undefined,
     reduced: false,
     shown: undefined,
+    tiers: undefined,
+    grown: new Map(),
   });
   const bake = useRef<GroundBake>(undefined);
   const clouds = useRef<CloudLayer>(undefined);
@@ -246,6 +252,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
       state.eased = easing ? now : undefined;
       const moving = easing || state.flight !== undefined || shown < target;
 
+      state.grown = levelUps(undefined, [], state.grown, now);
       state.walking = { ...state.walking, walks: state.reduced ? new Map() : pruneWalks(state.walking.walks, now) };
       // A worker at its site, a sleeper and a waiter all move in place, so each one needs the next frame.
       const owned = [...new Set([state.hoverApprentice, state.selectedApprentice])].filter((id): id is string => id !== undefined);
@@ -255,6 +262,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
         !state.reduced &&
         (lanternsLit(light) ||
         state.walking.walks.size > 0 ||
+        state.grown.size > 0 ||
         owned.length > 0 ||
         current.apprentices.some((a) => {
           const here = stateOf(a, current, new Date(now));
@@ -265,7 +273,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
       state.picks = drawVillage(
         ctx,
         current,
-        { open: state.open, hover: state.hover, hoverEntrance: state.hoverEntrance, selected: state.selected, owned, walks: state.walking.walks, spots: state.spots, plates: state.plates, now, still: state.reduced },
+        { open: state.open, hover: state.hover, hoverEntrance: state.hoverEntrance, selected: state.selected, owned, walks: state.walking.walks, spots: state.spots, plates: state.plates, grown: state.grown, now, still: state.reduced },
         {
           size,
           dpr,
@@ -287,6 +295,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
             lake: t(state.lang, "lake"),
             road: t(state.lang, "road"),
             noSource: t(state.lang, "noSource"),
+            tiers: { cabin: t(state.lang, "tierCabin"), house: t(state.lang, "tierHouse"), hall: t(state.lang, "tierHall") },
             counts: `${current.apprentices.length} ${t(state.lang, "apprentices")} · ${current.workshops.length} ${t(state.lang, "workshops")}`,
           },
         },
@@ -383,6 +392,8 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
         next.set(apprentice.id, { apprentice, at, dest: key, color: workshop ? colorOf(workshop) : "#8a8178" });
       }
       state.walking = advanceWalks(state.walking, next, { x: 0, y: 0 }, rimPoint(village), now, roadsOf(village).route);
+      state.grown = levelUps(state.tiers, village.workshops, state.grown, now);
+      state.tiers = tiersOf(village.workshops);
     }
     state.lang = lang;
     state.selected = selected;

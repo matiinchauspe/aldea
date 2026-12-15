@@ -84,6 +84,7 @@ function recorder() {
 }
 
 const labels: Labels = {
+  tiers: { cabin: "Cabin", house: "House", hall: "Hall" },
   square: "Town Square",
   forge: "The Forge",
   market: "Market",
