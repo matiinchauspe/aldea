@@ -20,7 +20,13 @@ describe("roads", () => {
     expect(roads.lanes.length).toBeGreaterThan(0);
   });
 
-  test("the avenue stays the one main street: a ring is tied to the next by a few connectors that miss every plot", () => {
+  test("the avenue bends gently off the x = y diagonal between its ring crossings, never far", () => {
+    const off = roadsOf(village(40)).avenue.map((p) => Math.abs(p.x - p.y) / Math.SQRT2);
+    expect(Math.max(...off)).toBeGreaterThan(0.1);
+    expect(Math.max(...off)).toBeLessThanOrEqual(0.3);
+  });
+
+  test("the avenue stays the one main street:a ring is tied to the next by a few connectors that miss every plot", () => {
     const v = village(40);
     const connectors = roadsOf(v).lanes.filter((lane) => lane.length === 2);
     expect(connectors.length).toBeLessThanOrEqual(2 + 3 * v.rings);

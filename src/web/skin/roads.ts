@@ -35,6 +35,7 @@ const POCKET_GAP = 1.05;
 const AVENUE_ANGLE = Math.PI / 4;
 const AVENUE_CALM = 3.5;
 const CONNECTOR_BEND = 0.4;
+const AVENUE_BEND = 0.25;
 const SMOOTH = 3;
 
 /** The yard, not the reserved box, which would cut the inner lane's west half. */
@@ -264,8 +265,22 @@ function build(village: Village): Roads {
   const gate = entrance(village);
   const gateId = add(gate);
   avenueIds.push(gateId);
-  for (let i = 1; i < avenueIds.length; i++) connect(graph, avenueIds[i - 1]!, avenueIds[i]!);
-  const avenue = avenueIds.map((id) => graph.nodes[id]!);
+  // Crossings stay on the diagonal, where the rings are calmed to meet it; only the stretches between them bend.
+  const bentIds: number[] = [avenueIds[0]!];
+  for (let i = 1; i < avenueIds.length; i++) {
+    const [a, b] = [graph.nodes[avenueIds[i - 1]!]!, graph.nodes[avenueIds[i]!]!];
+    const len = dist(a, b);
+    const n = Math.floor(len / 3.2);
+    for (let k = 1; k <= n; k++) {
+      const t = k / (n + 1);
+      const o = (noise(i * 7.1 + k * 3.3 + 5) - 0.5) * 2 * AVENUE_BEND;
+      bentIds.push(add({ x: a.x + (b.x - a.x) * t - ((b.y - a.y) / len) * o, y: a.y + (b.y - a.y) * t + ((b.x - a.x) / len) * o }));
+    }
+    bentIds.push(avenueIds[i]!);
+  }
+  for (let i = 1; i < bentIds.length; i++) connect(graph, bentIds[i - 1]!, bentIds[i]!);
+  const avenue = smooth(bentIds.map((id) => graph.nodes[id]!), false);
+  avenue[avenue.length - 1] = gate;
 
   const footpaths: [Spot, Spot][] = [];
   const trails: [Spot, Spot][] = [];
