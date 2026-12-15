@@ -84,3 +84,26 @@ export function clockTime(date: Date): string {
 /** Lit from dusk on, as the lanterns and windows read the same number. */
 export const LANTERN_NIGHT = 0.45;
 export const lanternsLit = (light: Light) => light.night > LANTERN_NIGHT;
+
+export interface NightFinish {
+  top: string;
+  bottom: string;
+  /** How strongly each large glow hazes the ground around it, as a share of the glow's own alpha. */
+  halo: number;
+  vignette: number;
+}
+
+/**
+ * The multiply tint alone leaves the night grass a saturated teal; this cool grade, the glow haze
+ * and a darker rim turn it the moonlit grey-blue of the prototype. Day gets nothing here, so the
+ * day finish can grade the day its own way.
+ */
+export function nightFinish(night: number): NightFinish | undefined {
+  if (night <= 0) return undefined;
+  return {
+    top: `rgba(90,110,190,${0.06 * night})`,
+    bottom: `rgba(10,15,40,${0.1 * night})`,
+    halo: 0.22 * night,
+    vignette: 0.22 * night,
+  };
+}

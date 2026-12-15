@@ -2,7 +2,7 @@ import { useEffect, useRef, type PointerEvent } from "react";
 import { t, type Lang } from "../../i18n";
 import type { Apprentice, Village, Workshop } from "../../model/village";
 import { clampCamera, fitCamera, minZoom, openingCamera, panBy, zoomAt, type Camera, type Size } from "./camera";
-import { hourOf, skyAt } from "./daylight";
+import { hourOf, lanternsLit, skyAt } from "./daylight";
 import { CloudLayer } from "./clouds";
 import { GroundBake } from "./ground";
 import { apprenticeSpots, destinationOf, entrance, footprintOf, islandBounds, islandRadius } from "./layout";
@@ -198,9 +198,12 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
       state.walking = { ...state.walking, walks: state.reduced ? new Map() : pruneWalks(state.walking.walks, now) };
       // A worker at its site, a sleeper and a waiter all move in place, so each one needs the next frame.
       const owned = [...new Set([state.hoverApprentice, state.selectedApprentice])].filter((id): id is string => id !== undefined);
+      const light = skyAt(state.hour ?? hourOf(new Date()));
+      // Fireflies drift all night, so a lit village wants every frame even with nobody moving.
       const animating =
         !state.reduced &&
-        (state.walking.walks.size > 0 ||
+        (lanternsLit(light) ||
+        state.walking.walks.size > 0 ||
         owned.length > 0 ||
         current.apprentices.some((a) => {
           const here = stateOf(a, current, new Date(now));
@@ -216,7 +219,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
           size,
           dpr,
           camera,
-          light: skyAt(state.hour ?? hourOf(new Date())),
+          light,
           bake: bake.current!,
           clouds: clouds.current!,
           insets: insetsFor(size, chromeOver(canvas)),

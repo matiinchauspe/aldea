@@ -3,15 +3,16 @@ import type { SessionState } from "../../model/sessionstate";
 import { contextBarOf, stateOf } from "../../model/states";
 import type { Plates } from "../usePlates";
 import type { Apprentice, Village, Workshop } from "../../model/village";
-import { ambientPlan, critterProps, drawBirds, pierProps, type Ambient } from "./ambient";
+import { ambientPlan, critterProps, drawBirds, fireflyAt, pierProps, type Ambient } from "./ambient";
 import { buildingDepth, colorOf, drawBuilding, outlineOf, windowGlows } from "./buildings";
 import { toScreen, type Camera, type Size } from "./camera";
 import { CloudLayer, drawCloudBodies, drawCloudShadows } from "./clouds";
 import { noise } from "./colors";
-import { lanternsLit, type Light } from "./daylight";
+import { lanternsLit, nightFinish, type Light } from "./daylight";
 import { drawForge, drawPlaque, FORGE_CHIMNEYS, forgeDepth, forgeGlows, forgeHits, plaqueAt, plaqueBox, plaqueDepth } from "./forge";
 import { groundFrame, type GroundBake } from "./ground";
 import { iso, type Pt } from "./iso";
+import { HALO, lamplight } from "./lamplight";
 import {
   entrance,
   footprintOf,
@@ -98,6 +99,7 @@ export interface Picks {
 }
 
 const LOD_ZOOM = 0.3;
+/** A large glow's haze reaches this many times its radius, washing the ground around it. */
 
 const yardKeyOf = (w: Workshop) => `${w.project}|${w.plot.x}|${w.plot.y}|${w.tier}|${w.building}`;
 
@@ -317,6 +319,8 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
         burrows: plan.filter((s) => s.kind === "bush").map((s): Pt => [s.x, s.y]),
         ponds: pocketsFor(village.rings).filter((p) => p.kind === "pond"),
         overflowPond: overflowFor("pond", village.rings),
+        pockets: pocketsFor(village.rings).map((p): Pt => [p.at.x, p.at.y]),
+        overflows: (["grove", "outcrop", "pond"] as const).map((kind): Pt => [overflowFor(kind, village.rings).at.x, overflowFor(kind, village.rings).at.y]),
       });
     // Piers do not depend on the props, so planning them first lets the yards keep off them.
     const taken: Foot[] = plazaProps(0).flatMap((p) => (p.foot ? [p.foot] : []));
@@ -548,30 +552,63 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   // Clouds sit above the village's dusk haze, lit straight by the low sun: under the tint they turn to smoke.
   const sky = { layer: view.clouds, width: size.width, height: size.height, world: [zoom, 0, 0, zoom, world.e / dpr, world.f / dpr] as const };
   drawCloudBodies(ctx, sky, scenery.ambient.clouds, seconds, radius, light, zoom, visible);
+  const finish = nightFinish(light.night);
+  if (finish) {
+    const grade = ctx.createLinearGradient(0, 0, 0, size.height);
+    grade.addColorStop(0, finish.top);
+    grade.addColorStop(1, finish.bottom);
+    ctx.fillStyle = grade;
+    ctx.fillRect(0, 0, size.width, size.height);
+  }
   if (lit) {
-    ctx.globalCompositeOperation = "screen";
     const n = light.night;
-    const spot = (at: Pt, r: number, alpha: number, rgb: string, squash = 1) => {
-      const [sx, sy] = asScreen(at);
-      const rr = r * zoom;
-      if (sx < -rr || sy < -rr * squash || sx > size.width + rr || sy > size.height + rr * squash) return;
+    const bugs = lod ? [] : scenery.ambient.fireflies.map((f) => fireflyAt(f, still ? 0 : seconds)).filter((f) => f.k >= 0.25 && visible(iso(f.x, f.y, f.z)));
+    for (const f of bugs) {
+      const [sx, sy] = asScreen(iso(f.x, f.y, f.z));
+      ctx.fillStyle = `rgba(230,255,150,${f.k})`;
+      ctx.beginPath();
+      ctx.arc(sx, sy, Math.max(1, 1.4 * zoom), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalCompositeOperation = "screen";
+    const fill = (rr: number, alpha: number, rgb: string) => {
       const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rr);
       g.addColorStop(0, `rgba(${rgb},${alpha})`);
       g.addColorStop(1, `rgba(${rgb},0)`);
+      ctx.fillStyle = g;
+      ctx.fillRect(-rr, -rr, rr * 2, rr * 2);
+    };
+    const spot = (at: Pt, r: number, alpha: number, rgb: string, squash = 1, hazes = false) => {
+      const [sx, sy] = asScreen(at);
+      const haze = finish && hazes ? alpha * finish.halo : 0;
+      const rr = r * zoom;
+      const reach = haze > 0 ? rr * HALO : rr;
+      if (sx < -reach || sy < -reach * squash || sx > size.width + reach || sy > size.height + reach * squash) return;
       ctx.save();
       ctx.translate(sx, sy);
       ctx.scale(1, squash);
-      ctx.fillStyle = g;
-      ctx.fillRect(-rr, -rr, rr * 2, rr * 2);
+      if (haze > 0) fill(reach, haze, rgb);
+      fill(rr, alpha, rgb);
       ctx.restore();
     };
-    for (const { at, radius: r } of glows) spot(at, r, 0.34 * n, "255,190,100");
+    // A lantern hazes from its ground pool only: hazing its head too washes the dense square out at close zoom.
+    for (const { at, radius: r } of glows) spot(at, r, 0.34 * n, "255,190,100", 1, true);
+    for (const f of bugs) spot(iso(f.x, f.y, f.z), 12, 0.5 * f.k * n, "200,255,120");
+    const { pool, head } = lamplight(n);
     for (const post of postsOf(village)) {
-      spot(iso(post.x, post.y), 40 + n * 62, 0.42 * n, "255,170,90", 0.6);
-      spot(iso(post.x, post.y, 38), 40 + n * 30, 0.55 * n, "255,190,110");
+      spot(iso(post.x, post.y), pool.radius, pool.alpha, "255,170,90", pool.squash, true);
+      spot(iso(post.x, post.y, head.z), head.radius, head.alpha, "255,190,110");
     }
     spot(iso(0, 0, 18), 70, 0.22 * n, "255,190,110", 0.55);
     ctx.globalCompositeOperation = "source-over";
+  }
+  if (finish) {
+    const { width, height } = size;
+    const rim = ctx.createRadialGradient(width / 2, height / 2, Math.min(width, height) * 0.45, width / 2, height / 2, Math.max(width, height) * 0.78);
+    rim.addColorStop(0, "rgba(10,6,3,0)");
+    rim.addColorStop(1, `rgba(10,6,3,${finish.vignette})`);
+    ctx.fillStyle = rim;
+    ctx.fillRect(0, 0, width, height);
   }
 
   for (const { id, owner } of owners) {

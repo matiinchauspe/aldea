@@ -61,7 +61,7 @@ function nearest(r: Rect, line: readonly Pt[]): number {
 
 /** What the yards must keep off before any of them is placed: the Square's props and the piers. */
 function groundTaken(v: Village): Foot[] {
-  const piers = ambientPlan({ radius: 20, roads: strokesOf(v).map(([a, b]) => [[a[0], a[1]], [b[0], b[1]]]), clear: keepClear(v), yards: [], burrows: [], ponds: pocketsFor(v.rings).filter((p) => p.kind === "pond"), overflowPond: overflowFor("pond", v.rings) }).piers;
+  const piers = ambientPlan({ radius: 20, roads: strokesOf(v).map(([a, b]) => [[a[0], a[1]], [b[0], b[1]]]), clear: keepClear(v), yards: [], burrows: [], ponds: pocketsFor(v.rings).filter((p) => p.kind === "pond"), overflowPond: overflowFor("pond", v.rings), pockets: [], overflows: [] }).piers;
   return [...plazaProps(0).flatMap((p) => (p.foot ? [p.foot] : [])), ...piers.map((p) => ({ x0: Math.min(p.x0, p.x1), x1: Math.max(p.x0, p.x1), y0: Math.min(p.y0, p.y1), y1: Math.max(p.y0, p.y1) }))];
 }
 
@@ -110,6 +110,8 @@ function offenders(v: Village): string[] {
     burrows: [],
     ponds: pocketsFor(v.rings).filter((p) => p.kind === "pond"),
     overflowPond: overflowFor("pond", v.rings),
+    pockets: [],
+    overflows: [],
   });
   for (const c of ambient.critters) {
     if (c.kind === "rabbit") continue;
