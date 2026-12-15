@@ -10,7 +10,7 @@ import { noise } from "./colors";
 import { lanternsLit, type Light } from "./daylight";
 import { drawForge, drawPlaque, FORGE_CHIMNEYS, forgeDepth, forgeGlows, forgeHits, plaqueAt, plaqueBox, plaqueDepth } from "./forge";
 import { groundFrame, type GroundBake } from "./ground";
-import { iso, type Pt } from "./iso";
+import { iso, TH, TW, type Pt } from "./iso";
 import {
   entrance,
   footprintOf,
@@ -367,11 +367,16 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
       ctx.clip();
     }
     ctx.drawImage(surface, frame.x, frame.y, frame.width, frame.height);
-    if (drawn < radius) ctx.restore();
   } else {
     polygon(ctx, [iso(-radius, -radius), iso(radius, -radius), iso(radius, radius), iso(-radius, radius)], "#6f9f48", "#4c7a2c", 3);
   }
   drawFlatGround(ctx, village, view0, lod);
+  if (surface && drawn < radius) ctx.restore();
+  // What stands on the ground not yet grown in would float over the dark; a field's fence reaches 1.5 past its middle.
+  const grounded = (p: Pt) => {
+    const [a, b] = [(p[0] * 2) / TW, (p[1] * 2) / TH];
+    return visible(p) && (drawn >= radius || Math.max(Math.abs(a + b), Math.abs(b - a)) / 2 <= drawn - 1.5);
+  };
   const seconds = now / 1000;
   drawCloudShadows(ctx, scenery.ambient, seconds, radius, light.night, lod, visible);
 
@@ -383,11 +388,11 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   type Item = { depth: number; draw: () => void; plate?: () => Plate | undefined };
   const items: Item[] = [];
   for (const post of postsOf(village)) {
-    if (!visible(iso(post.x, post.y))) continue;
+    if (!grounded(iso(post.x, post.y))) continue;
     items.push({ depth: post.x + post.y, draw: () => drawLantern(ctx, post, lit) });
     if (!lod) casters.push({ kind: "blob", x: post.x, y: post.y, reach: 0.95, half: 1.6 });
   }
-  if (!lod) for (const sign of signpostsOf(village)) if (visible(iso(sign.x, sign.y))) items.push({ depth: sign.x + sign.y, draw: () => drawSignpost(ctx, sign) });
+  if (!lod) for (const sign of signpostsOf(village)) if (grounded(iso(sign.x, sign.y))) items.push({ depth: sign.x + sign.y, draw: () => drawSignpost(ctx, sign) });
   items.push({ depth: gate.x + gate.y, draw: () => drawSign(ctx, gate, view.labels, Math.min(3, Math.max(0.75, 1 / zoom))) });
 
   const buildings: BuildingHit[] = [];
@@ -482,13 +487,13 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     }
   }
   if (!lod) {
-    critterProps(scenery.ambient, seconds, visible).forEach(stand);
-    pierProps(scenery.ambient, visible).forEach(stand);
+    critterProps(scenery.ambient, seconds, grounded).forEach(stand);
+    pierProps(scenery.ambient, grounded).forEach(stand);
   }
   scenery.plan.forEach((item, i) => {
-    if (visible(iso(item.x, item.y))) stand(sceneryProp(item, i));
+    if (grounded(iso(item.x, item.y))) stand(sceneryProp(item, i));
   });
-  if (visible(iso(village.outskirts.x, village.outskirts.y))) campProps(village.outskirts, still ? 0 : now).forEach(stand);
+  if (grounded(iso(village.outskirts.x, village.outskirts.y))) campProps(village.outskirts, still ? 0 : now).forEach(stand);
   const clock = new Date(now);
   const spots = apprenticeSpots(village);
   const names = { square: view.labels.square, forge: view.labels.forge, outskirts: view.labels.outskirts, market: view.labels.market, grove: view.labels.grove, quarry: view.labels.quarry, lake: view.labels.lake, road: view.labels.road };
