@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import page from "../web/index.html";
-import { ghCommitCount, ghPullActions, ghPulls } from "./github";
+import { fileCommitCount, ghCommitCount, ghPullActions, ghPulls } from "./github";
 import { startServer } from "./server";
 import { createTmuxHost } from "./terminal/tmux";
 
@@ -18,7 +18,7 @@ const { server } = startServer({
   page,
   terminals,
   development: process.env.NODE_ENV !== "production",
-  world: { home, commitCount: ghCommitCount },
+  world: { home, commitCount: process.env.ALDEA_COMMITS ? fileCommitCount(process.env.ALDEA_COMMITS) : ghCommitCount },
   apprentice: { workspace: process.env.ALDEA_WORKSPACE, claude: process.env.ALDEA_CLAUDE },
   workshop: { workspace: process.env.ALDEA_WORKSPACE, linearKey: process.env.LINEAR_API_KEY, listPulls: ghPulls, pullActions: ghPullActions },
 });
