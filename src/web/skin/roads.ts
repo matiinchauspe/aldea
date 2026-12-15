@@ -20,7 +20,7 @@ export interface Roads {
 const LANE_STEP = 2;
 const SQUARE_NODE: Spot = { x: 0, y: 0 };
 
-/** The yard, not the Forge's reserved box: that box reaches the Square's edge and would cut the whole west half of the inner lane. */
+/** The yard, not the reserved box, which would cut the inner lane's west half. */
 const inForge = (p: Spot) => p.x > FORGE_YARD.x0 - 0.5 && p.x < FORGE_YARD.x1 + 0.5 && p.y > FORGE_YARD.y0 - 0.5 && p.y < FORGE_YARD.y1 + 0.5;
 const FORGE_STEP: Spot = { x: FORGE_DOOR.x + 0.8, y: FORGE_DOOR.y };
 const dist = (a: Spot, b: Spot) => Math.hypot(a.x - b.x, a.y - b.y);

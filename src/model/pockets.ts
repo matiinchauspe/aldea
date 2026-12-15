@@ -41,7 +41,7 @@ function blocked(at: Plot, band: number): boolean {
   return false;
 }
 
-/** North and south of the Forge, never behind it: the Forge draws on one depth key, so a pocket behind its back wall would paint over its roof. */
+/** Never behind the Forge: one depth key would paint the pocket over its roof. */
 const FORGE_POCKETS: Pocket[] = (
   [
     ["grove", -9, -7.6],
