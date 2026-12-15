@@ -168,7 +168,7 @@ function engraver(ctx: Ctx, ax: number, ay: number) {
 }
 
 /** The prototype's sizes read as dark specks on the wider bays here, so each instrument is drawn larger about its foot. */
-const INSTRUMENT_SCALE = 1.6;
+const INSTRUMENT_SCALE = 1.75;
 
 function instrument(ctx: Ctx, kind: Instrument, ax: number, ay: number, hot: boolean, t: number) {
   const [fx, fy] = iso(ax, ay);
