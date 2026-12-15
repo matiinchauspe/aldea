@@ -75,12 +75,16 @@ describe("plots", () => {
   const names = Array.from({ length: 60 }, (_, i) => `project-${String(i).padStart(2, "0")}`);
   const wanted = (list: string[], forge: string[] = []) => list.map((project) => ({ project, forge: forge.includes(project) }));
 
-  test("no two of 60 plots overlap, none sits on the Square, forge plots included", () => {
+  test("no two of 60 plots overlap, none sits on the Square, and the Forge's bays clear every ring plot", () => {
     const book = assignSlots({}, wanted(names, names.slice(0, 5)));
-    const plots = names.map((n) => slotPlot(book[n]!));
-    for (const [i, a] of plots.entries()) {
-      expect(Math.hypot(a.x, a.y)).toBeGreaterThan(6);
-      for (const b of plots.slice(i + 1)) expect(overlap(a, b)).toBe(false);
+    const slots = names.map((n) => book[n]!);
+    for (const [i, a] of slots.entries()) {
+      expect(Math.hypot(slotPlot(a).x, slotPlot(a).y)).toBeGreaterThan(6);
+      for (const b of slots.slice(i + 1)) {
+        // Forge bays share one building, so only a bay against a ring plot can collide.
+        if (a.zone === "forge" && b.zone === "forge") continue;
+        expect(overlap(slotPlot(a), slotPlot(b))).toBe(false);
+      }
     }
   });
 

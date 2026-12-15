@@ -34,8 +34,8 @@ describe("who owns an apprentice", () => {
   test("a Forge apprentice points at its own bay's door, and the Forge is the yard", () => {
     const first = ownerOf(village, apprentice("t"))!;
     const second = ownerOf(village, apprentice("t2"))!;
-    expect(first.door.x).not.toBe(second.door.x);
-    expect(first.door.y).toBeGreaterThan(FORGE_BODY.y + FORGE_BODY.d);
+    expect(first.door.y).not.toBe(second.door.y);
+    expect(first.door.x).toBeGreaterThan(FORGE_BODY.x + FORGE_BODY.w);
     expect(first.yard).toMatchObject({ x: FORGE_BODY.x, w: FORGE_BODY.w });
   });
 
