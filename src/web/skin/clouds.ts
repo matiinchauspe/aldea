@@ -223,7 +223,7 @@ export function drawCloudBodies(ctx: Ctx, clouds: readonly Cloud[], t: number, r
       ctx.save();
       ctx.translate(px + puff.dx, py + puff.dy - puff.h);
       ctx.scale(1, puff.flat);
-      // Painted twice, shade then light: the lit cap sits toward the sun, so where a nearer puff overlaps a farther one its shaded flank leaves a crevice.
+      // The lit cap sits sunward, so a nearer puff leaves its shaded flank as a crevice on the one behind.
       const body = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
       const under = mix(tone.shade, tone.lit, 0.12 + lift * 0.42);
       // Real cumulus are crisp on top and ragged underneath, so the low puffs feather out further.
