@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { parseBoard } from "../../model/board";
 import { MARKET } from "../../model/pockets";
+import { bandRadius, FIRST_RING, RING_STEP } from "../../model/rings";
 import { buildVillage, NO_SOURCES, type Village } from "../../model/village";
 import { entrance } from "./layout";
 import { roadsOf } from "./roads";
@@ -34,6 +35,27 @@ describe("roads", () => {
       const mid = { x: (a!.x + b!.x) / 2, y: (a!.y + b!.y) / 2 };
       for (const w of v.workshops) expect(Math.abs(mid.x - w.plot.x) > 2.9 || Math.abs(mid.y - w.plot.y) > 2.5).toBe(true);
     }
+  });
+
+  test("a ring lane runs only from the avenue out to the occupied plots beside it, never round an empty arc", () => {
+    const v = village(12);
+    const fromAvenue = (p: { x: number; y: number }) => {
+      const a = Math.atan2(p.y, p.x) - Math.PI / 4;
+      return Math.atan2(Math.sin(a), Math.cos(a));
+    };
+    let dropped = 0;
+    for (let band = 0; band <= v.rings; band++) {
+      const radius = bandRadius(band);
+      const beside = v.workshops.filter((w) => !w.inForge && [band - 1, band].some((ring) => Math.abs(Math.hypot(w.plot.x, w.plot.y) - (FIRST_RING + ring * RING_STEP)) < 1));
+      const rel = beside.map((w) => fromAvenue(w.plot));
+      const slack = 4 / radius;
+      const lo = Math.min(0, ...rel) - slack;
+      const hi = Math.max(0, ...rel) + slack;
+      const onBand = roadsOf(v).lanes.flat().filter((p) => Math.abs(Math.hypot(p.x, p.y) - radius) < 1.5);
+      for (const p of onBand) expect(fromAvenue(p) >= lo && fromAvenue(p) <= hi).toBe(true);
+      if (hi - lo < 2 * Math.PI) dropped++;
+    }
+    expect(dropped).toBeGreaterThan(0);
   });
 
   test("a footpath is short and never ends behind its own building", () => {
