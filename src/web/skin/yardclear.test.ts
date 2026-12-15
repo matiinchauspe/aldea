@@ -157,7 +157,6 @@ describe("yard density", () => {
         expect({ n, thin: counts.filter((c) => c.n < MIN_PER_YARD[tier]) }).toEqual({ n, thin: [] });
         const dropped = counts.reduce((sum, c) => sum + c.dropped, 0);
         const placed = counts.reduce((sum, c) => sum + c.n, 0);
-        console.log(tier, n, dropped, placed);
         expect({ n, tooMany: dropped > placed * LAST_RESORT[tier] }).toEqual({ n, tooMany: false });
       }
     });
