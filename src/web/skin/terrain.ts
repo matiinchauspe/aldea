@@ -1,10 +1,10 @@
-import { overflowFor, pocketsFor, type Pocket } from "../../model/pockets";
+import { overflowFor, reachedPockets, type Pocket } from "../../model/pockets";
 import type { Village } from "../../model/village";
 import { noise } from "./colors";
 import type { GroundFrame } from "./ground";
 import { iso, type Pt } from "./iso";
 import { entrance, keepClear } from "./layout";
-import { roadsOf } from "./roads";
+import { groundFeatures } from "./roads";
 
 const SOIL_DEPTH = 34;
 const GRASS = ["#7ba84d", "#70a046", "#5f8c3b"];
@@ -62,16 +62,8 @@ function tree(ctx: Ctx, x: number, y: number, size: number, kind: number) {
   }
 }
 
-/**
- * The grass, the soil edge and the forest, painted once into the shared canvas. Roads, the Square
- * and buildings are drawn live over it, so zooming in never shows a soft, upscaled road.
- */
-export function paintGround(ctx: Ctx, frame: GroundFrame, radius: number, village: Village): void {
-  const R = radius;
-  ctx.setTransform(frame.scale, 0, 0, frame.scale, -frame.x * frame.scale, -frame.y * frame.scale);
-  const top: Pt[] = [iso(-R, -R), iso(R, -R), iso(R, R), iso(-R, R)];
-  const [t, c, b, a] = top as [Pt, Pt, Pt, Pt];
-
+export function paintSoil(ctx: Ctx, R: number): void {
+  const [c, b, a] = [iso(R, -R), iso(R, R), iso(-R, R)];
   polygon(ctx, [a, b, [b[0], b[1] + SOIL_DEPTH], [a[0], a[1] + SOIL_DEPTH]], "#6a4a2e");
   polygon(ctx, [b, c, [c[0], c[1] + SOIL_DEPTH], [b[0], b[1] + SOIL_DEPTH]], "#4f361f");
   ctx.strokeStyle = "rgba(0,0,0,.18)";
@@ -83,6 +75,19 @@ export function paintGround(ctx: Ctx, frame: GroundFrame, radius: number, villag
     ctx.lineTo(c[0], c[1] + s);
   }
   ctx.stroke();
+}
+
+/**
+ * The grass, the soil edge and the forest, painted once into the shared canvas. Roads, the Square
+ * and buildings are drawn live over it, so zooming in never shows a soft, upscaled road.
+ */
+export function paintGround(ctx: Ctx, frame: GroundFrame, radius: number, village: Village, fields: readonly { x: number; y: number }[]): void {
+  const R = radius;
+  ctx.setTransform(frame.scale, 0, 0, frame.scale, -frame.x * frame.scale, -frame.y * frame.scale);
+  const top: Pt[] = [iso(-R, -R), iso(R, -R), iso(R, R), iso(-R, R)];
+  const [t, , b] = top as [Pt, Pt, Pt, Pt];
+
+  paintSoil(ctx, R);
 
   const grass = ctx.createLinearGradient(0, t[1], 0, b[1]);
   grass.addColorStop(0, GRASS[0]!);
@@ -160,35 +165,82 @@ export function paintGround(ctx: Ctx, frame: GroundFrame, radius: number, villag
   ctx.restore();
   polygon(ctx, top, "rgba(0,0,0,0)", "#4c7a2c", 3);
 
-  paintForest(ctx, R, village);
+  paintForest(ctx, R, village, fields);
 }
 
-function paintForest(ctx: Ctx, R: number, village: Village) {
+export interface Tree {
+  x: number;
+  y: number;
+  size: number;
+  kind: number;
+}
+
+const FOREST_NEAR = 2.5;
+const FOREST_FAR = 4.5;
+/** Close enough that the far ground reads as one canopy, as the prototype packs it. */
+const FOREST_STEP = 1.05;
+
+/** Distance in tiles from each cell to the nearest road, site, kept-clear box or field, by a two-pass chamfer. */
+function reachGrid(R: number, clear: readonly { x0: number; y0: number; x1: number; y1: number }[], roads: readonly [Pt, Pt][], points: readonly Pt[]) {
+  const size = Math.ceil(2 * R) + 1;
+  const d = new Float32Array(size * size).fill(Infinity);
+  const mark = (x: number, y: number) => {
+    const i = Math.round(x + R);
+    const j = Math.round(y + R);
+    if (i >= 0 && j >= 0 && i < size && j < size) d[j * size + i] = 0;
+  };
+  for (const b of clear) for (let x = Math.ceil(b.x0); x <= b.x1; x++) for (let y = Math.ceil(b.y0); y <= b.y1; y++) mark(x, y);
+  for (const [a, b] of roads) {
+    const steps = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.5);
+    for (let k = 0; k <= steps; k++) mark(a[0] + ((b[0] - a[0]) * k) / steps, a[1] + ((b[1] - a[1]) * k) / steps);
+  }
+  for (const p of points) mark(p[0], p[1]);
+  const pass = (from: number, to: number, dir: 1 | -1) => {
+    for (let j = from; j !== to; j += dir) {
+      for (let i = from; i !== to; i += dir) {
+        let best = d[j * size + i]!;
+        for (const [di, dj, w] of [[-dir, 0, 1], [0, -dir, 1], [-dir, -dir, Math.SQRT2], [dir, -dir, Math.SQRT2]] as const) {
+          const ni = i + di;
+          const nj = j + dj;
+          if (ni >= 0 && nj >= 0 && ni < size && nj < size) best = Math.min(best, d[nj * size + ni]! + w);
+        }
+        d[j * size + i] = best;
+      }
+    }
+  };
+  pass(0, size, 1);
+  pass(size - 1, -1, -1);
+  return (x: number, y: number) => d[Math.min(size - 1, Math.max(0, Math.round(y + R))) * size + Math.min(size - 1, Math.max(0, Math.round(x + R)))]!;
+}
+
+/** Thick wherever the ground is far from everything the village uses, so a small village sits in a clearing. */
+export function forestPlan(R: number, village: Village, fields: readonly { x: number; y: number }[]): Tree[] {
   const clear = keepClear(village);
-  const net = roadsOf(village);
-  const roads: [Pt, Pt][] = [];
-  for (const line of [net.avenue, ...net.lanes]) for (let i = 1; i < line.length; i++) roads.push([[line[i - 1]!.x, line[i - 1]!.y], [line[i]!.x, line[i]!.y]]);
-  for (const [a, b] of [...net.footpaths, ...net.trails]) roads.push([[a.x, a.y], [b.x, b.y]]);
-  const pockets = pocketsFor(village.rings);
-  const trees: { x: number; y: number; size: number; kind: number }[] = [];
-  const step = 1.7;
+  const { roads, sites } = groundFeatures(village);
+  const reach = reachGrid(R, clear, roads, [...sites, ...fields.map((f): Pt => [f.x, f.y])]);
+  const trees: Tree[] = [];
+  const step = FOREST_STEP;
   for (let gx = -R + 1; gx < R - 0.5; gx += step) {
     for (let gy = -R + 1; gy < R - 0.5; gy += step) {
       const n = (gx + R) * 131 + (gy + R) * 7;
       const x = gx + (noise(n) - 0.5) * step;
       const y = gy + (noise(n + 1) - 0.5) * step;
-      const edge = R - Math.max(Math.abs(x), Math.abs(y));
-      const density = edge < 9 ? 0.85 : 0.03;
+      const t = Math.min(1, Math.max(0, (reach(x, y) - FOREST_NEAR) / (FOREST_FAR - FOREST_NEAR)));
+      const density = 0.02 + 0.88 * t * t * (3 - 2 * t);
       if (noise(n + 2) > density) continue;
       if (clear.some((b) => x > b.x0 && x < b.x1 && y > b.y0 && y < b.y1)) continue;
       if (roads.some(([p, q]) => distToSegment(x, y, p, q) < 2.2)) continue;
-      if (pockets.some((p) => Math.hypot(p.at.x - x, p.at.y - y) < 2.6)) continue;
+      if (sites.some((p) => Math.hypot(p[0] - x, p[1] - y) < 2.6)) continue;
+      if (fields.some((f) => Math.hypot(f.x - x, f.y - y) < 2.4)) continue;
       trees.push({ x, y, size: 0.8 + noise(n + 3) * 0.6, kind: Math.floor(noise(n + 4) * 4) });
     }
   }
-  trees.sort((p, q) => p.x + p.y - (q.x + q.y));
-  for (const tr of trees) tree(ctx, tr.x, tr.y, tr.size, tr.kind);
-  const sites = [...pockets, overflowFor("grove", village.rings), overflowFor("outcrop", village.rings), overflowFor("pond", village.rings)];
+  return trees.sort((p, q) => p.x + p.y - (q.x + q.y));
+}
+
+function paintForest(ctx: Ctx, R: number, village: Village, fields: readonly { x: number; y: number }[]) {
+  for (const tr of forestPlan(R, village, fields)) tree(ctx, tr.x, tr.y, tr.size, tr.kind);
+  const sites = [...reachedPockets(village.rings, village.workshops.map((w) => w.plot)), overflowFor("grove", village.rings), overflowFor("outcrop", village.rings), overflowFor("pond", village.rings)];
   sites.sort((p, q) => p.at.x + p.at.y - (q.at.x + q.at.y));
   for (const site of sites) paintPocket(ctx, site);
 }

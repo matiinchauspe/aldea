@@ -1,8 +1,10 @@
 import type { Pocket } from "../../model/pockets";
+import type { Village } from "../../model/village";
 import { ellipse, seg, solid } from "./buildings";
 import { cloudsFor, type Cloud } from "./clouds";
 import { lerp, noise } from "./colors";
 import { iso, type Pt } from "./iso";
+import { footprintOf } from "./layout";
 import type { Prop } from "./props";
 
 type Ctx = CanvasRenderingContext2D;
@@ -334,4 +336,39 @@ function drawPier(ctx: Ctx, pier: Pier) {
 
 export function pierProps(plan: Ambient, seen: (p: Pt) => boolean): Prop[] {
   return plan.piers.filter((p) => seen(iso((p.x0 + p.x1) / 2, (p.y0 + p.y1) / 2))).map((pier) => ({ depth: pier.x0 + pier.y0 + 0.2, draw: (ctx) => drawPier(ctx, pier) }));
+}
+
+export interface Butterfly {
+  x: number;
+  y: number;
+  phase: number;
+  color: string;
+}
+
+const BUTTERFLY_COLORS = ["#fff4c2", "#f6b4d8", "#ffd36b"];
+
+export function butterfliesOf(village: Village): Butterfly[] {
+  return village.workshops
+    .filter((w) => !w.inForge && w.tier !== "cabin")
+    .flatMap((w) => {
+      const f = footprintOf(w);
+      return [-1, 1].map((side, i) => {
+        const seed = w.plot.x * 3.7 + w.plot.y * 1.3 + i;
+        return { x: w.plot.x + side, y: f.y + f.d + 0.6, phase: noise(seed) * 6, color: BUTTERFLY_COLORS[i + Math.floor(noise(seed + 9) * 2)]! };
+      });
+    });
+}
+
+export function drawButterflies(ctx: Ctx, bugs: readonly Butterfly[], t: number, night: number, seen: (p: Pt) => boolean) {
+  if (night >= 0.5) return;
+  for (const b of bugs) {
+    const p = iso(b.x + Math.sin(t * 0.7 + b.phase) * 1.2, b.y + Math.cos(t * 0.5 + b.phase * 1.3) * 0.7, 14 + Math.sin(t * 2 + b.phase) * 5);
+    if (!seen(p)) continue;
+    const flap = Math.abs(Math.sin(t * 16 + b.phase)) * 3;
+    ctx.fillStyle = b.color;
+    ctx.beginPath();
+    ctx.ellipse(p[0] - 1.4, p[1], 1.8, flap * 0.6 + 0.4, -0.5, 0, Math.PI * 2);
+    ctx.ellipse(p[0] + 1.4, p[1], 1.8, flap * 0.6 + 0.4, 0.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
 }

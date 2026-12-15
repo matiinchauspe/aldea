@@ -1,5 +1,5 @@
-import { MARKET, overflowFor, pocketsFor, type Pocket } from "../../model/pockets";
-import { bandRadius, polar, ringPlots } from "../../model/rings";
+import { MARKET, overflowFor, pocketsFor, reachedPockets, type Pocket } from "../../model/pockets";
+import { bandRadius, FIRST_RING, polar, RING_STEP, ringPlots } from "../../model/rings";
 import type { Village } from "../../model/village";
 import { noise } from "./colors";
 import { entrance, footprintOf, FORGE_BODY, FORGE_DOOR, FORGE_YARD, lanterns, standingSpot } from "./layout";
@@ -15,6 +15,8 @@ export interface Roads {
   lanes: Spot[][];
   footpaths: [Spot, Spot][];
   trails: [Spot, Spot][];
+  /** Where the avenue crosses a lane that runs on past it. */
+  crossings: Spot[];
   route(from: Spot, to: Spot): Spot[];
 }
 
@@ -37,6 +39,7 @@ const AVENUE_CALM = 3.5;
 const CONNECTOR_BEND = 0.4;
 const AVENUE_BEND = 0.25;
 const SMOOTH = 3;
+const ARC_MARGIN = 3.5;
 
 /** The yard, not the reserved box, which would cut the inner lane's west half. */
 const inForge = (p: Spot) => p.x > FORGE_YARD.x0 - 0.5 && p.x < FORGE_YARD.x1 + 0.5 && p.y > FORGE_YARD.y0 - 0.5 && p.y < FORGE_YARD.y1 + 0.5;
@@ -82,6 +85,24 @@ function wander(band: number, angle: number, radius: number, pockets: readonly P
   const calm = Math.min(1, fromAvenue / AVENUE_CALM);
   const ease = calm * calm * (3 - 2 * calm);
   return [(drift + swerve) * ease, (drift * 0.5 + swerve) * ease, swerve * ease, swerve * 0.5 * ease, 0];
+}
+
+const fromAvenue = (angle: number) => Math.atan2(Math.sin(angle - AVENUE_ANGLE), Math.cos(angle - AVENUE_ANGLE));
+
+/** A lane runs out from the avenue only as far as the plots beside it, so an empty ring is not drawn as a road to nowhere. */
+function arcOf(village: Village, band: number, radius: number, pockets: readonly Pocket[]): (angle: number) => boolean {
+  const beside = village.workshops
+    .filter((w) => !w.inForge && [band - 1, band].includes(Math.round((Math.hypot(w.plot.x, w.plot.y) - FIRST_RING) / RING_STEP)))
+    .map((w) => w.plot);
+  // The Forge stands between the first two bands, and its pockets' trails need a lane to reach.
+  if (band <= 1 && village.workshops.some((w) => w.inForge)) beside.push(...pockets.filter((p) => p.id.startsWith("f.")).map((p) => p.at));
+  const rel = beside.map((p) => fromAvenue(Math.atan2(p.y, p.x)));
+  if (rel.length === 0) return (angle) => Math.abs(fromAvenue(angle)) < 1e-9;
+  const margin = ARC_MARGIN / radius;
+  const lo = Math.min(0, ...rel) - margin;
+  const hi = Math.max(0, ...rel) + margin;
+  if (hi - lo >= 2 * Math.PI - (2 * LANE_STEP) / radius) return () => true;
+  return (angle) => fromAvenue(angle) >= lo && fromAvenue(angle) <= hi;
 }
 
 interface Graph {
@@ -153,6 +174,7 @@ function build(village: Village): Roads {
   const lanes: Spot[][] = [];
   const bands: { ids: (number | undefined)[] }[] = [];
   const avenueIds: number[] = [0];
+  const crossings: Spot[] = [];
   const pockets = pocketsFor(village.rings);
   for (let band = 0; band <= village.rings; band++) {
     const radius = bandRadius(band);
@@ -174,9 +196,10 @@ function build(village: Village): Roads {
       }
       if (!calmed) break;
     }
+    const drawn = arcOf(village, band, radius, pockets);
     const ids = pick.map((k, i) => {
       const p = choices[i]![k]!;
-      return inForge(p) ? undefined : add(p);
+      return inForge(p) || !drawn(angles[i]!) ? undefined : add(p);
     });
     for (let i = 0; i < samples; i++) {
       const a = ids[i];
@@ -201,6 +224,7 @@ function build(village: Village): Roads {
     bands.push({ ids });
     const onAvenue = ids[samples / 8];
     if (onAvenue !== undefined) avenueIds.push(onAvenue);
+    if (onAvenue !== undefined && (ids[samples / 8 - 1] !== undefined || ids[samples / 8 + 1] !== undefined)) crossings.push(graph.nodes[onAvenue]!);
   }
   // 2.9 x 2.5 is the largest building plus a margin, tested at every sample rather than the midpoint,
   // so a long connector cannot clip a corner.
@@ -301,7 +325,7 @@ function build(village: Village): Roads {
     footpaths.push([door, graph.nodes[target]!]);
   }
 
-  const sites = [...pocketsFor(village.rings), overflowFor("grove", village.rings), overflowFor("outcrop", village.rings), overflowFor("pond", village.rings)];
+  const sites = [...reachedPockets(village.rings, village.workshops.map((w) => w.plot)), overflowFor("grove", village.rings), overflowFor("outcrop", village.rings), overflowFor("pond", village.rings)];
   for (const site of sites) {
     const id = add(site.at);
     const target = nearest(graph, site.at, laneNodes);
@@ -317,6 +341,7 @@ function build(village: Village): Roads {
     lanes,
     footpaths,
     trails,
+    crossings,
     route(from, to) {
       const a = nearest(graph, from);
       const b = nearest(graph, to);
@@ -324,6 +349,24 @@ function build(village: Village): Roads {
       return [from, ...mid, to];
     },
   };
+}
+
+type Pair = [number, number];
+
+const featureCache = new WeakMap<Village, { roads: [Pair, Pair][]; sites: Pair[] }>();
+
+/** Every drawn road segment and every worked site, which scenery and the forest both keep off. */
+export function groundFeatures(village: Village): { roads: [Pair, Pair][]; sites: Pair[] } {
+  const cached = featureCache.get(village);
+  if (cached) return cached;
+  const net = roadsOf(village);
+  const roads: [Pair, Pair][] = [...net.footpaths, ...net.trails].map(([a, b]) => [[a.x, a.y], [b.x, b.y]]);
+  for (const line of [net.avenue, ...net.lanes]) for (let i = 1; i < line.length; i++) roads.push([[line[i - 1]!.x, line[i - 1]!.y], [line[i]!.x, line[i]!.y]]);
+  const sites: Pair[] = [...reachedPockets(village.rings, village.workshops.map((w) => w.plot)), ...(["grove", "outcrop", "pond"] as const).map((k) => overflowFor(k, village.rings))].map((p) => [p.at.x, p.at.y]);
+  sites.push([MARKET.x, MARKET.y]);
+  const features = { roads, sites };
+  featureCache.set(village, features);
+  return features;
 }
 
 const AVENUE_POST_STEP = 7;
@@ -340,6 +383,27 @@ export function postsOf(village: Village): Spot[] {
     postCache.set(village, posts);
   }
   return posts;
+}
+
+/** The prototype's (1.25, 0.2) sits on our wider avenue, so the corners between the roads are tried a little further out. */
+const SIGN_SPOTS: readonly Pair[] = [1.5, 1.75, 2].flatMap((s) => ([[1, 0.16], [0.16, 1], [-1, -0.16], [-0.16, -1]] as const).map(([x, y]): Pair => [x * s, y * s]));
+
+const signCache = new WeakMap<Village, Spot[]>();
+
+export function signpostsOf(village: Village): Spot[] {
+  let signs = signCache.get(village);
+  if (!signs) {
+    const strokes = strokesOf(village);
+    const posts = postsOf(village);
+    signs = roadsOf(village).crossings.flatMap((at) => {
+      const spot = SIGN_SPOTS.map(([dx, dy]) => ({ x: at.x + dx, y: at.y + dy })).find(
+        (p) => strokes.every(([a, b, pad]) => pointGap(p, a, b) >= pad + 0.2) && posts.every((q) => dist(p, q) >= 0.8),
+      );
+      return spot ? [spot] : [];
+    });
+    signCache.set(village, signs);
+  }
+  return signs;
 }
 
 function pointGap(p: Spot, a: readonly [number, number], b: readonly [number, number]): number {
@@ -405,6 +469,7 @@ export function keepOffOf(village: Village): Keep {
       strokes.push([[s.x, s.y], [s.x, s.y], 0.35]);
     }
   }
+  for (const s of signpostsOf(village)) strokes.push([[s.x, s.y], [s.x, s.y], 0.35]);
   if (village.workshops.some((w) => w.inForge)) bodies.push({ x0: FORGE_BODY.x, y0: FORGE_BODY.y, x1: FORGE_BODY.x + FORGE_BODY.w, y1: FORGE_BODY.y + FORGE_BODY.d });
   return { strokes, bodies };
 }

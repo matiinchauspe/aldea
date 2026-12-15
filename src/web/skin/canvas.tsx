@@ -5,7 +5,7 @@ import { clampCamera, fitCamera, minZoom, openingCamera, panBy, zoomAt, type Cam
 import { hourOf, lanternsLit, skyAt } from "./daylight";
 import { CloudLayer } from "./clouds";
 import { GroundBake } from "./ground";
-import { apprenticeSpots, destinationOf, entrance, footprintOf, islandBounds, islandRadius } from "./layout";
+import { apprenticeSpots, destinationOf, entrance, footprintOf, grownRadius, islandBounds, islandRadius } from "./layout";
 import { colorOf } from "./buildings";
 import { iso } from "./iso";
 import { roadsOf } from "./roads";
@@ -76,6 +76,8 @@ interface Live {
   spots: Map<string, { x: number; y: number }>;
   flight: Flight | undefined;
   reduced: boolean;
+  /** The island radius last drawn, and when, so a growing island eases out over real time. */
+  shown: { radius: number; at: number } | undefined;
 }
 
 /** Keys typed into the terminal, a field or anything editable must never reach the map's shortcuts. */
@@ -106,6 +108,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
     spots: new Map(),
     flight: undefined,
     reduced: false,
+    shown: undefined,
   });
   const bake = useRef<GroundBake>(undefined);
   const clouds = useRef<CloudLayer>(undefined);
@@ -186,7 +189,11 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
       // A resize or a growing island changes what the view may show, so the camera is re-settled every frame.
       state.camera = settle(state.camera);
 
-      let moving = state.flight !== undefined;
+      const target = islandRadius(current);
+      const shown = state.reduced ? target : grownRadius(state.shown?.radius, target, state.shown ? (now - state.shown.at) / 1000 : 0);
+      state.shown = { radius: shown, at: now };
+
+      let moving = state.flight !== undefined || shown < target;
       for (const w of current.workshops) {
         const target = state.roofsOff || state.hover === w.project || state.selected === w.project ? 1 : 0;
         const from = state.open.get(w.project) ?? 0;
@@ -222,6 +229,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
           light,
           bake: bake.current!,
           clouds: clouds.current!,
+          shown,
           insets: insetsFor(size, chromeOver(canvas)),
           labels: {
             square: t(state.lang, "townSquare"),
