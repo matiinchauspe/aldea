@@ -14,7 +14,7 @@ export const NEEDS_YOU_FILL = "#c4262d";
 const FONT = "system-ui, sans-serif";
 const CARD = "rgba(24,17,12,.88)";
 const CLUSTER_CARD = "rgba(30,22,15,.95)";
-const TAG_INK = { ticket: "#fff8ea", project: "#cdb99a", tokens: "#6fb46f", flagged: NEEDS_YOU, bang: "#ffffff" };
+const TAG_INK = { ticket: "#fff8ea", project: "#cdb99a", tokens: "#6fb46f", flagged: "#ff7b7f", bang: "#ffffff" };
 const NAME_INK = "#f7ecd6";
 const CLUSTER_INK = "#fff4dc";
 /** The ground and sky behind a place label change with the hour, so it is judged over the lightest thing it can sit on. */

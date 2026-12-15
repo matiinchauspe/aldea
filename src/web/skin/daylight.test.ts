@@ -15,6 +15,21 @@ describe("daylight", () => {
     expect(evening.at(-1)).toBe(1);
   });
 
+  test("dawn and dusk shade in gradually, never in one jump", () => {
+    const channels = (hour: number) => {
+      const { tint, night } = skyAt(hour);
+      const n = parseInt(tint.slice(1), 16);
+      return [night * 255, (n >> 16) & 255, (n >> 8) & 255, n & 255];
+    };
+    for (const [from, to] of [[5, 8.5], [16.5, 20.5]] as const) {
+      for (let hour = from; hour < to; hour += 1 / 60) {
+        const a = channels(hour);
+        const b = channels(hour + 1 / 60);
+        for (let i = 0; i < a.length; i++) expect(Math.abs(a[i]! - b[i]!)).toBeLessThan(4);
+      }
+    }
+  });
+
   test("the lanterns are lit at night and dark at noon", () => {
     expect(lanternsLit(skyAt(22.5))).toBe(true);
     expect(lanternsLit(skyAt(11))).toBe(false);

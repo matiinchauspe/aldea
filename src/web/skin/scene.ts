@@ -283,7 +283,7 @@ export const SIGN_INK = {
   boardTop: "#8a5c34",
   boardBottom: "#6b4426",
   title: "#f6e6c4",
-  subtitle: "#e9d6ae",
+  subtitle: "#f6e6c4",
   counts: "#f3e3c2",
   countsBg: "#7a5232",
 };

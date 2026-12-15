@@ -383,3 +383,6 @@ kbd { font: 10.5px ui-monospace, monospace; padding: 1px 5px; border-radius: 4px
 .wp-ticket-title { font-size: 13px; }
 .wp-ticket-title a { color: var(--text); }
 .wp-ticket .wp-unavailable { grid-column: 1 / -1; }
+@media (prefers-reduced-motion: reduce) {
+  .chip-alert[data-active="true"] .dot { animation: none; }
+}

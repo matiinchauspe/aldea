@@ -37,3 +37,6 @@
 .stage[data-panel="true"] .key-hints { right: calc(var(--panel-width) + 12px); }
 .stage[data-terminal="true"] .activity-log,
 .stage[data-terminal="true"] .key-hints { bottom: calc(var(--terminal-height) + 12px); }
+@media (prefers-reduced-motion: reduce) {
+  .overlay-card { transition: none; }
+}
