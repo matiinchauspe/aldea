@@ -346,6 +346,24 @@ function build(village: Village): Roads {
   };
 }
 
+type Pair = [number, number];
+
+const featureCache = new WeakMap<Village, { roads: [Pair, Pair][]; sites: Pair[] }>();
+
+/** Every drawn road segment and every worked site, which scenery and the forest both keep off. */
+export function groundFeatures(village: Village): { roads: [Pair, Pair][]; sites: Pair[] } {
+  const cached = featureCache.get(village);
+  if (cached) return cached;
+  const net = roadsOf(village);
+  const roads: [Pair, Pair][] = [...net.footpaths, ...net.trails].map(([a, b]) => [[a.x, a.y], [b.x, b.y]]);
+  for (const line of [net.avenue, ...net.lanes]) for (let i = 1; i < line.length; i++) roads.push([[line[i - 1]!.x, line[i - 1]!.y], [line[i]!.x, line[i]!.y]]);
+  const sites: Pair[] = [...reachedPockets(village.rings, village.workshops.map((w) => w.plot)), ...(["grove", "outcrop", "pond"] as const).map((k) => overflowFor(k, village.rings))].map((p) => [p.at.x, p.at.y]);
+  sites.push([MARKET.x, MARKET.y]);
+  const features = { roads, sites };
+  featureCache.set(village, features);
+  return features;
+}
+
 const AVENUE_POST_STEP = 7;
 const AVENUE_POST_OFFSET = 1.7;
 

@@ -35,7 +35,7 @@ import { arrange, RANK, type Box, type Plate } from "./declutter";
 import { edgeArrows, type Arrow, type Insets, type Target } from "./edge";
 import { clusterBox, drawArrow, drawCluster, drawTag, drawWorkshopPlate, NEEDS_YOU, PLACE_LABEL, tagBox, workshopBox } from "./plates";
 import { campProps, drawClearing, forgeProps, sceneryPlan, sceneryProp, yardProps, type Foot, type Prop, type Scenery } from "./props";
-import { keepOffOf, postsOf, roadsOf, type Spot } from "./roads";
+import { groundFeatures, keepOffOf, postsOf, type Spot } from "./roads";
 import { OVEN, ovenMouth, plazaProps } from "./plaza";
 import { chimneyMouth, drawSmoke } from "./smoke";
 import { drawShadows, type Caster } from "./shadows";
@@ -292,13 +292,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   const frame = groundFrame(bounds);
   const key = `${radius}|${village.rings}|${village.workshops.map((w) => `${w.plot.x.toFixed(2)},${w.plot.y.toFixed(2)},${w.tier}`).join(";")}|${village.outskirts.x.toFixed(2)}`;
   if (scenery?.key !== key) {
-    const network = roadsOf(village);
-    const roads: [Pt, Pt][] = [...network.footpaths, ...network.trails].map(([a, b]) => [[a.x, a.y], [b.x, b.y]]);
-    for (const line of [network.avenue, ...network.lanes]) {
-      for (let i = 1; i < line.length; i++) roads.push([[line[i - 1]!.x, line[i - 1]!.y], [line[i]!.x, line[i]!.y]]);
-    }
-    const sites: Pt[] = [...reachedPockets(village.rings, village.workshops.map((w) => w.plot)), overflowFor("grove", village.rings), overflowFor("outcrop", village.rings), overflowFor("pond", village.rings)].map((p) => [p.at.x, p.at.y]);
-    sites.push([MARKET.x, MARKET.y]);
+    const { roads, sites } = groundFeatures(village);
     const plan = sceneryPlan(radius, keepClear(village), roads, sites, village.workshops.length);
     const yards = village.workshops
       .filter((w) => !w.inForge)
@@ -329,7 +323,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     const ambient = ambientOf(blocked);
     scenery = { key, plan, ambient, keepOff, yards: yardsByKey, taken };
   }
-  const surface = view.bake.ensure(key, (g) => paintGround(g, frame, radius, village));
+  const surface = view.bake.ensure(key, (g) => paintGround(g, frame, radius, village, scenery!.plan.filter((s) => s.kind === "field")));
   if (surface) {
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(surface, frame.x, frame.y, frame.width, frame.height);
