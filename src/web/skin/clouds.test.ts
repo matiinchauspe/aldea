@@ -114,7 +114,14 @@ describe("a cloud's colour follows the hour", () => {
 
   test("a shaded base is darker than a sunlit top", () => {
     const tone = cloudTone(skyAt(12));
-    expect(tone.shade.reduce((a, b) => a + b)).toBeLessThan(tone.lit.reduce((a, b) => a + b) - 90);
+    expect(tone.shade.reduce((a, b) => a + b)).toBeLessThan(tone.lit.reduce((a, b) => a + b) - 330);
+  });
+
+  test("at dusk only the sunlit side turns warm; the shaded side stays cool under the sky's tint", () => {
+    const light = skyAt(18.6);
+    const tint = parseInt(light.tint.slice(1), 16);
+    const [r, , b] = cloudTone(light).shade;
+    expect(b * (tint & 0xff)).toBeGreaterThan(r * (tint >> 16) * 1.2);
   });
 
   test("faded at night, and not drawn at far zoom", () => {

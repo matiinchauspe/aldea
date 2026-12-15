@@ -168,9 +168,9 @@ export interface Tone {
   warm: number;
 }
 
-const DAY = { lit: [255, 254, 250] as Rgb, shade: [150, 163, 184] as Rgb, alpha: 0.94 };
+const DAY = { lit: [255, 254, 250] as Rgb, shade: [118, 128, 146] as Rgb, alpha: 0.95 };
 /** Lighter than the warmth it stands for: the village's hour tint multiplies over the clouds too. */
-const LOW_SUN = { lit: [255, 240, 224] as Rgb, shade: [92, 94, 136] as Rgb, alpha: 0.94 };
+const LOW_SUN = { lit: [255, 238, 200] as Rgb, shade: [40, 52, 156] as Rgb, alpha: 0.95 };
 const MOONLIT = { lit: [196, 194, 192] as Rgb, shade: [104, 104, 112] as Rgb, alpha: 0.24 };
 
 const mix = (a: Rgb, b: Rgb, t: number): Rgb => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
@@ -218,31 +218,34 @@ export function drawCloudBodies(ctx: Ctx, clouds: readonly Cloud[], t: number, r
       const lift = puff.h / cloud.height;
       // A puff facing away from the sun sits in its neighbours' shade, as much as height lifts it into the light.
       const facing = (puff.dx * lx + (puff.dy - puff.h) * ly) / (cloud.width * 0.5);
-      const sunlit = Math.max(0.1, Math.min(1, 0.3 + lift * 0.8 + facing * (0.35 + warm * 0.4)));
+      const sunlit = Math.max(0.05, Math.min(1, 0.12 + lift * 0.8 + facing * (0.55 + warm * 0.35)));
       const r = puff.r;
       ctx.save();
       ctx.translate(px + puff.dx, py + puff.dy - puff.h);
       ctx.scale(1, puff.flat);
       // Painted twice, shade then light: the lit cap sits toward the sun, so where a nearer puff overlaps a farther one its shaded flank leaves a crevice.
       const body = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
-      const under = mix(tone.shade, tone.lit, 0.25 + lift * 0.35);
+      const under = mix(tone.shade, tone.lit, 0.12 + lift * 0.42);
+      // Real cumulus are crisp on top and ragged underneath, so the low puffs feather out further.
+      const edge = 0.45 + lift * 0.33;
       body.addColorStop(0, css(under, a));
-      body.addColorStop(0.75, css(under, a * 0.92));
+      body.addColorStop(edge, css(under, a * 0.94));
       body.addColorStop(1, css(under, 0));
       ctx.fillStyle = body;
       ctx.beginPath();
       ctx.arc(0, 0, r, 0, Math.PI * 2);
       ctx.fill();
-      const ox = lx * r * 0.28;
-      const oy = (ly * r * 0.28) / puff.flat;
-      const cap = ctx.createRadialGradient(ox, oy, 0, ox, oy, r * 0.8);
+      const ox = lx * r * 0.34;
+      const oy = (ly * r * 0.34) / puff.flat;
+      const cap = ctx.createRadialGradient(ox, oy, 0, ox, oy, r * 0.86);
       cap.addColorStop(0, css(tone.lit, a * sunlit));
-      cap.addColorStop(0.35, css(tone.lit, a * sunlit * 0.85));
-      cap.addColorStop(0.72, css(tone.lit, a * sunlit * 0.35));
+      cap.addColorStop(0.3, css(tone.lit, a * sunlit * 0.9));
+      cap.addColorStop(0.6, css(tone.lit, a * sunlit * 0.5));
+      cap.addColorStop(0.85, css(tone.lit, a * sunlit * 0.14));
       cap.addColorStop(1, css(tone.lit, 0));
       ctx.fillStyle = cap;
       ctx.beginPath();
-      ctx.arc(ox, oy, r * 0.8, 0, Math.PI * 2);
+      ctx.arc(ox, oy, r * 0.86, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
