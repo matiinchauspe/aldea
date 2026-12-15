@@ -1,8 +1,9 @@
 import type { Workshop } from "../../model/village";
-import { backWalls, boxOutline, chimney, colorOf, drawShell, ellipse, faceX, faceY, floor, fp, roof, solid, windowOn, type Face } from "./buildings";
+import { backWalls, buildingHit, chimney, colorOf, drawShell, ellipse, faceX, faceY, floor, fp, roof, solid, windowOn, type Face } from "./buildings";
 import { rgba } from "./colors";
 import type { Box } from "./declutter";
 import { iso, type Pt } from "./iso";
+import type { BuildingHit } from "./pick";
 import { forgeBay, FORGE_BODY, STYLES, type Style } from "./layout";
 
 type Ctx = CanvasRenderingContext2D;
@@ -33,10 +34,10 @@ const bayMiddle = (i: number, count: number) => {
   return (y0 + y1) / 2;
 };
 
-export function forgeHits(members: readonly Workshop[], open: number): { workshop: Workshop; outline: Pt[] }[] {
+export function forgeHits(members: readonly Workshop[], open: number): BuildingHit[] {
   return members.map((workshop, i) => {
     const { y0, y1 } = forgeBay(i, members.length);
-    return { workshop, outline: boxOutline({ ...FORGE_BODY, y: y0, d: y1 - y0 }, open) };
+    return buildingHit(workshop, { ...FORGE_BODY, y: y0, d: y1 - y0 }, open);
   });
 }
 

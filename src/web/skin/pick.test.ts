@@ -13,7 +13,7 @@ const person = (id: string): Apprentice => ({ id, project: "yunque", place: "wor
 
 const yunque = workshop("yunque");
 const outline: [number, number][] = [[100, 100], [300, 100], [300, 300], [100, 300]];
-const buildings = [{ workshop: yunque, outline }];
+const buildings = [{ workshop: yunque, outline, reach: outline }];
 
 describe("pick", () => {
   test("a click where a person stands over a building selects the person", () => {
@@ -44,7 +44,7 @@ describe("pick", () => {
 
   test("of two overlapping buildings the one drawn in front wins", () => {
     const other = workshop("fragua");
-    const hit = pick(150, 150, [], [{ workshop: yunque, outline }, { workshop: other, outline }]);
+    const hit = pick(150, 150, [], [{ workshop: yunque, outline, reach: outline }, { workshop: other, outline, reach: outline }]);
     expect(hit).toEqual({ kind: "workshop", workshop: other });
   });
 });

@@ -4,7 +4,7 @@ import { contextBarOf, stateOf } from "../../model/states";
 import type { Plates } from "../usePlates";
 import type { Apprentice, Village, Workshop } from "../../model/village";
 import { ambientPlan, critterProps, drawBirds, fireflyAt, pierProps, type Ambient } from "./ambient";
-import { buildingDepth, colorOf, drawBuilding, outlineOf, windowGlows } from "./buildings";
+import { buildingDepth, buildingHit, colorOf, drawBuilding, windowGlows } from "./buildings";
 import { toScreen, type Camera, type Size } from "./camera";
 import { CloudLayer, drawCloudBodies, drawCloudShadows } from "./clouds";
 import { noise } from "./colors";
@@ -376,7 +376,8 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
       depth: buildingDepth(workshop),
       draw: () => {
         drawBuilding(ctx, workshop, { open, lit, lod, highlight, occupants });
-        buildings.push({ workshop, outline: outlineOf(workshop, open).map(asScreen) });
+        const hit = buildingHit(workshop, f, open);
+        buildings.push({ ...hit, outline: hit.outline.map(asScreen), reach: hit.reach.map(asScreen) });
         if (lit) for (const at of windowGlows(workshop)) glows.push({ at, radius: 34 });
       },
       plate: () => {
@@ -437,7 +438,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
         depth: forgeDepth,
         draw: () => {
           drawForge(ctx, forgeCrew, { open, lit, lod, hover: state.hover, selected: state.selected });
-          for (const hit of forgeHits(forgeCrew, open)) buildings.push({ workshop: hit.workshop, outline: hit.outline.map(asScreen) });
+          for (const hit of forgeHits(forgeCrew, open)) buildings.push({ ...hit, outline: hit.outline.map(asScreen), reach: hit.reach.map(asScreen) });
           if (lit) for (const at of forgeGlows(forgeCrew)) glows.push({ at, radius: 40 });
         },
       });

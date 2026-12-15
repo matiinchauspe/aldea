@@ -10,7 +10,8 @@ import { colorOf } from "./buildings";
 import { iso } from "./iso";
 import { roadsOf } from "./roads";
 import { advanceWalks, pruneWalks, type Seen, type WalkState } from "./walks";
-import { pick, reselect } from "./pick";
+import { hovered, pick, reselect } from "./pick";
+import { easeOpen, opensFor } from "./roofs";
 import { stateOf } from "../../model/states";
 import { drawVillage, type Picks } from "./scene";
 import { flightAt, startFlight, type Flight } from "./flight";
@@ -33,7 +34,6 @@ function chromeOver(canvas: HTMLCanvasElement): Rect[] {
     return { left: r.left - box.left, top: r.top - box.top, right: r.right - box.left, bottom: r.bottom - box.top };
   });
 }
-const OPEN_STEP = 0.12;
 /** The clock moves slowly; a repaint twice a minute keeps dusk on time. */
 const CLOCK_MS = 30_000;
 const WHEEL_STEP = 1.0015;
@@ -72,6 +72,8 @@ interface Live {
   hour: number | undefined;
   picks: Picks;
   frame: number;
+  /** When the roofs last eased, while any is still moving. A roof that starts after an idle spell starts from rest. */
+  eased: number | undefined;
   walking: WalkState;
   spots: Map<string, { x: number; y: number }>;
   flight: Flight | undefined;
@@ -102,6 +104,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
     hour: undefined,
     picks: { people: [], buildings: [], arrows: [], plates: [] },
     frame: 0,
+    eased: undefined,
     walking: { seen: undefined, walks: new Map() },
     spots: new Map(),
     flight: undefined,
@@ -186,14 +189,17 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
       // A resize or a growing island changes what the view may show, so the camera is re-settled every frame.
       state.camera = settle(state.camera);
 
-      let moving = state.flight !== undefined;
+      const dt = state.eased === undefined ? 0 : (now - state.eased) / 1000;
+      let easing = false;
+      const cause = { roofsOff: state.roofsOff, hover: state.hover, selected: state.selected, terminal: state.selectedApprentice };
       for (const w of current.workshops) {
-        const target = state.roofsOff || state.hover === w.project || state.selected === w.project ? 1 : 0;
-        const from = state.open.get(w.project) ?? 0;
-        const next = target > from ? Math.min(target, from + OPEN_STEP) : Math.max(target, from - OPEN_STEP);
+        const target = opensFor(cause, w.project) ? 1 : 0;
+        const next = easeOpen(state.open.get(w.project) ?? 0, target, dt);
         state.open.set(w.project, next);
-        if (next !== target) moving = true;
+        if (next !== target) easing = true;
       }
+      state.eased = easing ? now : undefined;
+      const moving = easing || state.flight !== undefined;
 
       state.walking = { ...state.walking, walks: state.reduced ? new Map() : pruneWalks(state.walking.walks, now) };
       // A worker at its site, a sleeper and a waiter all move in place, so each one needs the next frame.
@@ -354,10 +360,13 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
     return live.current.picks.arrows.find((a) => Math.hypot(x - a.x, y - a.y) <= ARROW_R);
   };
 
-  const at = (event: PointerEvent<HTMLCanvasElement>) => {
+  const pointer = (event: PointerEvent<HTMLCanvasElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
+    return [event.clientX - box.left, event.clientY - box.top] as const;
+  };
+  const at = (event: PointerEvent<HTMLCanvasElement>) => {
     const { people, buildings } = live.current.picks;
-    return pick(event.clientX - box.left, event.clientY - box.top, people, buildings);
+    return pick(...pointer(event), people, buildings);
   };
 
   const onPointerDown = (event: PointerEvent<HTMLCanvasElement>) => {
@@ -383,7 +392,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
     }
     const hit = at(event);
     event.currentTarget.style.cursor = hit || arrowAt(event) ? "pointer" : "grab";
-    const hover = hit?.kind === "workshop" ? hit.workshop.project : undefined;
+    const hover = hovered(...pointer(event), state.picks.people, state.picks.buildings);
     const hoverApprentice = hit?.kind === "apprentice" ? hit.apprentice.id : undefined;
     if (hover !== state.hover || hoverApprentice !== state.hoverApprentice) {
       state.hover = hover;

@@ -2,6 +2,7 @@ import type { Tier, Workshop } from "../../model/village";
 import { lerp, noise, shade, workshopColor } from "./colors";
 import { iso, type Pt } from "./iso";
 import { footprintOf, styleFor, type Footprint, type Style } from "./layout";
+import type { BuildingHit } from "./pick";
 
 type Ctx = CanvasRenderingContext2D;
 export type Face = (u: number, v: number) => Pt;
@@ -483,12 +484,21 @@ export function drawShell(ctx: Ctx, f: Footprint, style: Style, look: BuildingLo
   }
 }
 
-export function outlineOf(workshop: Workshop, open: number): Pt[] {
-  return boxOutline(footprintOf(workshop), open);
+/** An open house takes a click only on its low walls, so what shows behind its cut-away top can be clicked. */
+export const OPEN_STUB = 28;
+const HOVER_REACH = 12;
+
+/**
+ * `outline` takes the click and sets the cursor. `reach` holds the hover, and is the closed
+ * silhouette at any openness: an outline that shrank with the roof would drop the pointer as the
+ * roof opened, close it again, and flicker on every move.
+ */
+export function buildingHit(workshop: Workshop, f: Footprint, open: number): BuildingHit {
+  const closed = f.H + f.rh;
+  return { workshop, outline: boxOutline(f, open > 0.5 ? OPEN_STUB : closed), reach: boxOutline(f, closed + HOVER_REACH) };
 }
 
-export function boxOutline(f: Footprint, open: number): Pt[] {
-  const top = lerp(f.H + f.rh, 9, open);
+function boxOutline(f: Footprint, top: number): Pt[] {
   const { x, y, w, d } = f;
   return [iso(x, y, top), iso(x + w, y, top), iso(x + w, y, 0), iso(x + w, y + d, 0), iso(x, y + d, 0), iso(x, y + d, top)];
 }

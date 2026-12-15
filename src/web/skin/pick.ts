@@ -11,8 +11,10 @@ export interface PersonHit {
 
 export interface BuildingHit {
   workshop: Workshop;
-  /** The building's silhouette in canvas pixels. */
+  /** Where a click lands, in canvas pixels. */
   outline: Pt[];
+  /** Where hover holds, in canvas pixels. */
+  reach: Pt[];
 }
 
 export type Picked = { kind: "apprentice"; apprentice: Apprentice } | { kind: "workshop"; workshop: Workshop };
@@ -27,6 +29,13 @@ export function pick(x: number, y: number, people: readonly PersonHit[], buildin
   if (person) return { kind: "apprentice", apprentice: person.apprentice };
   const building = buildings.findLast((b) => inPolygon(b.outline, x, y));
   return building ? { kind: "workshop", workshop: building.workshop } : undefined;
+}
+
+/** A person under the pointer holds no roof open; on bare ground the closed silhouettes decide. */
+export function hovered(x: number, y: number, people: readonly PersonHit[], buildings: readonly BuildingHit[]): string | undefined {
+  const hit = pick(x, y, people, buildings);
+  if (hit) return hit.kind === "workshop" ? hit.workshop.project : undefined;
+  return buildings.findLast((b) => inPolygon(b.reach, x, y))?.workshop.project;
 }
 
 /**
