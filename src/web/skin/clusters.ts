@@ -76,7 +76,8 @@ export function placeOf(input: { apprentice: Apprentice; workshop?: Workshop; at
   const { apprentice, workshop, at } = input;
   if (input.walking) return { key: `road:${Math.floor(at.x / ROAD_CELL)},${Math.floor(at.y / ROAD_CELL)}`, label: names.road };
   if (input.site && apprentice.work) {
-    const named = SITE_NAME[apprentice.work.activity];
+    // A git worker the full market sent home works at its scaffold, so the site names it, not the tool.
+    const named = input.site.startsWith("scaffold:") ? undefined : SITE_NAME[apprentice.work.activity];
     return { key: input.site, label: named ? names[named] : (workshop?.name ?? apprentice.project) };
   }
   if (apprentice.place === "square") return { key: "square", label: names.square };
