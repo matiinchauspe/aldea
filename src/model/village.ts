@@ -15,6 +15,8 @@ export interface Workshop {
   plot: Plot;
   inForge: boolean;
   tier: Tier;
+  /** Undefined when the sheet names no repo, or the count has not come in yet. */
+  commits?: number;
   color?: string;
   building?: string;
 }
@@ -219,6 +221,7 @@ export function buildVillage(board: Board, sources: Sources = NO_SOURCES): Villa
       plot: slotPlot(slot),
       inForge: slot.zone === "forge",
       tier: tierFor(commits),
+      ...(commits !== undefined && { commits }),
       color: entry?.color,
       building: entry?.building,
     };

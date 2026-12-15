@@ -1,7 +1,7 @@
-import { useEffect, useRef, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { t, type Lang } from "../../i18n";
 import type { Apprentice, Village, Workshop } from "../../model/village";
-import { clampCamera, fitCamera, minZoom, openingCamera, panBy, zoomAt, type Camera, type Size } from "./camera";
+import { clampCamera, fitCamera, minZoom, openingCamera, panBy, toScreen, zoomAt, type Camera, type Size } from "./camera";
 import { hourOf, lanternsLit, skyAt } from "./daylight";
 import { CloudLayer } from "./clouds";
 import { GroundBake } from "./ground";
@@ -19,6 +19,8 @@ import { ARROW_R } from "./plates";
 import { insetsFor, type Rect } from "./edge";
 import type { Box } from "./declutter";
 import type { Plates } from "../usePlates";
+import { campOutline, hoveredAt, tipOf, type Hovered } from "./tooltip";
+import { HoverTip } from "../chrome/HoverTip";
 
 const EMPTY: Village = { workshops: [], apprentices: [], outskirts: { x: 0, y: 28 }, rings: 1 };
 
@@ -68,6 +70,9 @@ interface Live {
   hover: string | undefined;
   hoverApprentice: string | undefined;
   hoverEntrance: boolean;
+  /** Where the pointer rests over the canvas; undefined while it is away or dragging. */
+  pointer: { x: number; y: number } | undefined;
+  hovered: Hovered | undefined;
   selected: string | undefined;
   selectedApprentice: string | undefined;
   roofsOff: boolean;
@@ -89,6 +94,9 @@ export function typing(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest("input, textarea, select, [contenteditable], .xterm") !== null;
 }
 
+const keyOf = (h: Hovered | undefined) =>
+  h === undefined ? "" : h.kind === "apprentice" ? `a:${h.id}` : h.kind === "workshop" ? `w:${h.project}` : h.kind === "cluster" ? `c:${h.ids.join(",")}` : "camp";
+
 export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, selected, selectedApprentice, onSelect, onSelectWorkshop, focus }: Props) {
   const ref = useRef<HTMLCanvasElement>(null);
   const live = useRef<Live>({
@@ -103,11 +111,13 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
     hover: undefined,
     hoverApprentice: undefined,
     hoverEntrance: false,
+    pointer: undefined,
+    hovered: undefined,
     selected: undefined,
     selectedApprentice: undefined,
     roofsOff: false,
     hour: undefined,
-    picks: { people: [], buildings: [], arrows: [], plates: [] },
+    picks: { people: [], buildings: [], arrows: [], plates: [], clusters: [] },
     frame: 0,
     eased: undefined,
     walking: { seen: undefined, walks: new Map() },
@@ -122,7 +132,31 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
   callbacks.current = { onSelect, onSelectWorkshop };
   const drag = useRef<{ x: number; y: number; moved: boolean } | undefined>(undefined);
   const request = useRef<() => void>(() => {});
-  const tip = useRef<HTMLDivElement>(null);
+  const entryTip = useRef<HTMLDivElement>(null);
+  const [tip, setTip] = useState<{ target: Hovered; x: number; y: number }>();
+
+  // People walk and the camera flies under a still pointer, so a frame can change what it rests on.
+  const track = useRef(() => {});
+  track.current = () => {
+    const state = live.current;
+    const at = state.pointer;
+    const camera = state.camera;
+    const camp = state.hasVillage && camera ? campOutline(state.village.outskirts).map((p) => toScreen(camera, p, state.size)) : [];
+    const next = at && hoveredAt(at.x, at.y, { ...state.picks, camp });
+    const hover = !at || next?.kind === "apprentice" || next?.kind === "cluster" ? undefined : hovered(at.x, at.y, state.picks.people, state.picks.buildings);
+    const hoverApprentice = next?.kind === "apprentice" ? next.id : undefined;
+    if (hover !== state.hover || hoverApprentice !== state.hoverApprentice) {
+      state.hover = hover;
+      state.hoverApprentice = hoverApprentice;
+      request.current();
+    }
+    if (keyOf(next) === keyOf(state.hovered) && next && at) {
+      setTip((shown) => (shown && shown.x === at.x && shown.y === at.y ? shown : { target: next, ...at }));
+      return;
+    }
+    state.hovered = next;
+    setTip(next && at ? { target: next, ...at } : undefined);
+  };
 
   const islandOf = (village: Village) => islandBounds(islandRadius(village));
   const settle = (camera: Camera) => {
@@ -257,6 +291,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
           },
         },
       );
+      track.current();
       if (moving || animating) schedule();
     };
     const schedule = () => {
@@ -391,7 +426,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
   };
 
   const showTip = (event: PointerEvent<HTMLCanvasElement> | undefined) => {
-    const el = tip.current;
+    const el = entryTip.current;
     if (!el) return;
     if (!event) {
       el.classList.remove("on");
@@ -430,6 +465,8 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
       }
       press.x = event.clientX;
       press.y = event.clientY;
+      state.pointer = undefined;
+      track.current();
       request.current();
       return;
     }
@@ -437,14 +474,13 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
     const hit = entrance ? undefined : at(event);
     event.currentTarget.style.cursor = entrance || hit || arrowAt(event) ? "pointer" : "grab";
     showTip(entrance ? event : undefined);
-    const hover = entrance ? undefined : hovered(...pointer(event), state.picks.people, state.picks.buildings);
-    const hoverApprentice = hit?.kind === "apprentice" ? hit.apprentice.id : undefined;
-    if (hover !== state.hover || hoverApprentice !== state.hoverApprentice || entrance !== state.hoverEntrance) {
-      state.hover = hover;
-      state.hoverApprentice = hoverApprentice;
+    if (entrance !== state.hoverEntrance) {
       state.hoverEntrance = entrance;
       request.current();
     }
+    const [x, y] = pointer(event);
+    state.pointer = entrance ? undefined : { x, y };
+    track.current();
   };
 
   const onPointerUp = (event: PointerEvent<HTMLCanvasElement>) => {
@@ -483,12 +519,12 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
   const onPointerLeave = () => {
     const state = live.current;
     showTip(undefined);
-    if (state.hover !== undefined || state.hoverApprentice !== undefined || state.hoverEntrance) {
-      state.hover = undefined;
-      state.hoverApprentice = undefined;
+    if (state.hoverEntrance) {
       state.hoverEntrance = false;
       request.current();
     }
+    state.pointer = undefined;
+    track.current();
   };
 
   return (
@@ -501,7 +537,11 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
         onPointerCancel={() => (drag.current = undefined)}
         onPointerLeave={onPointerLeave}
       />
-      <div ref={tip} className="entry-tip" role="tooltip" />
+      <div ref={entryTip} className="entry-tip" role="tooltip" />
+      {tip && (() => {
+        const shown = tipOf(tip.target, live.current.village, lang, new Date());
+        return shown && <HoverTip tip={shown} at={tip} view={live.current.size} />;
+      })()}
       <div className="zoom" role="group" aria-label={t(lang, "zoom")}>
         <button title={`${t(lang, "zoomIn")} (+)`} aria-label={t(lang, "zoomIn")} onClick={() => zoom.current.by(ZOOM_STEP)}>
           +

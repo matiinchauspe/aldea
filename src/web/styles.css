@@ -185,6 +185,27 @@ kbd { font: 10.5px ui-monospace, monospace; padding: 1px 5px; border-radius: 4px
 .zoom button + button { border-top: 1px solid var(--line); }
 .zoom button:hover { background: #ffffff12; }
 .zoom button:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
+.hover-tip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 4;
+  pointer-events: none;
+  background: #120d0af0;
+  border: 1px solid #4a3a2c;
+  color: var(--text);
+  font-size: 12.5px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px #0007;
+}
+.hover-tip small { display: block; color: var(--mute); font-size: 11px; margin-top: 1px; }
+.ht-swatch { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
+.hover-tip .ht-context { display: flex; align-items: center; gap: 6px; }
+.ht-cells { display: inline-flex; gap: 1px; }
+.ht-cell { width: 5px; height: 6px; border-radius: 1px; background: #f3ead92e; }
+.ht-mark { box-shadow: -1.5px 0 0 var(--gold); }
 .notice {
   position: absolute;
   inset: 0;
