@@ -7,8 +7,8 @@ type Ctx = CanvasRenderingContext2D;
 /** Wind in tiles per second: slow enough that a cloud shadow reads as drift, not as a blink. */
 const WIND: Pt = [0.34, 0.14];
 /** Clouds start and end this far past the rim, where the fade has already hidden them. */
-const CLOUD_MARGIN = 14;
-const CLOUD_FADE = 9;
+export const CLOUD_MARGIN = 24;
+const CLOUD_FADE = 12;
 
 /** One soft ball of the cloud, in pixels from the point under the cloud's base. */
 export interface Puff {
@@ -44,22 +44,22 @@ function puffsOf(seed: number, width: number, height: number): Puff[] {
     return [Math.cos(angle) * d * width * 0.5, Math.sin(angle) * d * depth * 0.5];
   };
 
-  const base = 8 + Math.floor(r() * 5);
+  const base = 6 + Math.floor(r() * 3);
   for (let i = 0; i < base; i++) {
     const [dx, dy] = inFootprint(0.9);
-    puffs.push({ dx, dy, h: 0, r: width * (0.16 + r() * 0.08), flat: 0.42 + r() * 0.16 });
+    puffs.push({ dx, dy, h: 0, r: width * (0.18 + r() * 0.08), flat: 0.42 + r() * 0.16 });
   }
-  const body = 8 + Math.floor(r() * 5);
+  const body = 6 + Math.floor(r() * 3);
   for (let i = 0; i < body; i++) {
     const [dx, dy] = inFootprint(0.68);
-    puffs.push({ dx, dy, h: height * (0.15 + r() * 0.35), r: width * (0.15 + r() * 0.07), flat: 0.82 + r() * 0.14 });
+    puffs.push({ dx, dy, h: height * (0.15 + r() * 0.35), r: width * (0.17 + r() * 0.07), flat: 0.82 + r() * 0.14 });
   }
   // Real cumulus heap into one to three towers rather than one dome, which is what keeps them from reading as a blob.
   const towers = 1 + Math.floor(r() * 2.6);
   for (let t = 0; t < towers; t++) {
     const [cx, cy] = inFootprint(0.45);
     const top = height * (0.62 + r() * 0.28) * (t === 0 ? 1 : 0.75);
-    const n = 5 + Math.floor(r() * 3);
+    const n = 5 + Math.floor(r() * 2);
     for (let i = 0; i < n; i++) {
       const u = i / (n - 1);
       const spread = width * 0.17 * (1 - u * 0.35);
@@ -72,7 +72,7 @@ function puffsOf(seed: number, width: number, height: number): Puff[] {
       });
     }
   }
-  const wisps = 2 + Math.floor(r() * 3);
+  const wisps = 2 + Math.floor(r() * 2);
   for (let i = 0; i < wisps; i++) {
     const angle = r() * Math.PI * 2;
     puffs.push({ dx: Math.cos(angle) * width * 0.42, dy: Math.sin(angle) * depth * 0.45, h: height * 0.04, r: width * (0.15 + r() * 0.06), flat: 0.4 });
@@ -80,20 +80,21 @@ function puffsOf(seed: number, width: number, height: number): Puff[] {
   return puffs.sort((a, b) => a.h + a.dy * 0.8 - (b.h + b.dy * 0.8));
 }
 
+/** Seen from above, a real cumulus dwarfs a village: one spans several workshops, so a few fill the sky. */
 export function cloudsFor(radius: number): Cloud[] {
-  const count = Math.min(12, 5 + Math.floor(radius / 12));
+  const count = Math.min(7, 3 + Math.floor(radius / 12));
   const reach = radius + CLOUD_MARGIN;
   return Array.from({ length: count }, (_, i): Cloud => {
-    const size = 0.55 + noise(i * 2.9 + 3) * 1.05;
-    const width = 170 * size;
-    const height = width * (0.34 + noise(i * 6.1 + 4) * 0.26);
+    const size = 0.85 + noise(i * 2.9 + 3) * 0.85;
+    const width = 560 * size;
+    const height = width * (0.3 + noise(i * 6.1 + 4) * 0.22);
     return {
       x: (noise(i * 3.7 + 1) * 2 - 1) * reach,
       y: (noise(i * 5.3 + 2) * 2 - 1) * reach,
       seed: i,
       width,
       height,
-      altitude: 140 + noise(i * 8.9 + 5) * 150,
+      altitude: 520 + noise(i * 8.9 + 5) * 380,
       puffs: puffsOf(i, width, height),
     };
   });
@@ -110,10 +111,19 @@ export function cloudAt(cloud: Cloud, t: number, radius: number): { x: number; y
   return { x, y, alpha: Math.max(0, Math.min(1, edge / CLOUD_FADE)) };
 }
 
+/** A cloud can be wider than the view, so its whole box is sampled at a step finer than the narrowest view. */
+function overlaps(seen: (p: Pt) => boolean, x0: number, y0: number, x1: number, y1: number): boolean {
+  const STEP = 240;
+  for (let y = y0; y < y1 + STEP; y += STEP) {
+    for (let x = x0; x < x1 + STEP; x += STEP) if (seen([Math.min(x, x1), Math.min(y, y1)])) return true;
+  }
+  return false;
+}
+
 /** Pixels of height per tile of shadow at a sun of length 1, the scale building shadows use. */
 const HEIGHT_PER_TILE = 40;
 /** At dawn the true shadow would land off the island, so it is held within reach of its cloud. */
-const MAX_SHADOW_TILES = 7;
+const MAX_SHADOW_TILES = 18;
 
 export function shadowOf(cloud: Cloud, at: { x: number; y: number }, sun: Sun): { x: number; y: number } {
   const tiles = cloud.altitude / HEIGHT_PER_TILE;
@@ -139,7 +149,7 @@ export function drawCloudShadows(ctx: Ctx, clouds: readonly Cloud[], t: number, 
     const at = cloudAt(cloud, t, radius);
     const ground = shadowOf(cloud, at, light.sun);
     const [px, py] = iso(ground.x, ground.y);
-    if (!seen([px, py]) && !seen([px - cloud.width, py]) && !seen([px + cloud.width, py])) continue;
+    if (!overlaps(seen, px - cloud.width * 0.75, py - cloud.width * 0.25, px + cloud.width * 0.75, py + cloud.width * 0.25)) continue;
     const a = Math.min(SHADOW_STRENGTH, PUFF_SHADOW * strength * at.alpha);
     for (const puff of cloud.puffs) {
       if (puff.h > cloud.height * 0.6) continue;
@@ -227,7 +237,7 @@ export function drawCloudBodies(ctx: Ctx, clouds: readonly Cloud[], t: number, r
     const [gx, gy] = iso(at.x, at.y);
     const px = gx;
     const py = gy - cloud.altitude;
-    if (!seen([px, py]) && !seen([px - cloud.width, py]) && !seen([px + cloud.width, py])) continue;
+    if (!overlaps(seen, px - cloud.width * 0.75, py - cloud.height - cloud.width * 0.3, px + cloud.width * 0.75, py + cloud.width * 0.4)) continue;
     const a = tone.alpha * at.alpha * veil;
     if (a < 0.02) continue;
     for (const puff of cloud.puffs) {

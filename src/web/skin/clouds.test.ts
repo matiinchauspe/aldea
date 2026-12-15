@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { cloudAt, cloudsFor, cloudTone, cloudVeil, drawCloudBodies, drawCloudShadows, shadowOf } from "./clouds";
+import { CLOUD_MARGIN, cloudAt, cloudsFor, cloudTone, cloudVeil, drawCloudBodies, drawCloudShadows, shadowOf } from "./clouds";
 import { skyAt } from "./daylight";
+import { TW } from "./iso";
+import { STYLES } from "./layout";
 
 const RADIUS = 20;
 const clouds = cloudsFor(RADIUS);
@@ -23,8 +25,19 @@ describe("the clouds", () => {
     expect(shapes.size).toBe(clouds.length);
     const widths = clouds.map((c) => c.width);
     const altitudes = clouds.map((c) => c.altitude);
-    expect(Math.max(...widths) / Math.min(...widths)).toBeGreaterThan(1.6);
+    expect(Math.max(...widths) / Math.min(...widths)).toBeGreaterThan(1.5);
     expect(Math.max(...altitudes) - Math.min(...altitudes)).toBeGreaterThan(60);
+  });
+
+  test("a few fill the sky, each spanning several workshops and floating far above the tallest roof", () => {
+    const big = cloudsFor(36);
+    expect(big.length).toBeLessThanOrEqual(7);
+    const widest = Math.max(...Object.values(STYLES).map((s) => ((s.w + s.d) * TW) / 2));
+    const tallest = Math.max(...Object.values(STYLES).map((s) => s.H + s.rh));
+    for (const cloud of big) {
+      expect(cloud.width).toBeGreaterThan(widest * 2);
+      expect(cloud.altitude).toBeGreaterThan(tallest * 4);
+    }
   });
 
   test("each is built from many overlapping puffs, rising from a flat base to a few towers", () => {
@@ -45,8 +58,8 @@ describe("the clouds", () => {
     expect(Math.hypot(later.x - early.x, later.y - early.y)).toBeGreaterThan(5);
     for (let t = 0; t < 4000; t += 37) {
       const at = cloudAt(cloud, t, RADIUS);
-      expect(Math.abs(at.x)).toBeLessThanOrEqual(RADIUS + 14);
-      expect(Math.abs(at.y)).toBeLessThanOrEqual(RADIUS + 14);
+      expect(Math.abs(at.x)).toBeLessThanOrEqual(RADIUS + CLOUD_MARGIN);
+      expect(Math.abs(at.y)).toBeLessThanOrEqual(RADIUS + CLOUD_MARGIN);
     }
   });
 
@@ -75,6 +88,12 @@ describe("a cloud's shadow", () => {
     expect(Math.sign(near.x)).toBe(Math.sign(sun.dx));
     expect(Math.sign(near.y)).toBe(Math.sign(sun.dy));
     expect(Math.hypot(far.x, far.y)).toBeGreaterThan(Math.hypot(near.x, near.y));
+  });
+
+  test("by mid-morning even the lowest cloud's shadow lands a couple of workshops away", () => {
+    const lowest = [...clouds].sort((a, b) => a.altitude - b.altitude)[0]!;
+    const s = shadowOf(lowest, { x: 0, y: 0 }, sun);
+    expect(Math.hypot(s.x, s.y)).toBeGreaterThan(8);
   });
 
   test("drifts with its cloud", () => {
