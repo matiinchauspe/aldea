@@ -1,6 +1,7 @@
-import { MARKET, overflowFor, pocketsFor } from "../../model/pockets";
+import { MARKET, overflowFor, pocketsFor, type Pocket } from "../../model/pockets";
 import { bandRadius, polar, ringPlots } from "../../model/rings";
 import type { Village } from "../../model/village";
+import { noise } from "./colors";
 import { entrance, footprintOf, FORGE_BODY, FORGE_DOOR, FORGE_YARD, lanterns, standingSpot } from "./layout";
 import type { Keep } from "./props";
 
@@ -20,10 +21,68 @@ export interface Roads {
 const LANE_STEP = 2;
 const SQUARE_NODE: Spot = { x: 0, y: 0 };
 
+/** Wavelengths in tiles, so a small inner ring bends as gently as a wide outer one. */
+const WANDER: readonly (readonly [amplitude: number, wavelength: number])[] = [
+  [0.34, 22],
+  [0.22, 13],
+  [0.14, 7.5],
+];
+/** A lane swings away from each pocket beside it, which is most of what makes it wander. */
+const SWERVE = 0.5;
+const SWERVE_REACH = 1.6;
+const POCKET_GAP = 1.05;
+/** The avenue meets every ring at its angle, so the rings hold still there. */
+const AVENUE_ANGLE = Math.PI / 4;
+const AVENUE_CALM = 3.5;
+const CONNECTOR_BEND = 0.4;
+const SMOOTH = 3;
+
 /** The yard, not the reserved box, which would cut the inner lane's west half. */
 const inForge = (p: Spot) => p.x > FORGE_YARD.x0 - 0.5 && p.x < FORGE_YARD.x1 + 0.5 && p.y > FORGE_YARD.y0 - 0.5 && p.y < FORGE_YARD.y1 + 0.5;
 const FORGE_STEP: Spot = { x: FORGE_DOOR.x + 0.8, y: FORGE_DOOR.y };
 const dist = (a: Spot, b: Spot) => Math.hypot(a.x - b.x, a.y - b.y);
+
+/** Inside the largest building's box plus a margin, around a plot any project could hold. */
+const nearPlot = (p: Spot, rings: readonly number[]) => rings.some((ring) => ringPlots(ring).some((plot) => Math.abs(p.x - plot.x) <= 2.9 && Math.abs(p.y - plot.y) <= 2.5));
+
+/** Catmull-Rom through the points, so the drawn lane curves where the graph only has chords. */
+export function smooth(pts: readonly Spot[], closed: boolean, n = SMOOTH): Spot[] {
+  if (pts.length < 3) return [...pts];
+  const at = (i: number) => (closed ? pts[(i + pts.length) % pts.length]! : pts[Math.max(0, Math.min(pts.length - 1, i))]!);
+  const out: Spot[] = [pts[0]!];
+  const last = closed ? pts.length : pts.length - 1;
+  for (let i = 0; i < last; i++) {
+    const [p0, p1, p2, p3] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
+    for (let k = 1; k <= n; k++) {
+      const t = k / n;
+      const f = (a: number, b: number, c: number, d: number) => 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
+      out.push({ x: f(p0.x, p1.x, p2.x, p3.x), y: f(p0.y, p1.y, p2.y, p3.y) });
+    }
+  }
+  return out;
+}
+
+/** How far off its ring a lane runs at this angle: slow harmonics plus a swerve round each pocket. */
+function wander(band: number, angle: number, radius: number, pockets: readonly Pocket[]): number[] {
+  const around = 2 * Math.PI * radius;
+  let drift = 0;
+  WANDER.forEach(([amplitude, wavelength], i) => {
+    const cycles = Math.max(1, Math.round(around / wavelength));
+    drift += amplitude * Math.sin(cycles * angle + band * (1.7 - i * 0.4) + i);
+  });
+  let swerve = 0;
+  const here = polar(radius, angle);
+  for (const pocket of pockets) {
+    const reach = dist(pocket.at, here);
+    if (reach > SWERVE_REACH * 2.5) continue;
+    const side = Math.sign(Math.hypot(pocket.at.x, pocket.at.y) - radius);
+    swerve -= side * SWERVE * Math.exp(-((reach / SWERVE_REACH) ** 2));
+  }
+  const fromAvenue = Math.abs(Math.atan2(Math.sin(angle - AVENUE_ANGLE), Math.cos(angle - AVENUE_ANGLE))) * radius;
+  const calm = Math.min(1, fromAvenue / AVENUE_CALM);
+  const ease = calm * calm * (3 - 2 * calm);
+  return [(drift + swerve) * ease, (drift * 0.5 + swerve) * ease, swerve * ease, swerve * 0.5 * ease, 0];
+}
 
 interface Graph {
   nodes: Spot[];
@@ -94,14 +153,31 @@ function build(village: Village): Roads {
   const lanes: Spot[][] = [];
   const bands: { ids: (number | undefined)[] }[] = [];
   const avenueIds: number[] = [0];
+  const pockets = pocketsFor(village.rings);
   for (let band = 0; band <= village.rings; band++) {
     const radius = bandRadius(band);
     const samples = Math.ceil((2 * Math.PI * radius) / LANE_STEP / 8) * 8;
-    const ids: (number | undefined)[] = [];
-    for (let i = 0; i < samples; i++) {
-      const p = polar(radius, (i / samples) * 2 * Math.PI);
-      ids.push(inForge(p) ? undefined : add(p));
+    const beside = pockets.filter((p) => Math.abs(Math.hypot(p.at.x, p.at.y) - radius) < 2);
+    const fits = (p: Spot) => !nearPlot(p, [band - 1, band]) && beside.every((pocket) => dist(pocket.at, p) >= POCKET_GAP);
+    const angles = Array.from({ length: samples }, (_, i) => (i / samples) * 2 * Math.PI);
+    const choices = angles.map((angle) => wander(band, angle, radius, beside).map((o) => polar(radius + o, angle)));
+    const pick = choices.map((options) => Math.max(0, options.findIndex(fits)));
+    // The curve between two clear samples can still bow into a plot, so calm both ends until it does not.
+    for (let pass = 0; pass < 6; pass++) {
+      const ring = pick.map((k, i) => choices[i]![k]!);
+      let calmed = false;
+      for (let i = 0; i < samples; i++) {
+        const span = smooth([-1, 0, 1, 2].map((d) => ring[(i + d + samples) % samples]!), false).slice(SMOOTH + 1, SMOOTH * 2);
+        if (span.every(fits)) continue;
+        for (const j of [i, (i + 1) % samples]) pick[j] = Math.min(choices[j]!.length - 1, pick[j]! + 1);
+        calmed = true;
+      }
+      if (!calmed) break;
     }
+    const ids = pick.map((k, i) => {
+      const p = choices[i]![k]!;
+      return inForge(p) ? undefined : add(p);
+    });
     for (let i = 0; i < samples; i++) {
       const a = ids[i];
       const b = ids[(i + 1) % samples];
@@ -110,15 +186,18 @@ function build(village: Village): Roads {
     let start = ids.findIndex((id) => id === undefined);
     const loop = start < 0;
     if (loop) start = 0;
-    let run: Spot[] = [];
-    for (let k = 0; k <= samples; k++) {
-      const id = ids[(start + k) % samples];
-      if (id === undefined) {
-        if (run.length > 1) lanes.push(run);
-        run = [];
-      } else if (k < samples || loop) run.push(graph.nodes[id]!);
+    if (loop) lanes.push(smooth(ids.map((id) => graph.nodes[id!]!), true));
+    else {
+      let run: Spot[] = [];
+      for (let k = 0; k <= samples; k++) {
+        const id = ids[(start + k) % samples];
+        if (id === undefined) {
+          if (run.length > 1) lanes.push(smooth(run, false));
+          run = [];
+        } else if (k < samples) run.push(graph.nodes[id]!);
+      }
+      if (run.length > 1) lanes.push(smooth(run, false));
     }
-    if (run.length > 1) lanes.push(run);
     bands.push({ ids });
     const onAvenue = ids[samples / 8];
     if (onAvenue !== undefined) avenueIds.push(onAvenue);
@@ -136,9 +215,29 @@ function build(village: Village): Roads {
       return true;
     });
   };
-  const link = (from: number, to: number) => {
-    connect(graph, from, to);
-    lanes.push([graph.nodes[from]!, graph.nodes[to]!]);
+  /** Bent like the rings, unless the bend would clip a plot the straight line misses. */
+  const link = (from: number, to: number, ring: number) => {
+    const [a, b] = [graph.nodes[from]!, graph.nodes[to]!];
+    const len = dist(a, b);
+    const n = Math.floor(len / 3.2);
+    const bent: Spot[] = [a];
+    for (let k = 1; k <= n; k++) {
+      const t = k / (n + 1);
+      const o = (noise(a.x * 3.1 + a.y * 1.7 + k * 5.3) - 0.5) * 2 * CONNECTOR_BEND;
+      bent.push({ x: a.x + (b.x - a.x) * t - ((b.y - a.y) / len) * o, y: a.y + (b.y - a.y) * t + ((b.x - a.x) / len) * o });
+    }
+    bent.push(b);
+    const line = smooth(bent, false);
+    const clear = line.every((p, i) => i === 0 || clearOfPlots(line[i - 1]!, p, ring));
+    const path = clear ? bent : [a, b];
+    let prev = from;
+    for (const p of path.slice(1, -1)) {
+      const id = add(p);
+      connect(graph, prev, id);
+      prev = id;
+    }
+    connect(graph, prev, to);
+    lanes.push(clear ? line : [a, b]);
   };
   const sampleAt = (band: number, angle: number, offset: number): number | undefined => {
     const ids = bands[band]!.ids;
@@ -146,7 +245,7 @@ function build(village: Village): Roads {
   };
   for (const angle of [0, Math.PI / 2]) {
     const id = sampleAt(0, angle, 0);
-    if (id !== undefined && clearOfPlots(SQUARE_NODE, graph.nodes[id]!, 0)) link(0, id);
+    if (id !== undefined && clearOfPlots(SQUARE_NODE, graph.nodes[id]!, 0)) link(0, id, 0);
   }
   for (let band = 1; band < bands.length; band++) {
     for (let j = 0; j < 3; j++) {
@@ -157,7 +256,7 @@ function build(village: Village): Roads {
         if (inner === undefined || outer === undefined) continue;
         const [a, b] = [graph.nodes[inner]!, graph.nodes[outer]!];
         if (!clearOfPlots(a, b, band - 1)) continue;
-        link(inner, outer);
+        link(inner, outer, band - 1);
         break;
       }
     }
