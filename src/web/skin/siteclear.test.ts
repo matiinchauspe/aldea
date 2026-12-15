@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import type { Sheet } from "../../model/sheet";
 import { buildVillage, type Village } from "../../model/village";
-import { allPockets, centreOf, obstaclesOf, roomAt } from "./sites";
+import { FORGE_BODY, FORGE_YARD, footprintOf, SQUARE_HALF } from "./layout";
+import { roadsOf, type Spot } from "./roads";
+import { allPockets, centreOf, inBlock, inWater, obstaclesOf, roomAt, segmentGap, sitesOf, spotAt, type Block, type Site } from "./sites";
 
 function city(n: number, commits: number): Village {
   const sheet: Sheet = new Map();
@@ -36,6 +38,61 @@ describe("site centres", () => {
       const band = allPockets(v).filter((p) => p.kind !== "grove" && !p.id.startsWith("edge."));
       const roomy = band.filter((p) => centreOf(p, ob).room >= 1.47);
       expect(roomy.length / band.length).toBeGreaterThanOrEqual(0.75);
+    }
+  });
+});
+
+const corners = (b: Block): Spot[] => [{ x: b.x, y: b.y }, { x: b.x + b.w, y: b.y }, { x: b.x, y: b.y + b.d }, { x: b.x + b.w, y: b.y + b.d }];
+const blocksOf = (site: Site): Block[] => (site.kind === "quarry" ? [...site.chunks, ...site.boulders, site.mine] : []);
+
+function boxGap(p: Spot, b: { x0: number; y0: number; x1: number; y1: number }): number {
+  return Math.hypot(Math.max(b.x0 - p.x, 0, p.x - b.x1), Math.max(b.y0 - p.y, 0, p.y - b.y1));
+}
+
+function offenders(v: Village): string[] {
+  const net = roadsOf(v);
+  const roads: [Spot, Spot, number][] = [];
+  const line = (l: readonly Spot[], pad: number) => {
+    for (let i = 1; i < l.length; i++) roads.push([l[i - 1]!, l[i]!, pad]);
+  };
+  line(net.avenue, 0.6);
+  for (const l of net.lanes) line(l, 0.3);
+  for (const [a, b] of net.footpaths) line([a, b], 0.2);
+  const solids = v.workshops.filter((w) => !w.inForge).map((w) => {
+    const f = footprintOf(w);
+    return { name: w.project, box: { x0: f.x, y0: f.y, x1: f.x + f.w, y1: f.y + f.d } };
+  });
+  solids.push({ name: "the Forge", box: { x0: FORGE_BODY.x, y0: FORGE_BODY.y, x1: FORGE_BODY.x + FORGE_BODY.w, y1: FORGE_BODY.y + FORGE_BODY.d } });
+  solids.push({ name: "the Forge yard", box: FORGE_YARD });
+  solids.push({ name: "the Square", box: { x0: -SQUARE_HALF, y0: -SQUARE_HALF, x1: SQUARE_HALF, y1: SQUARE_HALF } });
+  const bad: string[] = [];
+  for (const site of sitesOf(v).values()) {
+    const name = `${site.kind} ${site.pocket.id}`;
+    for (const b of blocksOf(site)) {
+      if (corners(b).some((c) => Math.hypot(c.x - site.at.x, c.y - site.at.y) > site.reach)) bad.push(`${name}: rock past its floor`);
+    }
+    for (const [a, b, pad] of roads) if (segmentGap(site.at, a, b) < site.reach + pad) bad.push(`${name}: on a road`);
+    for (const s of solids) if (boxGap(site.at, s.box) < site.reach) bad.push(`${name}: on ${s.name}`);
+    for (let n = 0; n < (site.big ? 30 : 6); n++) {
+      const { at } = spotAt(site, n);
+      const onPier = site.kind === "lake" && site.piers.some((p) => at.x >= p.x0 && at.x <= p.x1 && at.y >= p.y0 && at.y <= p.y1);
+      if (site.kind === "lake" && inWater(site, at) && !onPier) bad.push(`${name}: spot ${n} in the water`);
+      if (blocksOf(site).some((b) => inBlock(b, at, 0.05))) bad.push(`${name}: spot ${n} inside rock`);
+    }
+  }
+  return bad;
+}
+
+describe("site clearance", () => {
+  test("no quarry rock, mine or lake shore sits on a road, a building or a plate, and no spot is in water or rock", () => {
+    for (const v of CITIES) expect(offenders(v)).toEqual([]);
+  });
+
+  test("every pond is a lake with a pier somewhere, and the overflow lake has long ones", () => {
+    for (const v of CITIES) {
+      const lakes = [...sitesOf(v).values()].filter((s) => s.kind === "lake");
+      expect(lakes.some((l) => l.piers.length > 0 && !l.big)).toBe(true);
+      expect(lakes.find((l) => l.big)!.piers.filter((p) => p.long).length).toBeGreaterThanOrEqual(2);
     }
   });
 });
