@@ -7,7 +7,7 @@ import { buildingDepth, colorOf, drawBuilding, outlineOf, windowGlows } from "./
 import { toScreen, type Camera, type Size } from "./camera";
 import { noise } from "./colors";
 import { lanternsLit, type Light } from "./daylight";
-import { drawForge, drawPlaque, forgeDepth, forgeGlows, forgeHits, plaqueAt, plaqueDepth } from "./forge";
+import { drawForge, drawPlaque, forgeDepth, forgeGlows, forgeHits, plaqueAt, plaqueBox, plaqueDepth } from "./forge";
 import { groundFrame, type GroundBake } from "./ground";
 import { iso, type Pt } from "./iso";
 import {
@@ -31,7 +31,9 @@ import { clusterPlates, placeOf, type PlateSpot } from "./clusters";
 import { drawFarFigure, drawFigure } from "./figure";
 import { lookOf, phaseOf } from "./look";
 import { modeOf, poseOf, type Dir } from "./pose";
-import { drawCluster, drawTag, drawWorkshopPlate, NEEDS_YOU } from "./plates";
+import { arrange, RANK, type Box, type Plate } from "./declutter";
+import { edgeArrows, type Arrow, type Target } from "./edge";
+import { clusterBox, drawArrow, drawCluster, drawTag, drawWorkshopPlate, NEEDS_YOU, PLACE_LABEL, tagBox, workshopBox } from "./plates";
 import { campProps, drawClearing, forgeProps, sceneryPlan, sceneryProp, yardProps, type Prop, type Scenery } from "./props";
 import { roadsOf, type Spot } from "./roads";
 import { paintGround } from "./terrain";
@@ -64,6 +66,8 @@ export interface SceneState {
   plates?: Plates;
   /** Wall-clock ms, shared by the state ladder and the pulse phase. */
   now?: number;
+  /** Ambient motion stops: every figure holds one pose and nothing pulses. The state ladder still reads `now`. */
+  still?: boolean;
 }
 
 export interface View {
@@ -78,6 +82,10 @@ export interface View {
 export interface Picks {
   people: PersonHit[];
   buildings: BuildingHit[];
+  /** Waiting apprentices off the screen, as the arrows drawn for them. */
+  arrows: Arrow[];
+  /** Every plate that was drawn, in screen pixels. */
+  plates: Box[];
 }
 
 const LOD_ZOOM = 0.3;
@@ -271,6 +279,15 @@ function drawLantern(ctx: Ctx, at: { x: number; y: number }, lit: boolean) {
   ctx.strokeRect(px - 3.5, py - 42, 7, 9);
 }
 
+export const SIGN_INK = {
+  boardTop: "#8a5c34",
+  boardBottom: "#6b4426",
+  title: "#f6e6c4",
+  subtitle: "#e9d6ae",
+  counts: "#f3e3c2",
+  countsBg: "#7a5232",
+};
+
 function drawSign(ctx: Ctx, gate: { x: number; y: number }, labels: Labels, scale: number) {
   const [gx, gy] = iso(gate.x, gate.y);
   ctx.save();
@@ -286,8 +303,8 @@ function drawSign(ctx: Ctx, gate: { x: number; y: number }, labels: Labels, scal
   ctx.roundRect(-w / 2 + 2, y + 3, w, h, 6);
   ctx.fill();
   const g = ctx.createLinearGradient(0, y, 0, y + h);
-  g.addColorStop(0, "#8a5c34");
-  g.addColorStop(1, "#6b4426");
+  g.addColorStop(0, SIGN_INK.boardTop);
+  g.addColorStop(1, SIGN_INK.boardBottom);
   ctx.fillStyle = g;
   ctx.beginPath();
   ctx.roundRect(-w / 2, y, w, h, 6);
@@ -297,22 +314,22 @@ function drawSign(ctx: Ctx, gate: { x: number; y: number }, labels: Labels, scal
   ctx.stroke();
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillStyle = "#f6e6c4";
+  ctx.fillStyle = SIGN_INK.title;
   ctx.font = "800 20px Georgia, system-ui, serif";
   ctx.fillText("Aldea", 0, y + 18);
-  ctx.fillStyle = "#e9d6ae";
+  ctx.fillStyle = SIGN_INK.subtitle;
   ctx.font = "600 11px system-ui, sans-serif";
   ctx.fillText(labels.subtitle, 0, y + 36);
   ctx.font = "650 10.5px system-ui, sans-serif";
   const cw = ctx.measureText(labels.counts).width + 20;
   const cy = y + h + 8;
-  ctx.fillStyle = "#7a5232";
+  ctx.fillStyle = SIGN_INK.countsBg;
   ctx.beginPath();
   ctx.roundRect(-cw / 2, cy, cw, 18, 4);
   ctx.fill();
   ctx.strokeStyle = "#3b2414";
   ctx.stroke();
-  ctx.fillStyle = "#f3e3c2";
+  ctx.fillStyle = SIGN_INK.counts;
   ctx.fillText(labels.counts, 0, cy + 9.5);
   ctx.restore();
 }
@@ -335,10 +352,10 @@ interface Standing {
   target?: Pt;
 }
 
-function drawApprentice(ctx: Ctx, s: Standing, zoom: number, now: number) {
+function drawApprentice(ctx: Ctx, s: Standing, zoom: number, now: number, still: boolean) {
   const at = iso(s.spot.x, s.spot.y);
   const { apprentice, walk, state } = s;
-  const seconds = now / 1000;
+  const seconds = still ? 0 : now / 1000;
   const working = !walk && apprentice.work !== undefined && state === "working";
   const mode = modeOf({ state, walking: walk !== undefined, trip: walk?.trip, atWork: working ? apprentice.work!.activity : undefined });
   const phase = phaseOf(apprentice.id);
@@ -349,7 +366,7 @@ function drawApprentice(ctx: Ctx, s: Standing, zoom: number, now: number) {
     return;
   }
   if (state === "waiting" && !walk) {
-    const pulse = (now % PULSE_MS) / PULSE_MS;
+    const pulse = still ? 0.4 : (now % PULSE_MS) / PULSE_MS;
     ctx.beginPath();
     ctx.ellipse(at[0], at[1], 11 + pulse * 14, 5.5 + pulse * 7, 0, 0, Math.PI * 2);
     ctx.strokeStyle = NEEDS_YOU;
@@ -417,7 +434,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   const gate = entrance(village);
   const workshops = new Map(village.workshops.map((w) => [w.project, w] as const));
 
-  type Item = { depth: number; draw: () => void; plate?: () => void };
+  type Item = { depth: number; draw: () => void; plate?: () => Plate | undefined };
   const items: Item[] = [];
   for (const post of lanterns(village)) {
     if (visible(iso(post.x, post.y))) items.push({ depth: post.x + post.y, draw: () => drawLantern(ctx, post, lit) });
@@ -446,13 +463,20 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
       },
       plate: () => {
         const [sx, sy] = asScreen(iso(f.x + f.w / 2, f.y + f.d / 2, (f.H + f.rh) * (1 - open * 0.8) + 14));
-        drawWorkshopPlate(ctx, workshop.name, colorOf(workshop), badgesOf(state.plates?.[workshop.project]), sx, sy - 4);
+        const badges = badgesOf(state.plates?.[workshop.project]);
+        return {
+          rank: RANK.workshop,
+          slides: false,
+          box: workshopBox(ctx, workshop.name, badges, sx, sy - 4),
+          draw: (dy) => drawWorkshopPlate(ctx, workshop.name, colorOf(workshop), badges, sx, sy - 4 + dy),
+        };
       },
     });
   }
 
   const people: PersonHit[] = [];
   const now = state.now ?? Date.now();
+  const still = state.still ?? false;
   const stand = (prop: Prop) => items.push({ depth: prop.depth, draw: () => prop.draw(ctx) });
   for (const workshop of village.workshops) {
     const f = footprintOf(workshop);
@@ -472,7 +496,14 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
           if (lit) for (const at of forgeGlows(forgeCrew)) glows.push({ at, radius: 40 });
         },
       });
-      items.push({ depth: plaqueDepth, draw: () => {}, plate: () => drawPlaque(ctx, forgeCrew, view.labels.forge, asScreen(plaqueAt)) });
+      items.push({
+        depth: plaqueDepth,
+        draw: () => {},
+        plate: () => {
+          const anchor = asScreen(plaqueAt);
+          return { rank: RANK.plaque, slides: false, box: plaqueBox(ctx, forgeCrew, view.labels.forge, anchor), draw: (dy) => drawPlaque(ctx, forgeCrew, view.labels.forge, [anchor[0], anchor[1] + dy]) };
+        },
+      });
     }
   }
   if (scenery?.key !== key) {
@@ -488,12 +519,13 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   scenery.plan.forEach((item, i) => {
     if (visible(iso(item.x, item.y))) stand(sceneryProp(item, i));
   });
-  if (visible(iso(village.outskirts.x, village.outskirts.y))) campProps(village.outskirts, now).forEach(stand);
+  if (visible(iso(village.outskirts.x, village.outskirts.y))) campProps(village.outskirts, still ? 0 : now).forEach(stand);
   const clock = new Date(now);
   const spots = apprenticeSpots(village);
   const names = { square: view.labels.square, forge: view.labels.forge, outskirts: view.labels.outskirts, market: view.labels.market, grove: view.labels.grove, quarry: view.labels.quarry, lake: view.labels.lake, road: view.labels.road };
   const plateSpots: PlateSpot[] = [];
   const folded = new Set<string>();
+  const away: Target[] = [];
   const targetOf = (apprentice: Apprentice, workshop: Workshop | undefined): Pt | undefined => {
     const site = apprentice.work?.site;
     if (!site) return undefined;
@@ -512,23 +544,29 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   ) => {
     const { apprentice, spot, color } = standing;
     const p = iso(spot.x, spot.y);
-    if (!visible(p)) return;
     const waiting = standing.state === "waiting";
+    if (waiting && pickable && !standing.walk) away.push({ id: apprentice.id, at: asScreen([p[0], p[1] - HEAD / 2]) });
+    if (!visible(p)) return;
     const working = !standing.walk && apprentice.work !== undefined && standing.state === "working";
     const where = placeOf({ apprentice, workshop, at: spot, walking: standing.walk !== undefined, site: working ? apprentice.work!.site : undefined }, names);
     plateSpots.push({ id: apprentice.id, place: where.key, label: where.label, waiting, x: p[0], y: p[1], color });
     items.push({
       depth: spot.x + spot.y + 0.01,
       draw: () => {
-        drawApprentice(ctx, standing, zoom, now);
+        drawApprentice(ctx, standing, zoom, now, still);
         if (!pickable) return;
         const [sx, sy] = asScreen(p);
         people.push({ apprentice, left: sx - 11 * zoom, right: sx + 11 * zoom, top: sy - 58 * zoom, bottom: sy + 4 * zoom });
       },
       plate: () => {
-        if (folded.has(apprentice.id)) return;
+        if (folded.has(apprentice.id)) return undefined;
         const [sx, sy] = asScreen([p[0], p[1] - HEAD]);
-        drawTag(ctx, tag, bar?.track, color, waiting, sx, sy - 6);
+        return {
+          rank: waiting ? RANK.waiting : RANK.tag,
+          slides: waiting,
+          box: tagBox(ctx, tag, bar?.track, waiting, sx, sy - 6),
+          draw: (dy) => drawTag(ctx, tag, bar?.track, color, waiting, sx, sy - 6 + dy),
+        };
       },
     });
   };
@@ -588,18 +626,32 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   // Labels go on last, in screen pixels: one size at any zoom, and no post or roof can cover them.
   const placeLabel = (text: string, at: Pt, below: number) => {
     const [sx, sy] = asScreen(at);
-    if (sx > -100 && sx < size.width + 100 && sy > -30 && sy < size.height + 30) label(ctx, text, sx, sy + below, "rgba(23,17,13,.72)", "#f3ead9", 11);
+    if (sx > -100 && sx < size.width + 100 && sy > -30 && sy < size.height + 30) label(ctx, text, sx, sy + below, PLACE_LABEL.bg, PLACE_LABEL.fg, 11);
   };
   placeLabel(view.labels.square, iso(0, SQUARE_HALF + 0.2), 4);
   placeLabel(view.labels.market, iso(MARKET.x, MARKET.y), 6);
   placeLabel(view.labels.outskirts, iso(village.outskirts.x, village.outskirts.y + OUTSKIRTS_HALF + 0.3), 0);
   const crowds = clusterPlates(plateSpots, zoom).flatMap((c) => (c.kind === "cluster" ? [c] : []));
   for (const crowd of crowds) for (const id of crowd.ids) folded.add(id);
-  for (const item of items) item.plate?.();
+  const plates: Plate[] = [];
+  for (const item of items) {
+    const plate = item.plate?.();
+    if (plate) plates.push(plate);
+  }
   for (const crowd of crowds) {
     const [sx, sy] = asScreen([crowd.x, crowd.y - HEAD]);
-    drawCluster(ctx, crowd.label, crowd.colors, sx, sy - 6);
+    plates.push({
+      rank: RANK.cluster,
+      slides: true,
+      box: clusterBox(ctx, crowd.label, crowd.colors, sx, sy - 6),
+      draw: (dy) => drawCluster(ctx, crowd.label, crowd.colors, sx, sy - 6 + dy),
+    });
   }
+  const shown = arrange(plates);
+  for (const { plate, dy } of shown) plate.draw(dy);
 
-  return { people, buildings };
+  const arrows = edgeArrows(away, size);
+  for (const arrow of arrows) drawArrow(ctx, arrow, now, still);
+
+  return { people, buildings, arrows, plates: shown.map(({ plate, dy }) => ({ ...plate.box, top: plate.box.top + dy })) };
 }

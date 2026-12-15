@@ -73,7 +73,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, selecte
     hover: undefined,
     selected: undefined,
     roofsOff: false,
-    picks: { people: [], buildings: [] },
+    picks: { people: [], buildings: [], arrows: [], plates: [] },
     frame: 0,
     walking: { seen: undefined, walks: new Map() },
     spots: new Map(),
