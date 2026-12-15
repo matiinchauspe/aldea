@@ -249,16 +249,19 @@ function placer(bounds: Foot, keep: Keep, taken: Foot[]) {
     }
     plan.dropped++;
   };
-  /** All or nothing, moved as one and never far: a hedge slid off its wall, or half a fence, would read as litter. */
+  /**
+   * All or nothing, moved as one and never far: a hedge slid off its wall, or half a fence, would read as litter.
+   * An ornament that fits nowhere is not a stocked prop, so it never counts as dropped.
+   */
   const fix = (parts: { foot: Foot; draw: (ctx: Ctx, dx: number, dy: number) => void; reach?: number; half?: number }[], slack = 0) => {
     for (const [dx, dy] of RELOCATIONS) {
       if (Math.hypot(dx, dy) > slack) continue;
       const feet = parts.map(({ foot }) => ({ x0: foot.x0 + dx, y0: foot.y0 + dy, x1: foot.x1 + dx, y1: foot.y1 + dy }));
       if (!feet.every(free)) continue;
       parts.forEach((p, i) => claim(feet[i]!, (ctx) => p.draw(ctx, dx, dy), p.reach, p.half));
-      return;
+      return true;
     }
-    plan.dropped += parts.length;
+    return false;
   };
   return { plan, put, fix };
 }
@@ -281,15 +284,19 @@ export function yardPlan(workshop: Workshop, keep: Keep = NO_KEEP, taken: Foot[]
   // The big pieces go first: small ones fit leftover ground, a cart or a stall only fits what is still whole.
   if (hall) {
     fix([{ foot: { x0: f.x - 0.62, y0: f.y + 0.15, x1: f.x - 0.26, y1: f.y + f.d + 0.05 }, draw: (ctx) => hedge(ctx, f.x - 0.62, f.y + 0.15, f.d - 0.1), reach: 0.3, half: 6 }]);
-    const [cx, cy] = [f.x + f.w + 3.25, f.y - 0.5];
     const rail = (a: Pt, b: Pt) => (ctx: Ctx, dx: number, dy: number) => picket(ctx, [a[0] + dx, a[1] + dy], [b[0] + dx, b[1] + dy]);
-    fix(
-      [
-        { foot: { x0: cx - 1.5, y0: cy - 0.05, x1: cx + 0.05, y1: cy + 0.05 }, draw: rail([cx - 1.45, cy], [cx, cy]), reach: 0.2, half: 3 },
-        { foot: { x0: cx - 0.05, y0: cy + 0.1, x1: cx + 0.05, y1: cy + 1.9 }, draw: rail([cx, cy + 0.15], [cx, cy + 1.9]), reach: 0.2, half: 3 },
-      ],
-      2.5,
-    );
+    // Lanes often run past the east-back corner, so the fence falls back to the west-back one, mirrored.
+    const corner = (cx: number, cy: number, s: 1 | -1) => {
+      const [x0, x1] = s > 0 ? [cx - 1.5, cx + 0.05] : [cx - 0.05, cx + 1.5];
+      return fix(
+        [
+          { foot: { x0, y0: cy - 0.05, x1, y1: cy + 0.05 }, draw: rail([cx - 1.45 * s, cy], [cx, cy]), reach: 0.2, half: 3 },
+          { foot: { x0: cx - 0.05, y0: cy + 0.1, x1: cx + 0.05, y1: cy + 1.9 }, draw: rail([cx, cy + 0.15], [cx, cy + 1.9]), reach: 0.2, half: 3 },
+        ],
+        2.5,
+      );
+    };
+    corner(f.x + f.w + 3.25, f.y - 0.5, 1) || corner(f.x - 1.2, f.y - 0.5, -1);
     put(f.x + f.w + 2, f.y + f.d * 0.95, rel(0.75, 0.5), cart);
     if (kind === "house" || kind === "hall") {
       put(f.x + f.w * 0.1, f.y - 1.6, { x0: 0, y0: -0.1, x1: 1.7, y1: 1.1 }, (ctx, x, y) => stall(ctx, x, y, 1.6, 1, "#3f7d6b", true), 0.5, 18);
