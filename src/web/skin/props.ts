@@ -43,7 +43,7 @@ function segmentGap(foot: Foot, a: Pt, b: Pt): number {
   return best;
 }
 
-/** Yards sit where the ring bands leave room, but a lane can still graze one, so a prop that would stand on a stroke is dropped. */
+/** A lane can graze a yard, so a prop that would stand on a road, building or person is dropped. */
 const offRoads = (props: Prop[], keep: Keep) =>
   props.filter((p) => {
     const foot = p.foot;
