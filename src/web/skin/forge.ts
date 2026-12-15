@@ -186,7 +186,11 @@ function instrument(ctx: Ctx, kind: Instrument, ax: number, ay: number, hot: boo
 /** The Forge's own fire, at the nave's centre facing the door; it burns whether or not anyone is working. */
 export const HEARTH = { x: FORGE_BODY.x + 3.2, y: FORGE_BODY.y + FORGE_BODY.d / 2 };
 const TROUGH = { x: HEARTH.x, y: HEARTH.y + 1.05 };
-export const hearthGlow = iso(HEARTH.x, HEARTH.y, 17);
+/** Open at night the fire is the nave's focus: a deep orange flare at the coals and a pool on the floor around them. */
+export const hearthGlows = [
+  { at: iso(HEARTH.x, HEARTH.y, 17), radius: 95, alpha: 0.85, rgb: "255,130,40" },
+  { at: iso(HEARTH.x, HEARTH.y, 0), radius: 130, alpha: 0.5, rgb: "255,130,40", squash: 0.6 },
+];
 
 /** Its hood fades as the Forge opens, like the lean-to's roof, or it would hide the bay behind it. */
 function hearth(ctx: Ctx, t: number, open: number) {
