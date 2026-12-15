@@ -1,7 +1,7 @@
 import { MARKET, overflowFor, pocketsFor } from "../../model/pockets";
-import { bandRadius, FORGE_BOX, polar, ringPlots } from "../../model/rings";
+import { bandRadius, polar, ringPlots } from "../../model/rings";
 import type { Village } from "../../model/village";
-import { entrance, footprintOf, FORGE_BODY, lanterns, standingSpot } from "./layout";
+import { entrance, footprintOf, FORGE_BODY, FORGE_DOOR, FORGE_YARD, lanterns, standingSpot } from "./layout";
 import type { Keep } from "./props";
 
 export interface Spot {
@@ -20,7 +20,9 @@ export interface Roads {
 const LANE_STEP = 2;
 const SQUARE_NODE: Spot = { x: 0, y: 0 };
 
-const inForge = (p: Spot) => p.x > FORGE_BOX.x0 - 0.5 && p.x < FORGE_BOX.x1 + 0.5 && p.y > FORGE_BOX.y0 - 0.5 && p.y < FORGE_BOX.y1 + 0.5;
+/** The yard, not the Forge's reserved box: that box reaches the Square's edge and would cut the whole west half of the inner lane. */
+const inForge = (p: Spot) => p.x > FORGE_YARD.x0 - 0.5 && p.x < FORGE_YARD.x1 + 0.5 && p.y > FORGE_YARD.y0 - 0.5 && p.y < FORGE_YARD.y1 + 0.5;
+const FORGE_STEP: Spot = { x: FORGE_DOOR.x + 0.8, y: FORGE_DOOR.y };
 const dist = (a: Spot, b: Spot) => Math.hypot(a.x - b.x, a.y - b.y);
 
 interface Graph {
@@ -169,18 +171,19 @@ function build(village: Village): Roads {
   const footpaths: [Spot, Spot][] = [];
   const trails: [Spot, Spot][] = [];
   const laneNodes = bands.flatMap((b) => b.ids.filter((id): id is number => id !== undefined));
+  if (village.workshops.some((w) => w.inForge)) {
+    connect(graph, add(FORGE_STEP), 0);
+    footpaths.push([FORGE_STEP, SQUARE_NODE]);
+  }
   for (const workshop of village.workshops) {
+    if (workshop.inForge) continue;
     const door = { x: workshop.plot.x, y: workshop.plot.y + footprintOf(workshop).d / 2 + 0.4 };
     const doorId = add(door);
-    let target: number;
-    if (workshop.inForge) target = nearest(graph, door, [0, ...laneNodes]);
-    else {
-      // Door faces the camera, so prefer lanes in front of it; fall back to any near lane when none are.
-      const ring = Math.round((Math.hypot(workshop.plot.x, workshop.plot.y) - bandRadius(0) - 3.5) / 7);
-      const near = [ring, ring + 1].flatMap((band) => (bands[band]?.ids ?? []).filter((id): id is number => id !== undefined));
-      const ahead = near.filter((id) => graph.nodes[id]!.y >= door.y - 0.3);
-      target = nearest(graph, door, ahead.length > 0 ? ahead : near.length > 0 ? near : laneNodes);
-    }
+    // Door faces the camera, so prefer lanes in front of it; fall back to any near lane when none are.
+    const ring = Math.round((Math.hypot(workshop.plot.x, workshop.plot.y) - bandRadius(0) - 3.5) / 7);
+    const near = [ring, ring + 1].flatMap((band) => (bands[band]?.ids ?? []).filter((id): id is number => id !== undefined));
+    const ahead = near.filter((id) => graph.nodes[id]!.y >= door.y - 0.3);
+    const target = nearest(graph, door, ahead.length > 0 ? ahead : near.length > 0 ? near : laneNodes);
     connect(graph, doorId, target);
     footpaths.push([door, graph.nodes[target]!]);
   }
