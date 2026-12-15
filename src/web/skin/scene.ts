@@ -441,7 +441,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
       items.push({
         depth: forgeDepth,
         draw: () => {
-          drawForge(ctx, forgeCrew, { open, lit, lod, working, t: flame, hover: state.hover, selected: state.selected });
+          drawForge(ctx, forgeCrew, { open, lit, lod, working, seconds: flame, hover: state.hover, selected: state.selected });
           for (const hit of forgeHits(forgeCrew, open)) buildings.push({ ...hit, outline: hit.outline.map(asScreen), reach: hit.reach.map(asScreen) });
           if (lit) for (const at of forgeGlows(forgeCrew)) glows.push({ at, radius: 40 });
           if (lit && open > 0.5) for (const at of stationGlows(forgeCrew, working)) glows.push({ at, radius: 60 });

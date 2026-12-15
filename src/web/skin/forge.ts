@@ -21,9 +21,8 @@ export interface ForgeLook {
   open: number;
   lit: boolean;
   lod: boolean;
-  /** Projects with an apprentice at work: their stations glow and their metal runs hot. */
   working: ReadonlySet<string>;
-  t: number;
+  seconds: number;
   hover?: string;
   selected?: string;
 }
@@ -228,7 +227,7 @@ function interior(ctx: Ctx, members: readonly Workshop[], look: ForgeLook) {
     const v = bayMiddle(i, members.length);
     const hot = look.working.has(member.project);
     if (hot) workGlow(ctx, STATION_X, v);
-    instrument(ctx, instrumentOf(member), STATION_X, v, hot, look.t);
+    instrument(ctx, instrumentOf(member), STATION_X, v, hot, look.seconds);
   });
 }
 
@@ -271,7 +270,6 @@ function stationPlaque(ctx: Ctx, member: Workshop, v: number, alpha: number) {
   ctx.restore();
 }
 
-/** Night light from each working station, only once the roof is off it. */
 export function stationGlows(members: readonly Workshop[], working: ReadonlySet<string>): Pt[] {
   return members.flatMap((member, i) => (working.has(member.project) ? [iso(STATION_X, bayMiddle(i, members.length), 16)] : []));
 }
