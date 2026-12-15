@@ -28,6 +28,7 @@ export function levelUps(before: ReadonlyMap<string, Tier> | undefined, workshop
 }
 
 const DUST = 18;
+const PLATE_CLEAR = 30;
 const DUST_LIFE = 1.2;
 const unit = (i: number, salt: number) => {
   const s = Math.sin(i * 12.9898 + salt * 78.233) * 43758.5453;
@@ -64,7 +65,7 @@ export function drawScaffold(ctx: Ctx, f: Footprint, age: number) {
   }
 }
 
-/** The "▲ tier" label rises 26px over the beat, in screen pixels so it reads at any zoom. */
+/** The "▲ tier" label starts just over the nameplate and rises 26px, in screen pixels so it reads at any zoom. */
 export function drawLevelUpLabel(ctx: Ctx, text: string, at: [number, number], age: number) {
   const left = LEVEL_UP_MS / 1000 - age;
   const k = 1 - left / (LEVEL_UP_MS / 1000);
@@ -74,8 +75,8 @@ export function drawLevelUpLabel(ctx: Ctx, text: string, at: [number, number], a
   ctx.textAlign = "center";
   ctx.lineWidth = 4;
   ctx.strokeStyle = "rgba(40,25,10,.85)";
-  ctx.strokeText(`▲ ${text}`, at[0], at[1] - k * 26);
+  ctx.strokeText(`▲ ${text}`, at[0], at[1] - PLATE_CLEAR - k * 26);
   ctx.fillStyle = "#f5c45e";
-  ctx.fillText(`▲ ${text}`, at[0], at[1] - k * 26);
+  ctx.fillText(`▲ ${text}`, at[0], at[1] - PLATE_CLEAR - k * 26);
   ctx.restore();
 }
