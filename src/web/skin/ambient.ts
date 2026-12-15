@@ -1,4 +1,3 @@
-import type { Pocket } from "../../model/pockets";
 import { ellipse, seg, solid } from "./buildings";
 import { cloudsFor, type Cloud } from "./clouds";
 import { lerp, noise } from "./colors";
@@ -47,11 +46,9 @@ export interface Ambient {
 export interface AmbientInput {
   radius: number;
   roads: readonly Road[];
-  clear: readonly Box[];
   yards: readonly { x: number; y: number; w: number; d: number; hall: boolean; grown: boolean; key: number }[];
   burrows: readonly Pt[];
-  ponds: readonly Pocket[];
-  overflowPond: Pocket;
+  piers: readonly Pier[];
   /** Ground props cover, so a home never lands under a barrel or a cart. */
   blocked?: readonly Box[];
 }
@@ -67,45 +64,13 @@ function distToSegment(p: Pt, a: Pt, b: Pt): number {
 export const nearRoad = (p: Pt, roads: readonly Road[], pad: number) => roads.some(([a, b]) => distToSegment(p, a, b) < pad);
 const inside = (p: Pt, b: Box) => p[0] > b.x0 && p[0] < b.x1 && p[1] > b.y0 && p[1] < b.y1;
 
-const DIRECTIONS: readonly Pt[] = [[0, 1], [-1, 0], [0, -1]];
-const PIER_HALF = 0.25;
-/** The pond is about 0.8 tile across, so a pier starts inside it and ends past the shore. */
-const POND_RADIUS = 0.8;
-const PIER_CLEARANCE = 0.7;
-
-/** A pier over a lane would be walked through, so only the dry part is held off roads; the rest is water. */
-export function pierFor(pond: Pocket, long: boolean, roads: readonly Road[], clear: readonly Box[]): Pier | undefined {
-  const k = long ? 1.5 : 1;
-  const { x, y } = pond.at;
-  for (const [dx, dy] of DIRECTIONS) {
-    const start = 0.35 * k;
-    const end = 1.5 * k;
-    const all: Pt[] = [];
-    for (let d = start; d <= end + 0.01; d += 0.2) {
-      all.push([x + dx * d, y + dy * d], [x + dx * d + dy * PIER_HALF, y + dy * d + dx * PIER_HALF], [x + dx * d - dy * PIER_HALF, y + dy * d - dx * PIER_HALF]);
-    }
-    const dry = all.filter((p) => Math.hypot(p[0] - x, p[1] - y) >= POND_RADIUS * k);
-    if (dry.some((p) => nearRoad(p, roads, PIER_CLEARANCE)) || all.some((p) => clear.some((b) => inside(p, b)))) continue;
-    const a: Pt = [x + dx * start, y + dy * start];
-    const b: Pt = [x + dx * end, y + dy * end];
-    return {
-      x0: Math.min(a[0], b[0]) - Math.abs(dy) * PIER_HALF,
-      x1: Math.max(a[0], b[0]) + Math.abs(dy) * PIER_HALF,
-      y0: Math.min(a[1], b[1]) - Math.abs(dx) * PIER_HALF,
-      y1: Math.max(a[1], b[1]) + Math.abs(dx) * PIER_HALF,
-      long,
-    };
-  }
-  return undefined;
-}
-
 const HEN_COLORS = ["#f4efe4", "#c98a4a"];
 const HOME_PAD = 0.9;
 /** A hen pecks at its home, so the home keeps a hand of clear ground from any prop. */
 const PROP_MARGIN = 0.15;
 
 export function ambientPlan(input: AmbientInput): Ambient {
-  const { radius, roads, clear } = input;
+  const { radius, roads } = input;
   const clouds = cloudsFor(radius);
   const flocks = Array.from({ length: 3 }, (_, i): Flock => ({
     seed: i,
@@ -131,15 +96,7 @@ export function ambientPlan(input: AmbientInput): Ambient {
   }
   input.burrows.slice(0, 6).forEach(([x, y], i) => critters.push({ kind: "rabbit", hx: x + 0.7, hy: y + 0.5, reach: 0.9, seed: 50 + i, color: i % 2 ? "#a79a86" : "#8b7c68" }));
 
-  const piers: Pier[] = [];
-  for (const pond of input.ponds) {
-    const pier = pierFor(pond, false, roads, clear);
-    if (pier) piers.push(pier);
-  }
-  const far = pierFor(input.overflowPond, true, roads, clear);
-  if (far) piers.push(far);
-
-  return { clouds, flocks, critters, piers };
+  return { clouds, flocks, critters, piers: [...input.piers] };
 }
 
 const wrap = (v: number, lo: number, hi: number) => lo + ((((v - lo) % (hi - lo)) + (hi - lo)) % (hi - lo));

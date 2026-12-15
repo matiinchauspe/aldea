@@ -315,3 +315,5 @@ export function sitesOf(village: Village): Map<string, Site> {
   cache.set(village, sites);
   return sites;
 }
+
+export const piersOf = (village: Village): Pier[] => [...sitesOf(village).values()].flatMap((s) => (s.kind === "lake" ? s.piers : []));

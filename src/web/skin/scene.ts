@@ -4,7 +4,7 @@ import { contextBarOf, stateOf } from "../../model/states";
 import type { Plates } from "../usePlates";
 import type { Apprentice, Village, Workshop } from "../../model/village";
 import { drawLakeLife, mineMouth, siteProps } from "./siteprops";
-import { sitesOf, spotAt } from "./sites";
+import { piersOf, sitesOf, spotAt } from "./sites";
 import { ambientPlan, critterProps, drawBirds, pierProps, type Ambient } from "./ambient";
 import { buildingDepth, colorOf, drawBuilding, outlineOf, windowGlows } from "./buildings";
 import { toScreen, type Camera, type Size } from "./camera";
@@ -315,11 +315,9 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
         blocked,
         radius,
         roads,
-        clear: keepClear(village),
         yards,
         burrows: plan.filter((s) => s.kind === "bush").map((s): Pt => [s.x, s.y]),
-        ponds: pocketsFor(village.rings).filter((p) => p.kind === "pond"),
-        overflowPond: overflowFor("pond", village.rings),
+        piers: piersOf(village),
       });
     // Piers do not depend on the props, so planning them first lets the yards keep off them.
     const taken: Foot[] = plazaProps(0).flatMap((p) => (p.foot ? [p.foot] : []));

@@ -7,6 +7,7 @@ import type { Pt } from "./iso";
 import { footprintOf, islandRadius, keepClear } from "./layout";
 import { sceneryPlan } from "./props";
 import { roadsOf } from "./roads";
+import { piersOf } from "./sites";
 
 function city(n: number, commits: number): Village {
   const sheet: Sheet = new Map();
@@ -38,8 +39,7 @@ function planOf(village: Village) {
     clear,
     yards,
     burrows: scenery.filter((s) => s.kind === "bush").map((s): Pt => [s.x, s.y]),
-    ponds: pocketsFor(village.rings).filter((p) => p.kind === "pond"),
-    overflowPond: overflowFor("pond", village.rings),
+    piers: piersOf(village),
   };
   return { input, plan: ambientPlan(input) };
 }
