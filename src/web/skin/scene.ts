@@ -340,7 +340,6 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   drawFlatGround(ctx, village, view0, lod);
   const seconds = now / 1000;
   drawCloudShadows(ctx, scenery.ambient.clouds, seconds, radius, light, lod, visible);
-  drawCloudBodies(ctx, scenery.ambient.clouds, seconds, radius, light, lod, visible);
 
   const lit = lanternsLit(light);
   const gate = entrance(village);
@@ -537,6 +536,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   items.sort((a, b) => a.depth - b.depth);
   for (const item of items) item.draw();
   if (!lod) drawBirds(ctx, scenery.ambient, seconds, radius, light.night, visible);
+  drawCloudBodies(ctx, scenery.ambient.clouds, seconds, radius, light, zoom, visible);
 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (light.tint !== "#ffffff") {

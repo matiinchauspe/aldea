@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { cloudAt, cloudsFor, cloudTone, drawCloudBodies, drawCloudShadows, shadowOf } from "./clouds";
+import { cloudAt, cloudsFor, cloudTone, cloudVeil, drawCloudBodies, drawCloudShadows, shadowOf } from "./clouds";
 import { skyAt } from "./daylight";
 
 const RADIUS = 20;
@@ -124,10 +124,38 @@ describe("a cloud's colour follows the hour", () => {
     expect(b * (tint & 0xff)).toBeGreaterThan(r * (tint >> 16) * 1.2);
   });
 
-  test("faded at night, and not drawn at far zoom", () => {
+  test("faded at night", () => {
     expect(cloudTone(skyAt(23)).alpha).toBeLessThan(cloudTone(skyAt(12)).alpha * 0.4);
-    const c = counting();
-    drawCloudBodies(c.ctx, clouds, 500, RADIUS, skyAt(12), true, () => true);
-    expect(c.gradients()).toBe(0);
+  });
+});
+
+describe("the camera drops below the cloud layer as it zooms in", () => {
+  test("full at far zoom and at the opening view, half by mid zoom, gone by close zoom", () => {
+    expect(cloudVeil(0.15)).toBe(1);
+    expect(cloudVeil(0.78)).toBe(1);
+    expect(cloudVeil(1.2)).toBeCloseTo(0.5, 1);
+    expect(cloudVeil(1.6)).toBe(0);
+    expect(cloudVeil(3)).toBe(0);
+  });
+
+  test("fades without a step", () => {
+    let last = cloudVeil(0.7);
+    for (let zoom = 0.71; zoom <= 1.7; zoom += 0.01) {
+      const v = cloudVeil(zoom);
+      expect(v).toBeLessThanOrEqual(last);
+      expect(last - v).toBeLessThan(0.03);
+      last = v;
+    }
+  });
+
+  test("the bodies follow it", () => {
+    const draw = (zoom: number) => {
+      const c = counting();
+      drawCloudBodies(c.ctx, clouds, 500, RADIUS, skyAt(12), zoom, () => true);
+      return c;
+    };
+    expect(draw(0.2).gradients()).toBeGreaterThan(0);
+    expect(draw(1.2).peak()).toBeLessThan(draw(0.78).peak() * 0.6);
+    expect(draw(1.6).gradients()).toBe(0);
   });
 });

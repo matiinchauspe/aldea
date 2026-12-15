@@ -168,10 +168,10 @@ export interface Tone {
   warm: number;
 }
 
-const DAY = { lit: [255, 254, 250] as Rgb, shade: [118, 128, 146] as Rgb, alpha: 0.95 };
+const DAY = { lit: [255, 254, 250] as Rgb, shade: [118, 128, 146] as Rgb, alpha: 0.5 };
 /** Lighter than the warmth it stands for: the village's hour tint multiplies over the clouds too. */
-const LOW_SUN = { lit: [255, 238, 200] as Rgb, shade: [40, 52, 156] as Rgb, alpha: 0.95 };
-const MOONLIT = { lit: [196, 194, 192] as Rgb, shade: [104, 104, 112] as Rgb, alpha: 0.24 };
+const LOW_SUN = { lit: [255, 238, 200] as Rgb, shade: [40, 52, 156] as Rgb, alpha: 0.5 };
+const MOONLIT = { lit: [196, 194, 192] as Rgb, shade: [104, 104, 112] as Rgb, alpha: 0.16 };
 
 const mix = (a: Rgb, b: Rgb, t: number): Rgb => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
 
@@ -197,12 +197,28 @@ function towardSun(sun: Sun, warm: number): Pt {
 
 const css = (c: Rgb, a: number) => `rgba(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])},${a.toFixed(3)})`;
 
-/**
- * Drawn under every building, person and label: a cloud is far above the village, and painting it
- * last would smear over whoever stands at the Forge door.
- */
-export function drawCloudBodies(ctx: Ctx, clouds: readonly Cloud[], t: number, radius: number, light: Light, lod: boolean, seen: (p: Pt) => boolean) {
-  if (lod) return;
+/** A linear ramp to zero leaves a bright ring where it starts, which reads as a coin at close zoom; a smoothstep does not. */
+function feather(g: CanvasGradient, color: Rgb, alpha: number, from: number) {
+  g.addColorStop(0, css(color, alpha));
+  for (let i = 0; i <= 6; i++) {
+    const u = i / 6;
+    g.addColorStop(from + (1 - from) * u, css(color, alpha * (1 - u * u * (3 - 2 * u))));
+  }
+}
+
+/** The camera passes down through the cloud layer between these zooms, so a person looked at up close is never under one. */
+const CLOUDS_FULL_ZOOM = 0.8;
+const CLOUDS_GONE_ZOOM = 1.6;
+
+export function cloudVeil(zoom: number): number {
+  const u = Math.max(0, Math.min(1, (zoom - CLOUDS_FULL_ZOOM) / (CLOUDS_GONE_ZOOM - CLOUDS_FULL_ZOOM)));
+  return 1 - u * u * (3 - 2 * u);
+}
+
+/** Drawn over the whole world, roofs and people included, and under every label and plate. */
+export function drawCloudBodies(ctx: Ctx, clouds: readonly Cloud[], t: number, radius: number, light: Light, zoom: number, seen: (p: Pt) => boolean) {
+  const veil = cloudVeil(zoom);
+  if (veil <= 0) return;
   const tone = cloudTone(light);
   const warm = tone.warm;
   const [lx, ly] = towardSun(light.sun, warm);
@@ -212,7 +228,7 @@ export function drawCloudBodies(ctx: Ctx, clouds: readonly Cloud[], t: number, r
     const px = gx;
     const py = gy - cloud.altitude;
     if (!seen([px, py]) && !seen([px - cloud.width, py]) && !seen([px + cloud.width, py])) continue;
-    const a = tone.alpha * at.alpha;
+    const a = tone.alpha * at.alpha * veil;
     if (a < 0.02) continue;
     for (const puff of cloud.puffs) {
       const lift = puff.h / cloud.height;
@@ -228,9 +244,7 @@ export function drawCloudBodies(ctx: Ctx, clouds: readonly Cloud[], t: number, r
       const under = mix(tone.shade, tone.lit, 0.12 + lift * 0.42);
       // Real cumulus are crisp on top and ragged underneath, so the low puffs feather out further.
       const edge = 0.45 + lift * 0.33;
-      body.addColorStop(0, css(under, a));
-      body.addColorStop(edge, css(under, a * 0.94));
-      body.addColorStop(1, css(under, 0));
+      feather(body, under, a, edge);
       ctx.fillStyle = body;
       ctx.beginPath();
       ctx.arc(0, 0, r, 0, Math.PI * 2);
@@ -238,11 +252,7 @@ export function drawCloudBodies(ctx: Ctx, clouds: readonly Cloud[], t: number, r
       const ox = lx * r * 0.34;
       const oy = (ly * r * 0.34) / puff.flat;
       const cap = ctx.createRadialGradient(ox, oy, 0, ox, oy, r * 0.86);
-      cap.addColorStop(0, css(tone.lit, a * sunlit));
-      cap.addColorStop(0.3, css(tone.lit, a * sunlit * 0.9));
-      cap.addColorStop(0.6, css(tone.lit, a * sunlit * 0.5));
-      cap.addColorStop(0.85, css(tone.lit, a * sunlit * 0.14));
-      cap.addColorStop(1, css(tone.lit, 0));
+      feather(cap, tone.lit, Math.min(1, a * sunlit * 1.6), 0.2);
       ctx.fillStyle = cap;
       ctx.beginPath();
       ctx.arc(ox, oy, r * 0.86, 0, Math.PI * 2);

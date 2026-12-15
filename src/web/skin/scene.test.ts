@@ -95,20 +95,26 @@ function draw(zoom: number, hour = 12, from: typeof village = village) {
   return { ops, picks };
 }
 
-describe("cloud bodies sit under the village", () => {
-  test("they are painted before any building, so they never cover a person or a plate", () => {
+describe("cloud bodies sit above the world, under the labels", () => {
+  test("every building and person is painted before them, and every label and plate after", () => {
     const order: string[] = [];
     const real = buildings.drawBuilding;
-    const bodies = spyOn(clouds, "drawCloudBodies").mockImplementation(() => void order.push("clouds"));
+    const bodies = spyOn(clouds, "drawCloudBodies").mockImplementation((ctx) => (order.push("clouds"), ctx.fillText("CLOUDS", 0, 0)));
     const building = spyOn(buildings, "drawBuilding").mockImplementation((...args: Parameters<typeof real>) => (order.push("building"), real(...args)));
+    let ops: Op[];
     try {
-      draw(1.6);
+      ops = draw(0.78).ops;
     } finally {
       bodies.mockRestore();
       building.mockRestore();
     }
-    expect(order[0]).toBe("clouds");
     expect(order).toContain("building");
+    expect(order.at(-1)).toBe("clouds");
+    const veil = ops.findIndex((op) => op.text === "CLOUDS");
+    const firstLabel = ops.findIndex((op) => op.text !== undefined && names.has(op.text));
+    expect(veil).toBeGreaterThan(0);
+    expect(firstLabel).toBeGreaterThan(veil);
+    for (const op of ops.slice(veil + 1)) expect(op.scale).toBeCloseTo(DPR);
   });
 });
 
