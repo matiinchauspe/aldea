@@ -390,7 +390,6 @@ const SIGN_SPOTS: readonly Pair[] = [1.5, 1.75, 2].flatMap((s) => ([[1, 0.16], [
 
 const signCache = new WeakMap<Village, Spot[]>();
 
-/** Beside each crossing, on the first side clear of the roads and the lanterns. */
 export function signpostsOf(village: Village): Spot[] {
   let signs = signCache.get(village);
   if (!signs) {

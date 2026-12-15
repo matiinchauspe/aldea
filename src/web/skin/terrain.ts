@@ -62,7 +62,6 @@ function tree(ctx: Ctx, x: number, y: number, size: number, kind: number) {
   }
 }
 
-/** The island's two near sides, below the grass. */
 export function paintSoil(ctx: Ctx, R: number): void {
   const [c, b, a] = [iso(R, -R), iso(R, R), iso(-R, R)];
   polygon(ctx, [a, b, [b[0], b[1] + SOIL_DEPTH], [a[0], a[1] + SOIL_DEPTH]], "#6a4a2e");

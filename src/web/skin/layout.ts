@@ -164,7 +164,7 @@ const GATE_BEYOND_LANE = 2;
 
 const chebyshev = (p: { x: number; y: number }) => Math.max(Math.abs(p.x), Math.abs(p.y));
 
-/** The radius drawn while the island grows into a new one, eased as the prototype's is. */
+/** A smaller island is shown at once: the ground is painted only to the new size. */
 export function grownRadius(shown: number | undefined, target: number, seconds: number): number {
   if (shown === undefined || shown >= target) return target;
   const next = shown + (target - shown) * Math.min(1, seconds * 2.2);
