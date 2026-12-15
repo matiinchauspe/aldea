@@ -3,6 +3,7 @@ import {
   clampCamera,
   fitCamera,
   fitZoom,
+  framed,
   MAX_ZOOM,
   MIN_ZOOM,
   minZoom,
@@ -227,5 +228,22 @@ describe("the opening framing", () => {
         expect(openingCamera([60, -10], islandBounds(radius), s).zoom).toBe(OPENING_ZOOM);
       }
     }
+  });
+});
+
+describe("framed", () => {
+  test("the point lands in the middle of the view the panel and the terminal leave uncovered", () => {
+    const size = { width: 1440, height: 800 };
+    const cover = { right: 392, bottom: 336 };
+    for (const zoom of [0.5, 1, 2]) {
+      const [x, y] = framed([100, 50], zoom, cover);
+      const [sx, sy] = toScreen({ x, y, zoom }, [100, 50], size);
+      expect(sx).toBeCloseTo((size.width - cover.right) / 2);
+      expect(sy).toBeCloseTo((size.height - cover.bottom) / 2);
+    }
+  });
+
+  test("with nothing open the point is centred", () => {
+    expect(framed([100, 50], 1.3, { right: 0, bottom: 0 })).toEqual([100, 50]);
   });
 });

@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { t, type Lang } from "../../i18n";
 import type { Apprentice, Tier, Village, Workshop } from "../../model/village";
-import { clampCamera, fitCamera, minZoom, openingCamera, panBy, toScreen, zoomAt, type Camera, type Size } from "./camera";
+import { clampCamera, fitCamera, framed, minZoom, openingCamera, panBy, zoomAt, type Camera, type Cover, type Size } from "./camera";
 import { hourOf, lanternsLit, skyAt } from "./daylight";
 import { CloudLayer } from "./clouds";
 import { GroundBake } from "./ground";
 import { apprenticeSpots, destinationOf, footprintOf, grownRadius, islandBounds, islandRadius, rimPoint } from "./layout";
 import { colorOf } from "./buildings";
-import { iso } from "./iso";
+import { iso, type Pt } from "./iso";
 import { roadsOf } from "./roads";
 import { advanceWalks, pruneWalks, type Seen, type WalkState } from "./walks";
 import { hovered, pick, reselect } from "./pick";
@@ -20,7 +20,7 @@ import { ARROW_R } from "./plates";
 import { insetsFor, type Rect } from "./edge";
 import type { Box } from "./declutter";
 import type { Plates } from "../usePlates";
-import { campOutline, hoveredAt, tipOf, type Hovered } from "./tooltip";
+import { hoveredAt, tipOf, type Hovered } from "./tooltip";
 import { HoverTip } from "../chrome/HoverTip";
 
 const EMPTY: Village = { workshops: [], apprentices: [], outskirts: { x: 0, y: 28 }, rings: 1 };
@@ -38,11 +38,32 @@ function chromeOver(canvas: HTMLCanvasElement): Rect[] {
     return { left: r.left - box.left, top: r.top - box.top, right: r.right - box.left, bottom: r.bottom - box.top };
   });
 }
+/**
+ * What the panel and the terminal will cover once open. It is read from their CSS sizes, not their boxes,
+ * because a click flies before React has rendered the panel it opens.
+ */
+function coverOf(canvas: HTMLCanvasElement, open: { panel: boolean; terminal: boolean }): Cover {
+  const stage = canvas.closest(".stage");
+  if (!stage) return { right: 0, bottom: 0 };
+  const style = getComputedStyle(stage);
+  const box = stage.getBoundingClientRect();
+  const length = (name: string, whole: number) => {
+    const value = style.getPropertyValue(name).trim();
+    const n = Number.parseFloat(value) || 0;
+    return Math.min(whole, value.endsWith("%") ? (n / 100) * whole : n);
+  };
+  return { right: open.panel ? length("--panel-width", box.width) : 0, bottom: open.terminal ? length("--terminal-height", box.height) : 0 };
+}
+
+const stageFlag = (canvas: HTMLCanvasElement, name: string) => canvas.closest(".stage")?.getAttribute(name) === "true";
+
 /** The clock moves slowly; a repaint twice a minute keeps dusk on time. */
 const CLOCK_MS = 30_000;
 const WHEEL_STEP = 1.0015;
 const ZOOM_STEP = 1.25;
 const OPENING_AT: [number, number] = [60, -10];
+/** The prototype's cluster click: close enough that the crowd splits back into nameplates. */
+const CLUSTER_ZOOM = 1.05;
 
 interface Props {
   village: Village | undefined;
@@ -55,6 +76,7 @@ interface Props {
   /** The apprentice whose panel is open, so its workshop stays marked once the pointer leaves. */
   selectedApprentice?: string;
   onSelectWorkshop?(workshop: Workshop | undefined): void;
+  onSelectOutskirts?(): void;
   /** `seq` changes on every jump, so asking for the same apprentice twice still re-centres. */
   focus?: { id: string; seq: number };
 }
@@ -101,7 +123,7 @@ export function typing(target: EventTarget | null): boolean {
 const keyOf = (h: Hovered | undefined) =>
   h === undefined ? "" : h.kind === "apprentice" ? `a:${h.id}` : h.kind === "workshop" ? `w:${h.project}` : h.kind === "cluster" ? `c:${h.ids.join(",")}` : "camp";
 
-export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, selected, selectedApprentice, onSelect, onSelectWorkshop, focus }: Props) {
+export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, selected, selectedApprentice, onSelect, onSelectWorkshop, onSelectOutskirts, focus }: Props) {
   const ref = useRef<HTMLCanvasElement>(null);
   const live = useRef<Live>({
     village: EMPTY,
@@ -121,7 +143,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
     selectedApprentice: undefined,
     roofsOff: false,
     hour: undefined,
-    picks: { people: [], buildings: [], arrows: [], plates: [], clusters: [] },
+    picks: { people: [], buildings: [], arrows: [], plates: [] },
     frame: 0,
     eased: undefined,
     walking: { seen: undefined, walks: new Map() },
@@ -134,8 +156,8 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
   });
   const bake = useRef<GroundBake>(undefined);
   const clouds = useRef<CloudLayer>(undefined);
-  const callbacks = useRef({ onSelect, onSelectWorkshop });
-  callbacks.current = { onSelect, onSelectWorkshop };
+  const callbacks = useRef({ onSelect, onSelectWorkshop, onSelectOutskirts });
+  callbacks.current = { onSelect, onSelectWorkshop, onSelectOutskirts };
   const drag = useRef<{ x: number; y: number; moved: boolean } | undefined>(undefined);
   const request = useRef<() => void>(() => {});
   const entryTip = useRef<HTMLDivElement>(null);
@@ -146,9 +168,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
   track.current = () => {
     const state = live.current;
     const at = state.pointer;
-    const camera = state.camera;
-    const camp = state.hasVillage && camera ? campOutline(state.village.outskirts).map((p) => toScreen(camera, p, state.size)) : [];
-    const next = at && hoveredAt(at.x, at.y, { ...state.picks, camp });
+    const next = at && hoveredAt(at.x, at.y, state.picks);
     const hover = !at || next?.kind === "apprentice" || next?.kind === "cluster" ? undefined : hovered(at.x, at.y, state.picks.people, state.picks.buildings);
     const hoverApprentice = next?.kind === "apprentice" ? next.id : undefined;
     if (hover !== state.hover || hoverApprentice !== state.hoverApprentice) {
@@ -170,10 +190,12 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
     return clampCamera(camera, islandOf(state.village), state.size);
   };
   // Under reduced motion a flight is a jump: the same destination, with nothing in between.
-  const flyTo = (x: number, y: number, zoom?: number) => {
+  const flyTo = (at: Pt, options: { zoom?: number; cover?: Cover } = {}) => {
     const state = live.current;
     if (!state.camera) return;
-    const to = settle({ ...state.camera, x, y, zoom: zoom ?? state.camera.zoom });
+    const zoom = options.zoom ?? state.camera.zoom;
+    const [x, y] = options.cover ? framed(at, zoom, options.cover) : at;
+    const to = settle({ x, y, zoom });
     if (state.reduced) {
       state.flight = undefined;
       state.camera = to;
@@ -350,7 +372,6 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
       if (event.key === "+" || event.key === "=") zoom.current.by(ZOOM_STEP);
       if (event.key === "-" || event.key === "_") zoom.current.by(1 / ZOOM_STEP);
       if (event.key === "0") zoom.current.fit();
-      if (event.key === "Escape" && state.selected !== undefined) callbacks.current.onSelectWorkshop?.(undefined);
     };
     window.addEventListener("keydown", onKey);
 
@@ -404,12 +425,13 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
     request.current();
   }, [village, plates, lang, selected, selectedApprentice, roofsOff, hour]);
 
+  // A focus always comes with a terminal, and the panel beside it is already rendered by now.
   useEffect(() => {
     const state = live.current;
-    const spot = focus && apprenticeSpots(state.village).get(focus.id);
-    if (!spot || !state.camera) return;
-    const [x, y] = iso(spot.x, spot.y);
-    flyTo(x, y);
+    const canvas = ref.current;
+    const spot = focus && (state.spots.get(focus.id) ?? apprenticeSpots(state.village).get(focus.id));
+    if (!spot || !state.camera || !canvas) return;
+    flyTo(iso(spot.x, spot.y), { cover: coverOf(canvas, { panel: stageFlag(canvas, "data-panel"), terminal: true }) });
   }, [focus]);
 
   const arrowAt = (event: PointerEvent<HTMLCanvasElement>) => {
@@ -423,10 +445,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
     const box = event.currentTarget.getBoundingClientRect();
     return [event.clientX - box.left, event.clientY - box.top] as const;
   };
-  const at = (event: PointerEvent<HTMLCanvasElement>) => {
-    const { people, buildings } = live.current.picks;
-    return pick(...pointer(event), people, buildings);
-  };
+  const at = (event: PointerEvent<HTMLCanvasElement>) => pick(...pointer(event), live.current.picks);
 
   /** The board wins over what lies under it, but not over a plate drawn on top of it. */
   const onEntrance = (event: PointerEvent<HTMLCanvasElement>) => {
@@ -503,13 +522,13 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
       showTip(undefined);
       state.hoverEntrance = false;
       const [x, y] = iso(0, 0);
-      flyTo(x, y - 10, Math.max(0.85, state.camera.zoom));
+      flyTo([x, y - 10], { zoom: Math.max(0.85, state.camera.zoom) });
       return;
     }
     const arrow = arrowAt(event);
     if (arrow) {
       const spot = state.spots.get(arrow.id);
-      if (spot) flyTo(...iso(spot.x, spot.y));
+      if (spot) flyTo(iso(spot.x, spot.y));
       return;
     }
     const hit = at(event);
@@ -517,12 +536,23 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
       callbacks.current.onSelect?.(hit.apprentice);
       return;
     }
+    if (hit?.kind === "cluster") {
+      flyTo(hit.at, { zoom: Math.max(CLUSTER_ZOOM, state.camera?.zoom ?? 0) });
+      return;
+    }
+    const canvas = event.currentTarget;
+    const cover = coverOf(canvas, { panel: true, terminal: stageFlag(canvas, "data-terminal") });
+    if (hit?.kind === "outskirts") {
+      callbacks.current.onSelectOutskirts?.();
+      flyTo(iso(state.village.outskirts.x, state.village.outskirts.y), { cover });
+      return;
+    }
     const change = reselect(hit, state.selected);
     if (change) {
       callbacks.current.onSelectWorkshop?.(change.workshop);
       if (change.workshop) {
         const f = footprintOf(change.workshop);
-        flyTo(...iso(f.x + f.w / 2, f.y + f.d / 2));
+        flyTo(iso(f.x + f.w / 2, f.y + f.d / 2), { cover });
       }
     }
   };

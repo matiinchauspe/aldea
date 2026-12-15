@@ -50,6 +50,8 @@ describe("where an apprentice is, for grouping", () => {
   test("at a scaffold the badge carries the workshop name", () => {
     const work = { activity: "edit" as const, site: "scaffold:p", n: 0 };
     expect(placeOf({ apprentice: person({ work }), workshop: shop(), at: { x: 1, y: 1 }, walking: false, site: "scaffold:p" }, names)).toEqual({ key: "scaffold:p", label: "Pine" });
+    const trader = { activity: "git" as const, site: "scaffold:p", n: 1 };
+    expect(placeOf({ apprentice: person({ work: trader }), workshop: shop(), at: { x: 1, y: 1 }, walking: false, site: "scaffold:p" }, names)).toEqual({ key: "scaffold:p", label: "Pine" });
   });
 
   test("standing apprentices group by yard, the Forge as one, the Square and the Outskirts apart", () => {

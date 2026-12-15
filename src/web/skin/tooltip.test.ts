@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test";
 import type { Board, BoardSession } from "../../model/board";
 import type { Sheet } from "../../model/sheet";
 import { buildVillage, type Village } from "../../model/village";
-import { campOutline, hoveredAt, placeTip, tipOf, type HoverPicks } from "./tooltip";
+import type { Hits } from "./pick";
+import { campOutline } from "./props";
+import { hoveredAt, placeTip, tipOf } from "./tooltip";
 
 const NOW = new Date("2026-12-15T12:00:00Z");
 const POLICY = { stallMinutes: 30, contextThresholdTokens: 200_000 };
@@ -73,10 +75,11 @@ describe("a workshop's tooltip", () => {
     expect(tipOf({ kind: "workshop", project: "tenaza" }, village([], SHEET, { "o/tenaza": 1 }), "en", NOW)!.lines[0]!.text).toBe("Station in The Forge · 1 commit");
   });
 
-  test("the Outskirts camp gets its own line", () => {
+  test("the Outskirts camp says a click opens it, and gets its own line", () => {
     const tip = tipOf({ kind: "camp" }, village([]), "es", NOW)!;
-    expect(tip.title).toBe("Afueras");
+    expect(tip.title).toBe("Abrir Afueras");
     expect(tip.lines[0]!.text).toBe("Campamento fuera de la aldea");
+    expect(tipOf({ kind: "camp" }, village([]), "en", NOW)!.title).toBe("Open Outskirts");
   });
 });
 
@@ -96,6 +99,11 @@ describe("a cluster's tooltip", () => {
     expect(tipOf({ kind: "cluster", label: "Arboleda · 9", ids }, v, "es", NOW)!.lines.at(-1)!.text).toBe("+3 más");
   });
 
+  test("says a click zooms in", () => {
+    expect(tipOf({ kind: "cluster", label: "Grove · 9", ids }, v, "en", NOW)!.hint).toBe("Click to zoom in");
+    expect(tipOf({ kind: "cluster", label: "Arboleda · 9", ids }, v, "es", NOW)!.hint).toBe("Click para acercar");
+  });
+
   test("six or fewer members show no count", () => {
     const tip = tipOf({ kind: "cluster", label: "Grove · 6", ids: ids.slice(0, 6) }, v, "en", NOW)!;
     expect(tip.lines).toHaveLength(6);
@@ -105,18 +113,18 @@ describe("a cluster's tooltip", () => {
 describe("what the pointer is over", () => {
   const apprentice = village([session("a", "reservee")], SHEET).apprentices[0]!;
   const workshop = village([], SHEET).workshops[0]!;
-  const picks: HoverPicks = {
+  const picks: Hits = {
+    plates: [{ left: 45, top: 45, width: 30, height: 10, target: { kind: "cluster", at: [0, 0], label: "Grove · 3", ids: ["x", "y", "z"] } }],
     people: [{ apprentice, left: 40, right: 60, top: 40, bottom: 60 }],
-    buildings: [{ workshop, outline: [[0, 0], [100, 0], [100, 100], [0, 100]], reach: [[0, 0], [100, 0], [100, 100], [0, 100]] }],
-    clusters: [{ label: "Grove · 3", ids: ["x", "y", "z"], box: { left: 45, top: 45, width: 30, height: 10 } }],
     camp: [[200, 200], [260, 200], [260, 260], [200, 260]],
+    buildings: [{ workshop, outline: [[0, 0], [100, 0], [100, 100], [0, 100]], reach: [[0, 0], [100, 0], [100, 100], [0, 100]] }],
   };
 
   test("a cluster badge sits over the people and buildings under it", () => {
     expect(hoveredAt(50, 50, picks)).toEqual({ kind: "cluster", label: "Grove · 3", ids: ["x", "y", "z"] });
   });
 
-  test("then a person, then a building, then the camp", () => {
+  test("then a person, then the camp, then a building", () => {
     expect(hoveredAt(42, 42, picks)).toEqual({ kind: "apprentice", id: apprentice.id });
     expect(hoveredAt(10, 10, picks)).toEqual({ kind: "workshop", project: workshop.project });
     expect(hoveredAt(230, 230, picks)).toEqual({ kind: "camp" });
