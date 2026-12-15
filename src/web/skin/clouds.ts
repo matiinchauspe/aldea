@@ -230,12 +230,7 @@ export function cloudVeil(zoom: number): number {
 type Surface = Pick<HTMLCanvasElement, "width" | "height" | "getContext" | "addEventListener">;
 type Matrix = readonly [number, number, number, number, number, number];
 
-/**
- * One canvas the cloud bodies paint into before they reach the screen, so their overlapping puffs
- * settle into a single veil of one opacity instead of stacking into a wall. Created once and resized
- * only with the view, never per layout or per frame. It is held at CSS pixels: the bodies are soft,
- * and a second full-resolution buffer beside the ground bake is GPU memory the prototype ran out of.
- */
+/** Puffs settle here into one veil rather than stacking into a wall; CSS pixels, to spare GPU memory. */
 export class CloudLayer<S extends Surface = HTMLCanvasElement> {
   private surface: S | undefined;
   private lost = false;
@@ -337,7 +332,7 @@ export function drawCloudBodies(ctx: Ctx, sky: Sky, clouds: readonly Cloud[], t:
   ctx.save();
   const hue = Math.min(1, cover * warm * HUE_UNDER_LOW_SUN);
   if (hue > 0.02) {
-    // Half the village shows through the veil, and at dusk that half is olive: lending it the cloud's hue first keeps the veil peach and lavender rather than khaki.
+    // The olive dusk village shows through the veil and turns it khaki unless it takes the cloud's hue first.
     ctx.globalCompositeOperation = "color";
     ctx.globalAlpha = hue;
     ctx.drawImage(open.surface, 0, 0, sky.width, sky.height);
