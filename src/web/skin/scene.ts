@@ -315,6 +315,8 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
         burrows: plan.filter((s) => s.kind === "bush").map((s): Pt => [s.x, s.y]),
         ponds: pocketsFor(village.rings).filter((p) => p.kind === "pond"),
         overflowPond: overflowFor("pond", village.rings),
+        pockets: pocketsFor(village.rings).map((p): Pt => [p.at.x, p.at.y]),
+        overflows: (["grove", "outcrop", "pond"] as const).map((kind): Pt => [overflowFor(kind, village.rings).at.x, overflowFor(kind, village.rings).at.y]),
       });
     // Piers do not depend on the props, so planning them first lets the yards keep off them.
     const taken: Foot[] = plazaProps(0).flatMap((p) => (p.foot ? [p.foot] : []));
