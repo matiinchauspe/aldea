@@ -20,7 +20,7 @@ function gap(x: number, y: number, a: Pt, b: Pt): number {
 
 describe("the forest", () => {
   for (const n of [12, 40]) {
-    test(`grows thick on inland ground far from the village of ${n}, with every field beside a road and no tree on one`, () => {
+    test(`grows thick on inland ground far from the village of ${n}, past an open meadow, with every field beside a road and no tree on one`, () => {
       const v = village(n);
       const R = islandRadius(v);
       const { roads, sites } = groundFeatures(v);
@@ -39,10 +39,14 @@ describe("the forest", () => {
       for (const f of fields) for (const t of trees) expect(Math.hypot(t.x - f.x, t.y - f.y)).toBeGreaterThan(2);
       const inland = (x: number, y: number) => Math.max(Math.abs(x), Math.abs(y)) < R - 9;
       let far = 0;
-      for (let x = -R + 1.5; x < R - 1.5; x += 1) for (let y = -R + 1.5; y < R - 1.5; y += 1) if (inland(x, y) && reach(x, y) > 5) far++;
-      const farTrees = trees.filter((t) => inland(t.x, t.y) && reach(t.x, t.y) > 5).length;
+      for (let x = -R + 1.5; x < R - 1.5; x += 1) for (let y = -R + 1.5; y < R - 1.5; y += 1) if (inland(x, y) && reach(x, y) > 8) far++;
+      const farTrees = trees.filter((t) => inland(t.x, t.y) && reach(t.x, t.y) > 8).length;
       expect(far).toBeGreaterThan(30);
       expect(farTrees / far).toBeGreaterThan(0.2);
+      let meadow = 0;
+      for (let x = -R + 1.5; x < R - 1.5; x += 1) for (let y = -R + 1.5; y < R - 1.5; y += 1) if (reach(x, y) < 5.5) meadow++;
+      const meadowTrees = trees.filter((t) => reach(t.x, t.y) < 5.5).length;
+      expect(meadowTrees / meadow).toBeLessThan(0.05);
     });
   }
 });

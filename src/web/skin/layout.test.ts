@@ -74,7 +74,7 @@ describe("the island", () => {
 
   test("is little more than the village it holds, and grows as workshops arrive", () => {
     const radii = [1, 4, 12, 30, 60].map((n) => islandRadius(sized(n)));
-    expect(radii[2]).toBeLessThanOrEqual(32);
+    expect(radii[2]).toBeLessThanOrEqual(35);
     for (let i = 1; i < radii.length; i++) expect(radii[i]).toBeGreaterThanOrEqual(radii[i - 1]!);
     expect(radii[4]).toBeGreaterThan(radii[2]!);
   });

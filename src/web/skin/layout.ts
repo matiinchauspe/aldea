@@ -155,7 +155,7 @@ export function forgeStandingSpot(index: number, count: number, person: number):
 
 export const OUTSKIRTS_HALF = 4;
 
-const ISLAND_MARGIN = 7;
+const ISLAND_MARGIN = 10;
 const MIN_ISLAND = 22;
 const PLOT_HALF = 3;
 const SOIL_DEPTH = 34;

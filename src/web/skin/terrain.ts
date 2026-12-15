@@ -175,8 +175,9 @@ export interface Tree {
   kind: number;
 }
 
-const FOREST_NEAR = 2.5;
-const FOREST_FAR = 4.5;
+// The meadow reaches this far past the village before the trees close in, as the prototype's clearing does.
+const FOREST_NEAR = 5.5;
+const FOREST_FAR = 7.5;
 /** Close enough that the far ground reads as one canopy, as the prototype packs it. */
 const FOREST_STEP = 1.05;
 
