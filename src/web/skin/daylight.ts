@@ -69,6 +69,14 @@ export function phaseAt(hour: number): Phase {
   return h <= 18.8 ? "golden" : "dusk";
 }
 
+const two = (n: number) => String(n).padStart(2, "0");
+
+/** The epsilon keeps 7:05 from reading 07:04 once the minutes went through a division. */
+export function timeOfHour(hour: number): string {
+  const minutes = Math.floor((((hour % 24) + 24) % 24) * 60 + 1e-6);
+  return `${two(Math.floor(minutes / 60))}:${two(minutes % 60)}`;
+}
+
 export function clockTime(date: Date): string {
   return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
 }

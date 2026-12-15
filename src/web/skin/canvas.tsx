@@ -22,7 +22,7 @@ const EMPTY: Village = { workshops: [], apprentices: [], outskirts: { x: 0, y: 2
 const DRAG_PX = 4;
 
 /** What the page lays over the canvas, which an edge arrow must stay clear of. */
-const CHROME = ".activity-log, .key-hints, .zoom, .workshop-panel, .terminal-panel";
+const CHROME = ".activity-log, .key-hints, .scrub, .zoom, .workshop-panel, .terminal-panel";
 
 function chromeOver(canvas: HTMLCanvasElement): Rect[] {
   const box = canvas.getBoundingClientRect();
@@ -44,6 +44,8 @@ interface Props {
   plates?: Plates;
   lang: Lang;
   roofsOff?: boolean;
+  /** Forces the sky to this hour; the page decides when, the canvas only paints it. */
+  hour?: number;
   onSelect?(apprentice: Apprentice): void;
   selected?: string;
   /** The apprentice whose panel is open, so its workshop stays marked once the pointer leaves. */
@@ -67,6 +69,7 @@ interface Live {
   selected: string | undefined;
   selectedApprentice: string | undefined;
   roofsOff: boolean;
+  hour: number | undefined;
   picks: Picks;
   frame: number;
   walking: WalkState;
@@ -80,7 +83,7 @@ export function typing(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest("input, textarea, select, [contenteditable], .xterm") !== null;
 }
 
-export function VillageCanvas({ village, plates, lang, roofsOff = false, selected, selectedApprentice, onSelect, onSelectWorkshop, focus }: Props) {
+export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, selected, selectedApprentice, onSelect, onSelectWorkshop, focus }: Props) {
   const ref = useRef<HTMLCanvasElement>(null);
   const live = useRef<Live>({
     village: EMPTY,
@@ -96,6 +99,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, selecte
     selected: undefined,
     selectedApprentice: undefined,
     roofsOff: false,
+    hour: undefined,
     picks: { people: [], buildings: [], arrows: [], plates: [] },
     frame: 0,
     walking: { seen: undefined, walks: new Map() },
@@ -210,7 +214,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, selecte
           size,
           dpr,
           camera,
-          light: skyAt(hourOf(new Date())),
+          light: skyAt(state.hour ?? hourOf(new Date())),
           bake: bake.current!,
           insets: insetsFor(size, chromeOver(canvas)),
           labels: {
@@ -325,8 +329,9 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, selecte
     state.selectedApprentice = selectedApprentice;
     state.plates = plates ?? {};
     state.roofsOff = roofsOff;
+    state.hour = hour;
     request.current();
-  }, [village, plates, lang, selected, selectedApprentice, roofsOff]);
+  }, [village, plates, lang, selected, selectedApprentice, roofsOff, hour]);
 
   useEffect(() => {
     const state = live.current;

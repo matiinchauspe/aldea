@@ -1,15 +1,17 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 import { loadLang, saveLang, t, type Key, type Lang } from "../i18n";
 import { countStates, stateOf } from "../model/states";
 import { ActivityLog } from "./chrome/ActivityLog";
 import { KeyHints } from "./chrome/KeyHints";
+import { ScrubBar } from "./chrome/ScrubBar";
 import "./chrome/overlay.css";
 import { useJournal } from "./chrome/useJournal";
 import { colorOf } from "./skin/buildings";
 import { typing, VillageCanvas } from "./skin/canvas";
 import { WorkshopPanel } from "./workshop/WorkshopPanel";
 import type { Selection } from "./workshop/useWorkshop";
-import { clockTime, hourOf, phaseAt, type Phase } from "./skin/daylight";
+import { hourOf, type Phase } from "./skin/daylight";
+import { devHourReducer, parseTime, skyView } from "./skin/devhour";
 import { NoTerminalPanel } from "./terminal/NoTerminalPanel";
 import { TerminalPanel } from "./terminal/TerminalPanel";
 import { useTerminalPanel } from "./terminal/useTerminalPanel";
@@ -47,6 +49,8 @@ export function App() {
   const [now, setNow] = useState(() => Date.now());
   const [focus, setFocus] = useState<{ id: string; seq: number } | undefined>();
   const [roofsOff, setRoofsOff] = useState(false);
+  const [devHour, dev] = useReducer(devHourReducer, undefined, () => parseTime(window.location.search));
+  const [scrubOpen, setScrubOpen] = useState(false);
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -60,7 +64,8 @@ export function App() {
   const village = state.status === "up" ? state.village : undefined;
   const totals = useTotals(state.status === "up");
   const plates = usePlates(state.status === "up");
-  const phase = phaseAt(hourOf(new Date(now)));
+  const sky = skyView(devHour, new Date(now));
+  const { phase } = sky;
   const counts = village ? countStates(village, new Date(now)) : undefined;
   const entries = useJournal(village);
 
@@ -80,9 +85,13 @@ export function App() {
     void terminal.select(next.apprentice);
     setFocus({ id: next.apprentice.id, seq: (focus?.seq ?? 0) + 1 });
   };
+  const step = useRef(() => {});
+  step.current = () => dev({ kind: "step", real: hourOf(new Date()) });
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey || typing(event.target)) return;
+      if (event.key === "t" || event.key === "T") step.current();
+      if (event.key === "d" || event.key === "D") setScrubOpen((open) => !open);
       if (event.key === "n" || event.key === "N") jump.current();
       if (event.key === "r" || event.key === "R") setRoofsOff((off) => !off);
     };
@@ -144,9 +153,10 @@ export function App() {
           </div>
         )}
         <span className="spacer" />
-        <span className="chip clock" data-phase={phase}>
+        <span className="chip clock" data-phase={phase} data-dev={sky.dev}>
           <span className={`orb orb-${ORB[phase]}`} aria-hidden="true" />
-          <b>{clockTime(new Date(now))}</b>
+          {sky.dev && <span className="dev-tag">{t(lang, "devTag")}</span>}
+          <b>{sky.time}</b>
           {t(lang, PHASE_KEY[phase])}
         </span>
         {village && (
@@ -179,12 +189,16 @@ export function App() {
             plates={plates}
             lang={lang}
             roofsOff={roofsOff}
+            hour={devHour}
             selected={selected?.project}
             selectedApprentice={terminal.open?.apprenticeId}
             onSelect={terminal.select}
             focus={focus}
             onSelectWorkshop={(workshop) => setSelection(workshop ? { project: workshop.project } : undefined)}
           />
+          {(sky.dev || scrubOpen) && (
+            <ScrubBar hour={sky.hour} forced={sky.dev} lang={lang} onSet={(hour) => dev({ kind: "set", hour })} onLive={() => dev({ kind: "live" })} />
+          )}
           <ActivityLog entries={entries} lang={lang} />
           <KeyHints lang={lang} />
           {state.status === "up" && state.sheetError && (

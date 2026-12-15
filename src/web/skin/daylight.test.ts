@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { clockTime, hourOf, lanternsLit, phaseAt, skyAt, type Phase } from "./daylight";
+import { clockTime, hourOf, lanternsLit, phaseAt, skyAt, timeOfHour, type Phase } from "./daylight";
 
 describe("daylight", () => {
   test("noon is plain daylight and midnight is full night", () => {
@@ -52,6 +52,12 @@ describe("daylight", () => {
   test("the clock reads the local time as two digits each", () => {
     expect(clockTime(new Date(2026, 11, 14, 7, 5, 0))).toBe("07:05");
     expect(clockTime(new Date(2026, 11, 14, 22, 30, 0))).toBe("22:30");
+  });
+
+  test("a forced hour reads as the same two-digit time", () => {
+    expect(timeOfHour(7 + 5 / 60)).toBe("07:05");
+    expect(timeOfHour(22.5)).toBe("22:30");
+    expect(timeOfHour(24)).toBe("00:00");
   });
 });
 
