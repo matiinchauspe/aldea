@@ -1,5 +1,6 @@
 import type { Pocket } from "../../model/pockets";
 import { ellipse, seg, solid } from "./buildings";
+import { cloudsFor, type Cloud } from "./clouds";
 import { lerp, noise } from "./colors";
 import { iso, type Pt } from "./iso";
 import type { Prop } from "./props";
@@ -8,19 +9,7 @@ type Ctx = CanvasRenderingContext2D;
 type Box = { x0: number; y0: number; x1: number; y1: number };
 type Road = readonly [Pt, Pt];
 
-/** Wind in tiles per second: slow enough that a cloud shadow reads as drift, not as a blink. */
-const WIND: Pt = [0.34, 0.14];
-/** Clouds start and end this far past the rim, where the fade has already hidden them. */
-const CLOUD_MARGIN = 14;
-const CLOUD_FADE = 9;
 const BIRD_FADE = 160;
-
-export interface Cloud {
-  x: number;
-  y: number;
-  scale: number;
-  seed: number;
-}
 
 export interface Flock {
   seed: number;
@@ -117,11 +106,7 @@ const PROP_MARGIN = 0.15;
 
 export function ambientPlan(input: AmbientInput): Ambient {
   const { radius, roads, clear } = input;
-  const count = Math.min(12, 5 + Math.floor(radius / 12));
-  const clouds = Array.from({ length: count }, (_, i): Cloud => {
-    const reach = radius + CLOUD_MARGIN;
-    return { x: (noise(i * 3.7 + 1) * 2 - 1) * reach, y: (noise(i * 5.3 + 2) * 2 - 1) * reach, scale: 0.7 + noise(i * 2.9 + 3) * 0.9, seed: i };
-  });
+  const clouds = cloudsFor(radius);
   const flocks = Array.from({ length: 3 }, (_, i): Flock => ({
     seed: i,
     speed: (noise(i * 4.1 + 5) < 0.5 ? -1 : 1) * (55 + noise(i * 6.7 + 6) * 25),
@@ -156,66 +141,6 @@ export function ambientPlan(input: AmbientInput): Ambient {
 }
 
 const wrap = (v: number, lo: number, hi: number) => lo + ((((v - lo) % (hi - lo)) + (hi - lo)) % (hi - lo));
-
-/** Where a cloud is at second `t` and how much of it shows: it fades over the rim rather than popping. */
-export function cloudAt(cloud: Cloud, t: number, radius: number): { x: number; y: number; alpha: number } {
-  const reach = radius + CLOUD_MARGIN;
-  const x = wrap(cloud.x + WIND[0] * t, -reach, reach);
-  const y = wrap(cloud.y + WIND[1] * t, -reach, reach);
-  const edge = Math.min(reach - Math.abs(x), reach - Math.abs(y));
-  return { x, y, alpha: Math.max(0, Math.min(1, edge / CLOUD_FADE)) };
-}
-
-export function visibleClouds(clouds: readonly Cloud[], lod: boolean): Cloud[] {
-  return lod ? clouds.filter((_, i) => i % 2 === 0) : [...clouds];
-}
-
-const SHADOW_RADIUS = 210;
-const CLOUD_ALTITUDE = 190;
-
-export function drawCloudShadows(ctx: Ctx, plan: Ambient, t: number, radius: number, night: number, lod: boolean, seen: (p: Pt) => boolean) {
-  const strength = 0.17 * (1 - night);
-  if (strength < 0.01) return;
-  for (const cloud of visibleClouds(plan.clouds, lod)) {
-    const at = cloudAt(cloud, t, radius);
-    const [px, py] = iso(at.x, at.y);
-    if (!seen([px, py])) continue;
-    const r = SHADOW_RADIUS * cloud.scale;
-    const a = strength * at.alpha;
-    ctx.save();
-    ctx.translate(px, py);
-    ctx.scale(1, 0.5);
-    const g = ctx.createRadialGradient(0, 0, 10, 0, 0, r);
-    g.addColorStop(0, `rgba(20,30,25,${a})`);
-    g.addColorStop(0.6, `rgba(20,30,25,${a * 0.6})`);
-    g.addColorStop(1, "rgba(20,30,25,0)");
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(0, 0, r, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-}
-
-export function drawClouds(ctx: Ctx, plan: Ambient, t: number, radius: number, night: number, lod: boolean, seen: (p: Pt) => boolean) {
-  const strength = 0.34 * (1 - night);
-  if (strength < 0.02) return;
-  for (const cloud of visibleClouds(plan.clouds, lod)) {
-    const at = cloudAt(cloud, t, radius);
-    const [px, py] = iso(at.x, at.y);
-    const top = py - CLOUD_ALTITUDE * cloud.scale;
-    if (!seen([px, top])) continue;
-    ctx.globalAlpha = strength * at.alpha;
-    for (let i = 0; i < 5; i++) {
-      const dx = (noise(cloud.seed * 9 + i) - 0.5) * 120 * cloud.scale;
-      const dy = (noise(cloud.seed * 7 + i + 11) - 0.5) * 22 * cloud.scale;
-      const rx = (38 + noise(cloud.seed * 5 + i + 3) * 30) * cloud.scale;
-      ellipse(ctx, px + dx, top + dy + 5, rx * 1.04, rx * 0.32, "rgba(150,170,190,1)");
-      ellipse(ctx, px + dx, top + dy, rx, rx * 0.3, "#ffffff");
-    }
-  }
-  ctx.globalAlpha = 1;
-}
 
 export function flockAt(flock: Flock, t: number, radius: number): { x: number; y: number; alpha: number } {
   const span = (radius * 64 + 200) * 2;
