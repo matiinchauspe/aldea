@@ -63,7 +63,6 @@ export function smooth(pts: readonly Spot[], closed: boolean, n = SMOOTH): Spot[
   return out;
 }
 
-/** How far off its ring a lane runs at this angle: slow harmonics plus a swerve round each pocket. */
 function wander(band: number, angle: number, radius: number, pockets: readonly Pocket[]): number[] {
   const around = 2 * Math.PI * radius;
   let drift = 0;
@@ -330,7 +329,6 @@ function build(village: Village): Roads {
 const AVENUE_POST_STEP = 7;
 const AVENUE_POST_OFFSET = 1.7;
 
-/** Every lantern post: the workshops' and the Square's own, plus a pair at intervals down the avenue, set off its kerb. */
 const postCache = new WeakMap<Village, Spot[]>();
 
 /** A post a lane grazes is dropped, so no lantern stands in the road. */

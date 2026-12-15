@@ -100,7 +100,6 @@ export function pave(x0: number, y0: number, w: number, d: number): number[][] {
   return runs;
 }
 
-/** Staggered rows of small cobbles across the avenue, one run per tone. */
 export function cobble(line: readonly Pt[], half: number): number[][] {
   const runs: number[][] = COBBLE_TONES.map(() => []);
   walkLine(line, STONE_STEP, (x, y, nx, ny) => {
@@ -205,7 +204,6 @@ function trace(ctx: Ctx, pts: readonly Pt[]) {
   ctx.lineTo(last[0], last[1]);
 }
 
-/** Every road of one class that the view can see, stroked as one path. */
 function stroke(ctx: Ctx, roads: readonly Road[], at: Viewport, width: number, color: string, dash: number[] = []) {
   ctx.beginPath();
   for (const { pts, box } of roads) if (seen(box, at)) trace(ctx, pts);
