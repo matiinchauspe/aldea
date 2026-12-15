@@ -59,7 +59,6 @@ export function offsetLine(line: readonly Pt[], d: number): Pt[] {
   });
 }
 
-/** Calls `fn` every `step` pixels along the line, with the unit normal there. */
 export function walkLine(line: readonly Pt[], step: number, fn: (x: number, y: number, nx: number, ny: number) => void): void {
   let carried = 0;
   for (let i = 0; i < line.length - 1; i++) {

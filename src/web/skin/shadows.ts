@@ -3,7 +3,6 @@ import { iso, type Pt } from "./iso";
 
 type Ctx = CanvasRenderingContext2D;
 
-/** A footprint on the ground whose shadow is the footprint swept along the sun. */
 export interface BoxCaster {
   kind: "box";
   x: number;
@@ -14,7 +13,6 @@ export interface BoxCaster {
   reach: number;
 }
 
-/** A standing thing: a post, a bush, a person. Its shadow is a stretched ellipse from its foot. */
 export interface BlobCaster {
   kind: "blob";
   x: number;
