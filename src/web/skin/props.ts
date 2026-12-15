@@ -411,8 +411,18 @@ export function drawClearing(ctx: Ctx, at: { x: number; y: number }, half: numbe
   disc(ctx, at.x, at.y, half * 0.66, "#b09b6e");
 }
 
+const tentOf = (at: { x: number; y: number }) => ({ x: at.x - 1.6, y: at.y - 1.2, w: 2.6, d: 1.8 });
+/** Taller than the ridge, as the prototype's tent pick is, so the guy ropes and the flap count too. */
+const TENT_PICK_H = 48;
+
+export function campOutline(at: { x: number; y: number }): Pt[] {
+  const { x, y, w, d } = tentOf(at);
+  const h = TENT_PICK_H;
+  return [iso(x, y, h), iso(x + w, y, h), iso(x + w, y, 0), iso(x + w, y + d, 0), iso(x, y + d, 0), iso(x, y + d, h)];
+}
+
 export function campProps(at: { x: number; y: number }, now: number): Prop[] {
-  const tent = { x: at.x - 1.6, y: at.y - 1.2, w: 2.6, d: 1.8 };
+  const tent = tentOf(at);
   const fire = { x: at.x + 0.8, y: at.y + 0.6 };
   const tentDraw = (ctx: Ctx) => {
     const { x, y, w, d } = tent;

@@ -6,15 +6,19 @@ import { t, type Lang } from "../../i18n";
 import type { TerminalWindow } from "../../terminal/host";
 import { KEYS } from "../../terminal/keys";
 import { resizeMessage } from "../../terminal/protocol";
+import type { SessionState } from "../../model/sessionstate";
+import { dotOf } from "./dot";
 
 interface Props {
   window: TerminalWindow;
   title: string;
   lang: Lang;
+  /** The session's state on the board, so the dot follows it while the terminal is open. */
+  state?: SessionState;
   onClose(): void;
 }
 
-export function TerminalPanel({ window: target, title, lang, onClose }: Props) {
+export function TerminalPanel({ window: target, title, lang, state, onClose }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const socket = useRef<WebSocket | undefined>(undefined);
   const term = useRef<Terminal | undefined>(undefined);
@@ -66,7 +70,7 @@ export function TerminalPanel({ window: target, title, lang, onClose }: Props) {
   return (
     <aside className="terminal-panel">
       <div className="terminal-head">
-        <span className="terminal-dot" data-ended={ended} aria-hidden="true" />
+        <span className="terminal-dot" data-state={dotOf(state, ended)} aria-hidden="true" />
         <b className="terminal-title">{title}</b>
         <span className="terminal-sub">
           {target.name} · {target.path}

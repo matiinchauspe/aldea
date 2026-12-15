@@ -72,20 +72,20 @@ describe("clicking the Forge", () => {
   test("each tool's stretch of the wall reaches that project", () => {
     TOOLS.forEach((workshop, i) => {
       const [x, y] = frontWall(forgeBay(i, TOOLS.length));
-      expect(pick(x, y, [], hits)).toEqual({ kind: "workshop", workshop });
+      expect(pick(x, y, { buildings: hits })).toEqual({ kind: "workshop", workshop });
     });
   });
 
   test("the yard in front of the building reaches nothing", () => {
     const [x, y] = iso(FORGE_YARD.x1 - 0.5, 0);
-    expect(pick(x, y, [], hits)).toBeUndefined();
+    expect(pick(x, y, { buildings: hits })).toBeUndefined();
   });
 
   test("an open Forge keeps every bay clickable", () => {
     const open = forgeHits(TOOLS, 1);
     TOOLS.forEach((workshop, i) => {
       const [x, y] = iso(front - 0.5, mid(forgeBay(i, TOOLS.length)), 4);
-      expect(pick(x, y, [], open)).toEqual({ kind: "workshop", workshop });
+      expect(pick(x, y, { buildings: open })).toEqual({ kind: "workshop", workshop });
     });
   });
 });

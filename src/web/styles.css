@@ -248,8 +248,9 @@ kbd { font: 10.5px ui-monospace, monospace; padding: 1px 5px; border-radius: 4px
   font-size: 13px;
 }
 .terminal-head .close-button { width: 28px; height: 28px; }
-.terminal-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--green); }
-.terminal-dot[data-ended="true"] { background: #8a8178; }
+.terminal-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: #8a8178; }
+.terminal-dot[data-state="working"] { background: var(--green); }
+.terminal-dot[data-state="waiting"] { background: var(--red); }
 .terminal-title { font-weight: 750; white-space: nowrap; }
 .terminal-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px ui-monospace, monospace; color: var(--mute); }
 /* Without min-height: 0 a flex child never shrinks below its content, so the terminal could not get smaller. */

@@ -26,7 +26,7 @@ import {
   SQUARE_HALF,
   apprenticeSpots,
 } from "./layout";
-import type { BuildingHit, PersonHit } from "./pick";
+import type { BuildingHit, PersonHit, Picked, PlateHit } from "./pick";
 import { MARKET, overflowFor, pocketsFor } from "../../model/pockets";
 import { centerOf } from "../../model/gathering";
 import { clusterPlates, placeOf, type PlateSpot } from "./clusters";
@@ -36,7 +36,7 @@ import { modeOf, poseOf, type Dir } from "./pose";
 import { arrange, RANK, type Box, type Plate } from "./declutter";
 import { edgeArrows, type Arrow, type Insets, type Target } from "./edge";
 import { clusterBox, drawArrow, drawCluster, drawTag, drawWorkshopPlate, NEEDS_YOU, PLACE_LABEL, tagBox, workshopBox } from "./plates";
-import { campProps, drawClearing, forgeProps, sceneryPlan, sceneryProp, yardProps, type Foot, type Prop, type Scenery } from "./props";
+import { campOutline, campProps, drawClearing, forgeProps, sceneryPlan, sceneryProp, yardProps, type Foot, type Prop, type Scenery } from "./props";
 import { keepOffOf, postsOf, roadsOf, type Spot } from "./roads";
 import { OVEN, ovenMouth, plazaProps } from "./plaza";
 import { chimneyMouth, drawSmoke } from "./smoke";
@@ -95,8 +95,11 @@ export interface Picks {
   people: PersonHit[];
   buildings: BuildingHit[];
   arrows: Arrow[];
-  plates: Box[];
+  plates: PlateHit[];
+  camp?: Pt[];
 }
+
+type Tagged = Plate & { target?: Picked };
 
 const LOD_ZOOM = 0.3;
 /** A large glow's haze reaches this many times its radius, washing the ground around it. */
@@ -351,7 +354,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   const casters: Caster[] = [];
   const workshops = new Map(village.workshops.map((w) => [w.project, w] as const));
 
-  type Item = { depth: number; draw: () => void; plate?: () => Plate | undefined };
+  type Item = { depth: number; draw: () => void; plate?: () => Tagged | undefined };
   const items: Item[] = [];
   for (const post of postsOf(village)) {
     if (!visible(iso(post.x, post.y))) continue;
@@ -385,6 +388,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
         return {
           rank: RANK.workshop,
           slides: false,
+          target: { kind: "workshop", workshop },
           box: workshopBox(ctx, workshop.name, badges, sx, sy - 4),
           draw: (dy) => drawWorkshopPlate(ctx, workshop.name, colorOf(workshop), badges, sx, sy - 4 + dy),
         };
@@ -505,6 +509,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
         return {
           rank: waiting ? RANK.waiting : RANK.tag,
           slides: waiting,
+          target: pickable ? { kind: "apprentice", apprentice } : undefined,
           box: tagBox(ctx, tag, bar?.track, waiting, sx, sy - 6),
           draw: (dy) => drawTag(ctx, tag, bar?.track, color, waiting, sx, sy - 6 + dy),
         };
@@ -626,7 +631,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   placeLabel(view.labels.outskirts, iso(village.outskirts.x, village.outskirts.y + OUTSKIRTS_HALF + 0.3), 0);
   const crowds = clusterPlates(plateSpots, zoom).flatMap((c) => (c.kind === "cluster" ? [c] : []));
   for (const crowd of crowds) for (const id of crowd.ids) folded.add(id);
-  const plates: Plate[] = [];
+  const plates: Tagged[] = [];
   for (const item of items) {
     const plate = item.plate?.();
     if (plate) plates.push(plate);
@@ -636,6 +641,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     plates.push({
       rank: RANK.cluster,
       slides: true,
+      target: { kind: "cluster", at: [crowd.x, crowd.y - HEAD / 2] },
       box: clusterBox(ctx, crowd.label, crowd.colors, sx, sy - 6),
       draw: (dy) => drawCluster(ctx, crowd.label, crowd.colors, sx, sy - 6 + dy),
     });
@@ -646,5 +652,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   const arrows = edgeArrows(away, size, view.insets);
   for (const arrow of arrows) drawArrow(ctx, arrow, now, still);
 
-  return { people, buildings, arrows, plates: shown.map(({ plate, dy }) => ({ ...plate.box, top: plate.box.top + dy })) };
+  const hits = shown.flatMap(({ plate, dy }) => (plate.target ? [{ ...plate.box, top: plate.box.top + dy, target: plate.target }] : []));
+  const camp = visible(iso(village.outskirts.x, village.outskirts.y)) ? campOutline(village.outskirts).map(asScreen) : undefined;
+  return { people, buildings, arrows, plates: hits, camp };
 }
