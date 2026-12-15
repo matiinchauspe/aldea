@@ -89,9 +89,7 @@ export interface View {
 export interface Picks {
   people: PersonHit[];
   buildings: BuildingHit[];
-  /** Waiting apprentices off the screen, as the arrows drawn for them. */
   arrows: Arrow[];
-  /** Every plate that was drawn, in screen pixels. */
   plates: Box[];
 }
 
