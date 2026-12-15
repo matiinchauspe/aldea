@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { skyAt } from "./daylight";
+import { iso } from "./iso";
 import { blobShadow, boxShadow, hull, type BoxCaster } from "./shadows";
 
 const box: BoxCaster = { kind: "box", x: 0, y: 0, w: 2, d: 1, reach: 1.5 };
@@ -19,12 +20,14 @@ describe("cast shadows follow the sun", () => {
     expect(reach(8)).toBeGreaterThan(reach(12));
   });
 
-  test("a box shadow covers its own footprint", () => {
+  test("a box shadow covers every corner of its own footprint", () => {
     const poly = boxShadow(box, skyAt(9).sun);
-    const xs = poly.map((p) => p[0]);
-    const ys = poly.map((p) => p[1]);
-    expect(Math.min(...ys)).toBeLessThanOrEqual(0);
-    expect(xs.length).toBeGreaterThanOrEqual(4);
+    const side = (a: [number, number], b: [number, number], p: [number, number]) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+    const corners: [number, number][] = [[0, 0], [2, 0], [2, 1], [0, 1]].map(([x, y]) => iso(x!, y!));
+    for (const corner of corners) {
+      const signs = poly.map((a, i) => side(a, poly[(i + 1) % poly.length]!, corner));
+      expect(signs.every((v) => v >= -1e-9) || signs.every((v) => v <= 1e-9)).toBe(true);
+    }
   });
 
   test("the soft outer pass is longer than the core", () => {
