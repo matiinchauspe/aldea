@@ -2,6 +2,8 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { board } from "../../model/fixtures";
 import { buildVillage } from "../../model/village";
 import * as ambient from "./ambient";
+import * as buildings from "./buildings";
+import * as clouds from "./clouds";
 import { skyAt } from "./daylight";
 import { GroundBake } from "./ground";
 import { overlap } from "./declutter";
@@ -92,6 +94,23 @@ function draw(zoom: number, hour = 12, from: typeof village = village) {
   });
   return { ops, picks };
 }
+
+describe("cloud bodies sit under the village", () => {
+  test("they are painted before any building, so they never cover a person or a plate", () => {
+    const order: string[] = [];
+    const real = buildings.drawBuilding;
+    const bodies = spyOn(clouds, "drawCloudBodies").mockImplementation(() => void order.push("clouds"));
+    const building = spyOn(buildings, "drawBuilding").mockImplementation((...args: Parameters<typeof real>) => (order.push("building"), real(...args)));
+    try {
+      draw(1.6);
+    } finally {
+      bodies.mockRestore();
+      building.mockRestore();
+    }
+    expect(order[0]).toBe("clouds");
+    expect(order).toContain("building");
+  });
+});
 
 describe("labels sit on the screen, not in the world", () => {
   for (const zoom of [0.35, 0.78, 1.6, 2.8]) {
