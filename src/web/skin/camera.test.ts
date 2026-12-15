@@ -18,7 +18,6 @@ import {
 const size = { width: 1000, height: 600 };
 const island: Diamond = { cx: 0, cy: 0, halfW: 64 * 40, halfH: 32 * 40 };
 
-/** How far a screen corner reaches into the diamond: 1 is its edge. */
 function reach(cam: Camera, d: Diamond, s: Size): number {
   let worst = 0;
   for (const corner of [[0, 0], [s.width, 0], [0, s.height], [s.width, s.height]] as const) {

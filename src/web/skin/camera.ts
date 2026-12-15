@@ -43,7 +43,6 @@ export function fitCamera(bounds: Rect, size: Size): Camera {
   return { zoom, x: (bounds.minX + bounds.maxX) / 2, y: (bounds.minY + bounds.maxY) / 2 };
 }
 
-/** The island's grass top: the diamond the screen must stay inside, in iso pixels. */
 export interface Diamond {
   cx: number;
   cy: number;
@@ -54,7 +53,6 @@ export interface Diamond {
 /** The prototype's opening scale: buildings readable, apprentices visible. */
 export const OPENING_ZOOM = 0.78;
 
-/** The farthest zoom at which the screen's corners still sit on the island. */
 export function floorZoom(island: Diamond, size: Size): number {
   return size.width / 2 / island.halfW + size.height / 2 / island.halfH;
 }

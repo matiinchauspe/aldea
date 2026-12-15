@@ -22,7 +22,6 @@ const OPEN_STEP = 0.12;
 const CLOCK_MS = 30_000;
 const WHEEL_STEP = 1.0015;
 const ZOOM_STEP = 1.25;
-/** The prototype opens a little up and right of the Square's centre. */
 const OPENING_AT: [number, number] = [60, -10];
 
 interface Props {

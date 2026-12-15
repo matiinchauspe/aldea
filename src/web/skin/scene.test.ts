@@ -9,7 +9,6 @@ type Matrix = [number, number, number, number, number, number];
 
 interface Op {
   name: string;
-  /** How many device pixels one unit of the current transform spans. */
   scale: number;
   text?: string;
 }
@@ -25,7 +24,6 @@ const multiply = (m: Matrix, n: Matrix): Matrix => [
 
 const DRAWS = new Set(["fill", "stroke", "fillRect", "strokeRect", "drawImage", "fillText", "strokeText"]);
 
-/** A 2D context that keeps only the transform and the order of what was drawn. */
 function recorder() {
   const ops: Op[] = [];
   let m: Matrix = [1, 0, 0, 1, 0, 0];
