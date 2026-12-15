@@ -253,7 +253,7 @@ export function drawCloudBodies(ctx: Ctx, clouds: readonly Cloud[], t: number, r
       const body = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
       const under = mix(tone.shade, tone.lit, 0.12 + lift * 0.42);
       // Real cumulus are crisp on top and ragged underneath, so the low puffs feather out further.
-      const edge = 0.45 + lift * 0.33;
+      const edge = 0.5 + lift * 0.42;
       feather(body, under, a, edge);
       ctx.fillStyle = body;
       ctx.beginPath();
