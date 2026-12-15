@@ -27,7 +27,7 @@ const en = {
   closeTerminal: "Close terminal",
   terminalKeys: "Terminal keys",
   terminalEnded: "This terminal ended.",
-  notebook: "Notebook",
+  notebook: "Where you left off",
   openEfforts: "Open efforts",
   noEfforts: "No open efforts",
   readBaton: "Read the baton",
@@ -73,6 +73,29 @@ const en = {
   noTerminalOutsideTmux: "I run outside tmux, so aldea has no terminal of mine to show. Open me where you started me.",
   noTerminalElsewhere: "I run in tmux, but not in aldea's own session. Move my window into the `aldea` session, or open it where it is.",
   noTerminalAmbiguous: "Another window shares my directory, so aldea cannot tell which of them is mine.",
+  keyHints: "Drag to pan · Scroll to zoom · Click a person or building · N next waiting · R roofs · Esc close",
+  activityTitle: "Activity",
+  logOpened: "aldea opened · {count} apprentices",
+  logArrivedSquare: "{who}: new apprentice, reaches the square unlabelled",
+  logArrivedOutskirts: "{who}: new apprentice, camps in the outskirts",
+  logArrivedWorkshop: "{who}: new apprentice, goes to {workshop}",
+  logMovedSquare: "{who}: walks to the square",
+  logMovedOutskirts: "{who}: walks out to the outskirts",
+  logMovedWorkshop: "{who}: labelled → walks to {workshop}",
+  logWaiting: "{who}: waiting on you ❗",
+  logResumed: "{who}: you answered → back to work 🔨",
+  logStalled: "{who}: stalled — sits under a tree",
+  logLeft: "{who}: walks off down the road",
+  placeWorkshop: "Workshop",
+  placeStation: "Station in The Forge",
+  placeCamp: "Camp outside the village",
+  tierCabin: "Cabin",
+  tierHouse: "House",
+  tierHall: "Hall",
+  stateWorking: "working",
+  stateWaiting: "waiting on you",
+  stateStalled: "stalled",
+  stateEnded: "ended",
 } as const;
 
 export type Lang = "en" | "es";
@@ -107,7 +130,7 @@ const es: Record<Key, string> = {
   closeTerminal: "Cerrar terminal",
   terminalKeys: "Teclas de la terminal",
   terminalEnded: "Esta terminal terminó.",
-  notebook: "Cuaderno",
+  notebook: "Dónde quedé",
   openEfforts: "Esfuerzos abiertos",
   noEfforts: "No hay esfuerzos abiertos",
   readBaton: "Leer el testimonio",
@@ -153,14 +176,37 @@ const es: Record<Key, string> = {
   noTerminalOutsideTmux: "Corro fuera de tmux, así que aldea no tiene una terminal mía para mostrar. Abrime donde me arrancaste.",
   noTerminalElsewhere: "Corro en tmux, pero no en la sesión propia de aldea. Mové mi ventana a la sesión `aldea`, o abrila donde está.",
   noTerminalAmbiguous: "Otra ventana comparte mi directorio, así que aldea no sabe cuál de ellas es la mía.",
+  keyHints: "Arrastrá para mover · Rueda = zoom · Click en una persona o edificio · N próximo · R techos · Esc cerrar",
+  activityTitle: "Bitácora",
+  logOpened: "aldea abierta · {count} aprendices",
+  logArrivedSquare: "{who}: nuevo aprendiz, llega a la plaza sin etiqueta",
+  logArrivedOutskirts: "{who}: nuevo aprendiz, acampa en las afueras",
+  logArrivedWorkshop: "{who}: nuevo aprendiz, va a {workshop}",
+  logMovedSquare: "{who}: camina a la plaza",
+  logMovedOutskirts: "{who}: sale a las afueras",
+  logMovedWorkshop: "{who}: etiquetado → camina a {workshop}",
+  logWaiting: "{who}: te espera ❗",
+  logResumed: "{who}: respondiste → vuelve a trabajar 🔨",
+  logStalled: "{who}: se trabó — se sienta bajo un árbol",
+  logLeft: "{who}: se va por el camino",
+  placeWorkshop: "Taller",
+  placeStation: "Puesto en La Herrería",
+  placeCamp: "Campamento fuera de la aldea",
+  tierCabin: "Cabaña",
+  tierHouse: "Casa",
+  tierHall: "Salón",
+  stateWorking: "trabajando",
+  stateWaiting: "te espera",
+  stateStalled: "trabado",
+  stateEnded: "terminó",
 };
 
 export const dictionary: Record<Lang, Record<Key, string>> = { en, es };
 
 export const LANG_STORAGE_KEY = "aldea.lang";
 
-export function t(lang: Lang, key: Key): string {
-  return dictionary[lang][key];
+export function t(lang: Lang, key: Key, values: Record<string, string | number> = {}): string {
+  return dictionary[lang][key].replace(/\{(\w+)\}/g, (slot, name: string) => String(values[name] ?? slot));
 }
 
 export function parseLang(raw: string | null | undefined): Lang {

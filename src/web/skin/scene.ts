@@ -7,7 +7,7 @@ import { buildingDepth, colorOf, drawBuilding, outlineOf, windowGlows } from "./
 import { toScreen, type Camera, type Size } from "./camera";
 import { noise } from "./colors";
 import { lanternsLit, type Light } from "./daylight";
-import { drawForge, drawPlaque, forgeDepth, forgeGlows, forgeHits, plaqueDepth } from "./forge";
+import { drawForge, drawPlaque, forgeDepth, forgeGlows, forgeHits, plaqueAt, plaqueDepth } from "./forge";
 import { groundFrame, type GroundBake } from "./ground";
 import { iso, type Pt } from "./iso";
 import {
@@ -416,7 +416,6 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   const lit = lanternsLit(light);
   const gate = entrance(village);
   const workshops = new Map(village.workshops.map((w) => [w.project, w] as const));
-  const plaqueScale = Math.min(2, Math.max(0.85, 0.9 / zoom));
 
   type Item = { depth: number; draw: () => void; plate?: () => void };
   const items: Item[] = [];
@@ -473,7 +472,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
           if (lit) for (const at of forgeGlows(forgeCrew)) glows.push({ at, radius: 40 });
         },
       });
-      if (zoom >= 0.5) items.push({ depth: plaqueDepth, draw: () => drawPlaque(ctx, forgeCrew, view.labels.forge, plaqueScale) });
+      items.push({ depth: plaqueDepth, draw: () => {}, plate: () => drawPlaque(ctx, forgeCrew, view.labels.forge, asScreen(plaqueAt)) });
     }
   }
   if (scenery?.key !== key) {

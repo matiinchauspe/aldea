@@ -22,6 +22,7 @@ export interface ForgeLook {
 
 export const forgeDepth = FORGE_BODY.x + FORGE_BODY.y + Math.min(FORGE_BODY.w, FORGE_BODY.d);
 export const plaqueDepth = PLAQUE_AT.x + PLAQUE_AT.y;
+export const plaqueAt = iso(PLAQUE_AT.x, PLAQUE_AT.y);
 
 export function forgeHits(members: readonly Workshop[], open: number): { workshop: Workshop; outline: Pt[] }[] {
   return members.map((workshop, i) => {
@@ -139,48 +140,55 @@ export function drawForge(ctx: Ctx, members: readonly Workshop[], look: ForgeLoo
   }
 }
 
+const SIGN_FONT = "system-ui, -apple-system, sans-serif";
+
 /** Clicks pass through it, like any tool plaque. */
-export function drawPlaque(ctx: Ctx, members: readonly Workshop[], title: string, scale: number) {
-  const [px, py] = iso(PLAQUE_AT.x, PLAQUE_AT.y);
+export function drawPlaque(ctx: Ctx, members: readonly Workshop[], title: string, anchor: Pt) {
   ctx.save();
-  ctx.translate(px, py);
-  ctx.scale(scale, scale);
-  ctx.font = "600 10px system-ui, sans-serif";
-  const names = members.map((m) => ({ name: m.name, color: colorOf(m), width: ctx.measureText(m.name).width + 14 }));
-  const row = names.reduce((sum, n) => sum + n.width, 0);
-  ctx.font = "800 13px Georgia, system-ui, serif";
-  const w = Math.max(row, ctx.measureText(title).width) + 20;
-  const h = 36;
-  ctx.fillStyle = "#5a3b24";
-  for (const sx of [-w / 2 + 6, w / 2 - 12]) ctx.fillRect(sx, -h - 10, 6, h + 10);
-  ctx.fillStyle = "rgba(0,0,0,.3)";
+  ctx.translate(anchor[0], anchor[1]);
+  ctx.font = `11px ${SIGN_FONT}`;
+  const names = members.map((m) => ({ name: m.name, color: colorOf(m), width: ctx.measureText(m.name).width + 18 }));
+  const row = names.reduce((sum, n) => sum + n.width, 0) - 8;
+  ctx.font = `700 13px ${SIGN_FONT}`;
+  const w = Math.max(row, ctx.measureText(title).width) + 22;
+  const h = 44;
+  const bx = -w / 2;
+  const by = 6;
+  ctx.strokeStyle = "#3a2617";
+  ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.roundRect(-w / 2 + 2, -h - 14, w, h, 5);
+  ctx.moveTo(-w / 2 + 14, by);
+  ctx.lineTo(-w / 2 + 18, -2);
+  ctx.moveTo(w / 2 - 14, by);
+  ctx.lineTo(w / 2 - 18, -2);
+  ctx.stroke();
+  ctx.fillStyle = "rgba(0,0,0,.35)";
+  ctx.beginPath();
+  ctx.roundRect(bx + 2, by + 3, w, h, 7);
   ctx.fill();
-  const grad = ctx.createLinearGradient(0, -h - 16, 0, -16);
-  grad.addColorStop(0, "#e9c56d");
-  grad.addColorStop(1, "#b68a34");
+  const grad = ctx.createLinearGradient(0, by, 0, by + h);
+  grad.addColorStop(0, "#4c3524");
+  grad.addColorStop(1, "#32231a");
   ctx.fillStyle = grad;
   ctx.beginPath();
-  ctx.roundRect(-w / 2, -h - 16, w, h, 5);
+  ctx.roundRect(bx, by, w, h, 7);
   ctx.fill();
-  ctx.strokeStyle = "#6b4a16";
+  ctx.strokeStyle = "#1b120c";
   ctx.lineWidth = 1.2;
   ctx.stroke();
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillStyle = "#3a2408";
-  ctx.fillText(title, 0, -h - 16 + 11);
-  ctx.font = "600 10px system-ui, sans-serif";
   ctx.textAlign = "left";
-  let at = -row / 2;
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#f7ecd6";
+  ctx.fillText(title, bx + 11, by + 15);
+  ctx.font = `11px ${SIGN_FONT}`;
+  let at = bx + 11;
   for (const n of names) {
     ctx.beginPath();
-    ctx.arc(at + 4, -h - 16 + 26, 2.6, 0, Math.PI * 2);
+    ctx.arc(at + 3, by + 33, 3, 0, Math.PI * 2);
     ctx.fillStyle = n.color;
     ctx.fill();
-    ctx.fillStyle = "#3a2408";
-    ctx.fillText(n.name, at + 10, -h - 16 + 26.5);
+    ctx.fillStyle = "#c2ae8e";
+    ctx.fillText(n.name, at + 10, by + 33);
     at += n.width;
   }
   ctx.restore();
