@@ -107,3 +107,18 @@ describe("labels sit on the screen, not in the world", () => {
     });
   }
 });
+
+describe("ambient life allocates nothing per frame", () => {
+  test("drawing at different times never asks for another canvas", () => {
+    let made = 0;
+    const bake = new GroundBake(() => {
+      made++;
+      return { width: 0, height: 0, getContext: () => null, addEventListener() {} } as unknown as HTMLCanvasElement;
+    });
+    for (const now of [0, 4000, 9000, 70000]) {
+      const { ctx } = recorder();
+      drawVillage(ctx, village, { open: new Map(), now }, { size: { width: 1440, height: 900 }, dpr: DPR, camera: { x: 0, y: 0, zoom: 1 }, light: skyAt(12), bake, labels });
+    }
+    expect(made).toBeLessThanOrEqual(1);
+  });
+});

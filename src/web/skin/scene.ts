@@ -3,6 +3,7 @@ import type { SessionState } from "../../model/sessionstate";
 import { contextBarOf, stateOf } from "../../model/states";
 import type { Plates } from "../usePlates";
 import type { Apprentice, Village, Workshop } from "../../model/village";
+import { ambientPlan, critterProps, drawBirds, drawCloudShadows, drawClouds, pierProps, type Ambient } from "./ambient";
 import { buildingDepth, colorOf, drawBuilding, outlineOf, windowGlows } from "./buildings";
 import { toScreen, type Camera, type Size } from "./camera";
 import { noise } from "./colors";
@@ -82,7 +83,7 @@ export interface Picks {
 
 const LOD_ZOOM = 0.3;
 
-let scenery: { key: string; plan: Scenery[] } | undefined;
+let scenery: { key: string; plan: Scenery[]; ambient: Ambient } | undefined;
 
 const STARS = Array.from({ length: 170 }, (_, i) => [noise(i * 3.1 + 1), noise(i * 7.7 + 2), 0.5 + noise(i * 1.3) * 1.3] as const);
 
@@ -402,8 +403,32 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   };
   const visible = (p: Pt) => p[0] > view0.x0 && p[0] < view0.x1 && p[1] > view0.y0 && p[1] < view0.y1;
 
+  const now = state.now ?? Date.now();
   const frame = groundFrame(bounds);
   const key = `${radius}|${village.rings}|${village.workshops.map((w) => `${w.plot.x.toFixed(2)},${w.plot.y.toFixed(2)},${w.tier}`).join(";")}|${village.outskirts.x.toFixed(2)}`;
+  if (scenery?.key !== key) {
+    const network = roadsOf(village);
+    const roads: [Pt, Pt][] = [...network.footpaths, ...network.trails].map(([a, b]) => [[a.x, a.y], [b.x, b.y]]);
+    for (const line of [network.avenue, ...network.lanes]) {
+      for (let i = 1; i < line.length; i++) roads.push([[line[i - 1]!.x, line[i - 1]!.y], [line[i]!.x, line[i]!.y]]);
+    }
+    const sites: Pt[] = [...pocketsFor(village.rings), overflowFor("grove", village.rings), overflowFor("outcrop", village.rings), overflowFor("pond", village.rings)].map((p) => [p.at.x, p.at.y]);
+    sites.push([MARKET.x, MARKET.y]);
+    const plan = sceneryPlan(radius, keepClear(village), roads, sites, village.workshops.length);
+    const yards = village.workshops
+      .filter((w) => !w.inForge)
+      .map((w) => ({ ...footprintOf(w), hall: w.tier === "hall", grown: w.tier !== "cabin", key: w.plot.x * 1.7 + w.plot.y }));
+    const ambient = ambientPlan({
+      radius,
+      roads,
+      clear: keepClear(village),
+      yards,
+      burrows: plan.filter((s) => s.kind === "bush").map((s): Pt => [s.x, s.y]),
+      ponds: pocketsFor(village.rings).filter((p) => p.kind === "pond"),
+      overflowPond: overflowFor("pond", village.rings),
+    });
+    scenery = { key, plan, ambient };
+  }
   const surface = view.bake.ensure(key, (g) => paintGround(g, frame, radius, village));
   if (surface) {
     ctx.imageSmoothingQuality = "high";
@@ -412,6 +437,8 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     polygon(ctx, [iso(-radius, -radius), iso(radius, -radius), iso(radius, radius), iso(-radius, radius)], "#6f9f48", "#4c7a2c", 3);
   }
   drawFlatGround(ctx, village, lod);
+  const seconds = now / 1000;
+  drawCloudShadows(ctx, scenery.ambient, seconds, radius, light.night, lod, visible);
 
   const lit = lanternsLit(light);
   const gate = entrance(village);
@@ -452,7 +479,6 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   }
 
   const people: PersonHit[] = [];
-  const now = state.now ?? Date.now();
   const stand = (prop: Prop) => items.push({ depth: prop.depth, draw: () => prop.draw(ctx) });
   for (const workshop of village.workshops) {
     const f = footprintOf(workshop);
@@ -475,15 +501,9 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
       items.push({ depth: plaqueDepth, draw: () => {}, plate: () => drawPlaque(ctx, forgeCrew, view.labels.forge, asScreen(plaqueAt)) });
     }
   }
-  if (scenery?.key !== key) {
-    const network = roadsOf(village);
-    const roads: [Pt, Pt][] = [...network.footpaths, ...network.trails].map(([a, b]) => [[a.x, a.y], [b.x, b.y]]);
-    for (const line of [network.avenue, ...network.lanes]) {
-      for (let i = 1; i < line.length; i++) roads.push([[line[i - 1]!.x, line[i - 1]!.y], [line[i]!.x, line[i]!.y]]);
-    }
-    const sites: Pt[] = [...pocketsFor(village.rings), overflowFor("grove", village.rings), overflowFor("outcrop", village.rings), overflowFor("pond", village.rings)].map((p) => [p.at.x, p.at.y]);
-    sites.push([MARKET.x, MARKET.y]);
-    scenery = { key, plan: sceneryPlan(radius, keepClear(village), roads, sites, village.workshops.length) };
+  if (!lod) {
+    critterProps(scenery.ambient, seconds, visible).forEach(stand);
+    pierProps(scenery.ambient, visible).forEach(stand);
   }
   scenery.plan.forEach((item, i) => {
     if (visible(iso(item.x, item.y))) stand(sceneryProp(item, i));
@@ -560,6 +580,8 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
 
   items.sort((a, b) => a.depth - b.depth);
   for (const item of items) item.draw();
+  drawClouds(ctx, scenery.ambient, seconds, radius, light.night, lod, visible);
+  if (!lod) drawBirds(ctx, scenery.ambient, seconds, radius, light.night, visible);
 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (light.tint !== "#ffffff") {
