@@ -179,7 +179,7 @@ export interface Tone {
 }
 
 const DAY = { lit: [255, 255, 255] as Rgb, shade: [214, 220, 232] as Rgb, alpha: 0.48 };
-const LOW_SUN = { lit: [255, 216, 178] as Rgb, shade: [188, 178, 246] as Rgb };
+const LOW_SUN = { lit: [255, 206, 166] as Rgb, shade: [176, 160, 250] as Rgb };
 const MOONLIT = { lit: [196, 194, 192] as Rgb, shade: [104, 104, 112] as Rgb, alpha: 0.13 };
 
 const mix = (a: Rgb, b: Rgb, t: number): Rgb => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
@@ -271,7 +271,7 @@ export class CloudLayer<S extends Surface = HTMLCanvasElement> {
 
 /** Within the layer the puffs are nearly opaque, which is what keeps a lit top crisp; the layer's own alpha makes the veil. */
 const PUFF_ALPHA = 0.6;
-const HUE_UNDER_LOW_SUN = 1.6;
+const HUE_UNDER_LOW_SUN = 3;
 
 export interface Sky {
   layer: CloudLayer;
@@ -335,7 +335,7 @@ export function drawCloudBodies(ctx: Ctx, sky: Sky, clouds: readonly Cloud[], t:
     }
   }
   ctx.save();
-  const hue = cover * warm * HUE_UNDER_LOW_SUN;
+  const hue = Math.min(1, cover * warm * HUE_UNDER_LOW_SUN);
   if (hue > 0.02) {
     // Half the village shows through the veil, and at dusk that half is olive: lending it the cloud's hue first keeps the veil peach and lavender rather than khaki.
     ctx.globalCompositeOperation = "color";

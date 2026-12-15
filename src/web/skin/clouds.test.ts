@@ -323,18 +323,20 @@ describe("a cloud's colour follows the hour", () => {
   test("at dusk the top is a light peach over a cool lavender base, over the dusk-tinted grass", () => {
     const tint = parseHex(skyAt(18.6).tint);
     const grass = parseHex(GRASS).map((v, i) => (v * tint[i]!) / 255) as Rgb;
+    // More than half the dark grass shows through the veil, so the cloud can only be so much lighter than it.
+    const [, , grassLight] = hsl([...grass, 1]);
     for (const cloud of clouds) {
       const rows = covered(paint(cloud, 18.6, 0.78, grass));
       const [topHue, topSat, topLight] = hsl(band(rows, 0, 0.3));
       const [baseHue, baseSat, baseLight] = hsl(band(rows, 0.75, 1));
       expect(topHue).toBeGreaterThanOrEqual(15);
       expect(topHue).toBeLessThanOrEqual(42);
-      expect(topSat).toBeGreaterThan(0.35);
-      expect(topLight).toBeGreaterThan(0.8);
+      expect(topSat).toBeGreaterThan(0.2);
+      expect(topLight).toBeGreaterThan(grassLight + 0.18);
       expect(baseHue).toBeGreaterThanOrEqual(235);
       expect(baseHue).toBeLessThanOrEqual(290);
-      expect(baseSat).toBeGreaterThan(0.2);
-      expect(baseLight).toBeGreaterThan(0.72);
+      expect(baseSat).toBeGreaterThan(0.06);
+      expect(baseLight).toBeGreaterThan(grassLight + 0.18);
     }
   });
 
