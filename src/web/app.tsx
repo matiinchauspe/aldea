@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { loadLang, saveLang, t, type Key, type Lang } from "../i18n";
-import { countStates, nextWaiting, stateOf } from "../model/states";
+import { countStates, stateOf } from "../model/states";
 import { ActivityLog } from "./chrome/ActivityLog";
 import { KeyHints } from "./chrome/KeyHints";
 import "./chrome/overlay.css";
@@ -14,6 +14,7 @@ import { NoTerminalPanel } from "./terminal/NoTerminalPanel";
 import { TerminalPanel } from "./terminal/TerminalPanel";
 import { useTerminalPanel } from "./terminal/useTerminalPanel";
 import { usePlates } from "./usePlates";
+import { waitingTarget } from "./waiting";
 import { useTotals } from "./useTotals";
 import { useVillage } from "./useVillage";
 
@@ -73,8 +74,11 @@ export function App() {
     if (!village) return;
     const clock = Date.now();
     setNow(clock);
-    const next = nextWaiting(village, new Date(clock), focus?.id);
-    if (next) setFocus({ id: next.id, seq: (focus?.seq ?? 0) + 1 });
+    const next = waitingTarget(village, new Date(clock), focus?.id);
+    if (!next) return;
+    setSelection(next.selection);
+    void terminal.select(next.apprentice);
+    setFocus({ id: next.apprentice.id, seq: (focus?.seq ?? 0) + 1 });
   };
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -176,6 +180,7 @@ export function App() {
             lang={lang}
             roofsOff={roofsOff}
             selected={selected?.project}
+            selectedApprentice={terminal.open?.apprenticeId}
             onSelect={terminal.select}
             focus={focus}
             onSelectWorkshop={(workshop) => setSelection(workshop ? { project: workshop.project } : undefined)}

@@ -46,6 +46,8 @@ interface Props {
   roofsOff?: boolean;
   onSelect?(apprentice: Apprentice): void;
   selected?: string;
+  /** The apprentice whose panel is open, so its workshop stays marked once the pointer leaves. */
+  selectedApprentice?: string;
   onSelectWorkshop?(workshop: Workshop | undefined): void;
   /** `seq` changes on every jump, so asking for the same apprentice twice still re-centres. */
   focus?: { id: string; seq: number };
@@ -61,7 +63,9 @@ interface Live {
   fitted: boolean;
   open: Map<string, number>;
   hover: string | undefined;
+  hoverApprentice: string | undefined;
   selected: string | undefined;
+  selectedApprentice: string | undefined;
   roofsOff: boolean;
   picks: Picks;
   frame: number;
@@ -76,7 +80,7 @@ export function typing(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest("input, textarea, select, [contenteditable], .xterm") !== null;
 }
 
-export function VillageCanvas({ village, plates, lang, roofsOff = false, selected, onSelect, onSelectWorkshop, focus }: Props) {
+export function VillageCanvas({ village, plates, lang, roofsOff = false, selected, selectedApprentice, onSelect, onSelectWorkshop, focus }: Props) {
   const ref = useRef<HTMLCanvasElement>(null);
   const live = useRef<Live>({
     village: EMPTY,
@@ -88,7 +92,9 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, selecte
     fitted: false,
     open: new Map(),
     hover: undefined,
+    hoverApprentice: undefined,
     selected: undefined,
+    selectedApprentice: undefined,
     roofsOff: false,
     picks: { people: [], buildings: [], arrows: [], plates: [] },
     frame: 0,
@@ -184,9 +190,11 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, selecte
 
       state.walking = { ...state.walking, walks: state.reduced ? new Map() : pruneWalks(state.walking.walks, now) };
       // A worker at its site, a sleeper and a waiter all move in place, so each one needs the next frame.
+      const owned = [...new Set([state.hoverApprentice, state.selectedApprentice])].filter((id): id is string => id !== undefined);
       const animating =
         !state.reduced &&
         (state.walking.walks.size > 0 ||
+        owned.length > 0 ||
         current.apprentices.some((a) => {
           const here = stateOf(a, current, new Date(now));
           return here !== "working" || a.work !== undefined;
@@ -196,7 +204,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, selecte
       state.picks = drawVillage(
         ctx,
         current,
-        { open: state.open, hover: state.hover, selected: state.selected, walks: state.walking.walks, spots: state.spots, plates: state.plates, now, still: state.reduced },
+        { open: state.open, hover: state.hover, selected: state.selected, owned, walks: state.walking.walks, spots: state.spots, plates: state.plates, now, still: state.reduced },
         {
           size,
           dpr,
@@ -311,10 +319,11 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, selecte
     }
     state.lang = lang;
     state.selected = selected;
+    state.selectedApprentice = selectedApprentice;
     state.plates = plates ?? {};
     state.roofsOff = roofsOff;
     request.current();
-  }, [village, plates, lang, selected, roofsOff]);
+  }, [village, plates, lang, selected, selectedApprentice, roofsOff]);
 
   useEffect(() => {
     const state = live.current;
@@ -361,8 +370,10 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, selecte
     const hit = at(event);
     event.currentTarget.style.cursor = hit || arrowAt(event) ? "pointer" : "grab";
     const hover = hit?.kind === "workshop" ? hit.workshop.project : undefined;
-    if (hover !== state.hover) {
+    const hoverApprentice = hit?.kind === "apprentice" ? hit.apprentice.id : undefined;
+    if (hover !== state.hover || hoverApprentice !== state.hoverApprentice) {
       state.hover = hover;
+      state.hoverApprentice = hoverApprentice;
       request.current();
     }
   };
@@ -395,8 +406,9 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, selecte
 
   const onPointerLeave = () => {
     const state = live.current;
-    if (state.hover !== undefined) {
+    if (state.hover !== undefined || state.hoverApprentice !== undefined) {
       state.hover = undefined;
+      state.hoverApprentice = undefined;
       request.current();
     }
   };

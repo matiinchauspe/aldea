@@ -37,6 +37,7 @@ import { clusterBox, drawArrow, drawCluster, drawTag, drawWorkshopPlate, NEEDS_Y
 import { campProps, drawClearing, forgeProps, sceneryPlan, sceneryProp, yardProps, type Prop, type Scenery } from "./props";
 import { roadsOf, type Spot } from "./roads";
 import { drawShadows, type Caster } from "./shadows";
+import { drawOwnerLine, drawOwnerYard, ownerOf } from "./owner";
 import { drawSurface, type Viewport } from "./surface";
 import { paintGround } from "./terrain";
 import { gaitAt, walkAt, walkHeading, type Walk } from "./walks";
@@ -61,6 +62,8 @@ export interface SceneState {
   open: ReadonlyMap<string, number>;
   hover?: string;
   selected?: string;
+  /** The apprentices under the pointer and in the open panel: each gets a line to its workshop's door. */
+  owned?: readonly string[];
   /** Only this map draws an apprentice walking out, since the village has dropped it. */
   walks?: ReadonlyMap<string, Walk>;
   /** Settled by the canvas when the village arrived, so a state flip between messages never teleports an apprentice. */
@@ -406,6 +409,13 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   }
 
   const people: PersonHit[] = [];
+  const feet = new Map<string, Pt>();
+  const owners = (state.owned ?? []).flatMap((id) => {
+    const apprentice = village.apprentices.find((a) => a.id === id);
+    const owner = apprentice && ownerOf(village, apprentice);
+    return owner ? [{ id, owner }] : [];
+  });
+  for (const { owner } of owners) items.push({ depth: -1e6, draw: () => drawOwnerYard(ctx, owner) });
   const still = state.still ?? false;
   const stand = (prop: Prop) => {
     items.push({ depth: prop.depth, draw: () => prop.draw(ctx) });
@@ -472,6 +482,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   ) => {
     const { apprentice, spot, color } = standing;
     const p = iso(spot.x, spot.y);
+    feet.set(apprentice.id, p);
     const waiting = standing.state === "waiting";
     if (waiting && pickable && !standing.walk) away.push({ id: apprentice.id, at: asScreen([p[0], p[1] - HEAD / 2]) });
     if (!visible(p)) return;
@@ -553,6 +564,11 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
       ctx.fillRect(sx - rr, sy - rr, rr * 2, rr * 2);
     }
     ctx.globalCompositeOperation = "source-over";
+  }
+
+  for (const { id, owner } of owners) {
+    const from = feet.get(id);
+    if (from) drawOwnerLine(ctx, asScreen(from), asScreen(iso(owner.door.x, owner.door.y)), owner.color, still ? 0 : now / 1000);
   }
 
   // Labels go on last, in screen pixels: one size at any zoom, and no post or roof can cover them.
