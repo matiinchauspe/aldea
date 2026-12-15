@@ -4,6 +4,8 @@ import { projectName, type Apprentice, type Village } from "./village";
 
 /** Undefined `tickets` means the source could not say. */
 export interface PlateFacts {
+  /** The sheet's `tickets` value, absent when the sheet names none. */
+  source?: string;
   tickets?: number;
   pulls: { number: number; checks: ChecksState }[];
 }
@@ -27,6 +29,12 @@ export function badgesOf(facts: PlateFacts | undefined): Badge[] {
   }
   if (facts.pulls.length > SHOWN_PULLS) badges.push({ text: `+${facts.pulls.length - SHOWN_PULLS}`, tone: "more" });
   return badges;
+}
+
+/** An artifacts folder reads as the path it lives at, the way it is found on disk. */
+export function sourceLine(source: string | undefined, none: string): string {
+  if (source === undefined) return none;
+  return source.startsWith("artifacts:") ? `.yun/artifacts/${source.slice("artifacts:".length)}` : source;
 }
 
 export interface Tag {

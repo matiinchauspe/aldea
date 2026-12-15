@@ -234,6 +234,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
             quarry: t(state.lang, "quarry"),
             lake: t(state.lang, "lake"),
             road: t(state.lang, "road"),
+            noSource: t(state.lang, "noSource"),
             counts: `${current.apprentices.length} ${t(state.lang, "apprentices")} · ${current.workshops.length} ${t(state.lang, "workshops")}`,
           },
         },

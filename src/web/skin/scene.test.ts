@@ -9,6 +9,10 @@ import { skyAt } from "./daylight";
 import { GroundBake } from "./ground";
 import { overlap } from "./declutter";
 import { drawVillage, type Labels } from "./scene";
+import type { Plates } from "../usePlates";
+import { toScreen } from "./camera";
+import { iso } from "./iso";
+import { footprintOf } from "./layout";
 
 type Matrix = [number, number, number, number, number, number];
 
@@ -17,6 +21,9 @@ interface Op {
   scale: number;
   text?: string;
   blend?: unknown;
+  font?: string;
+  /** Where a text op lands on the device canvas. */
+  at?: [number, number];
 }
 
 const multiply = (m: Matrix, n: Matrix): Matrix => [
@@ -52,7 +59,18 @@ function recorder() {
     get(target, key) {
       if (typeof key === "string" && key in methods) return methods[key];
       if (typeof key === "string" && DRAWS.has(key)) {
-        return (...args: unknown[]) => ops.push({ name: key, scale: Math.hypot(m[0], m[1]), text: key.endsWith("Text") ? String(args[0]) : undefined, blend: target.globalCompositeOperation });
+        return (...args: unknown[]) => {
+          const text = key.endsWith("Text");
+          const [x, y] = [Number(args[1]), Number(args[2])];
+          ops.push({
+            name: key,
+            scale: Math.hypot(m[0], m[1]),
+            text: text ? String(args[0]) : undefined,
+            blend: target.globalCompositeOperation,
+            font: text ? String(target.font) : undefined,
+            at: text ? [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]] : undefined,
+          });
+        };
       }
       if (key in target) return target[key];
       return () => {};
@@ -77,16 +95,17 @@ const labels: Labels = {
   quarry: "Quarry",
   lake: "Lake",
   road: "Road",
+  noSource: "no ticket source",
 };
 
 const village = buildVillage(board);
 const DPR = 2;
 const names = new Set([labels.square, labels.market, labels.outskirts, ...village.workshops.map((w) => w.name), "01"]);
 
-function draw(zoom: number, hour = 12, from: typeof village = village) {
+function draw(zoom: number, hour = 12, from: typeof village = village, plates?: Plates) {
   const { ctx, ops } = recorder();
   const bake = new GroundBake(() => ({ width: 0, height: 0, getContext: () => null, addEventListener() {} }) as unknown as HTMLCanvasElement);
-  const picks = drawVillage(ctx, from, { open: new Map(), now: Date.parse("2026-12-14T12:00:00Z") }, {
+  const picks = drawVillage(ctx, from, { open: new Map(), now: Date.parse("2026-12-14T12:00:00Z"), plates }, {
     size: { width: 1440, height: 900 },
     dpr: DPR,
     camera: { x: 0, y: 0, zoom },
@@ -208,5 +227,58 @@ describe("plates never stack", () => {
     const { plates } = draw(1.6, 12, waiting).picks;
     const without = draw(1.6, 12).picks.plates;
     expect(plates.length).toBeGreaterThanOrEqual(without.length);
+  });
+});
+
+describe("workshop plates and place captions", () => {
+  const SIZE = { width: 1440, height: 900 };
+  const texts = (ops: Op[]) => ops.filter((op) => op.name === "fillText").map((op) => op.text!);
+
+  for (const zoom of [0.35, 0.78, 1.6]) {
+    test(`at zoom ${zoom} a workshop plate hangs below its front ground corner, clear of the roof`, () => {
+      const { ops } = draw(zoom);
+      const shops = village.workshops.filter((w) => !w.inForge);
+      expect(shops.length).toBeGreaterThan(0);
+      for (const shop of shops) {
+        const f = footprintOf(shop);
+        const [, cornerY] = toScreen({ x: 0, y: 0, zoom }, iso(f.x + f.w, f.y + f.d), SIZE);
+        const title = ops.find((op) => op.name === "fillText" && (op.text === shop.name || op.text!.startsWith(`${shop.name} · `)));
+        if (!title) continue;
+        expect(title.at![1] / DPR).toBeGreaterThan(cornerY);
+      }
+    });
+  }
+
+  test("from zoom 0.7 a plate carries its ticket source on a second line, and below it does not", () => {
+    const plates: Plates = { yunque: { source: "linear:RES", pulls: [] }, tenaza: { pulls: [] } };
+    expect(texts(draw(0.78, 12, village, plates).ops)).toEqual(expect.arrayContaining(["linear:RES", labels.noSource]));
+    const far = texts(draw(0.6, 12, village, plates).ops);
+    expect(far).not.toContain("linear:RES");
+    expect(far).not.toContain(labels.noSource);
+  });
+
+  test("before the plates arrive no source line is guessed", () => {
+    expect(texts(draw(0.78).ops)).not.toContain(labels.noSource);
+  });
+
+  for (const zoom of [0.35, 0.5]) {
+    test(`at zoom ${zoom} a workshop never shows both its plate and a crowd badge`, () => {
+      const drawn = texts(draw(zoom).ops);
+      for (const shop of village.workshops) {
+        const plain = drawn.includes(shop.name);
+        const counted = drawn.filter((t) => t.startsWith(`${shop.name} · `));
+        expect(Number(plain) + counted.length).toBeLessThanOrEqual(1);
+      }
+      expect(drawn.some((t) => /^yunque · \d+$/.test(t))).toBe(true);
+    });
+  }
+
+  test("place names are italic captions lettered on the ground, with a halo instead of a pill", () => {
+    const { ops } = draw(0.78);
+    for (const name of [labels.square, labels.market]) {
+      const fill = ops.find((op) => op.name === "fillText" && op.text === name);
+      expect(fill?.font).toMatch(/italic/);
+      expect(ops.some((op) => op.name === "strokeText" && op.text === name)).toBe(true);
+    }
   });
 });

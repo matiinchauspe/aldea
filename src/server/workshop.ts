@@ -221,6 +221,7 @@ export function createWorkshopService(options: WorkshopOptions) {
       for (const payload of payloads) {
         if (!payload?.project) continue;
         plates[payload.project] = {
+          source: snapshot.sheet.get(payload.project)?.tickets,
           tickets: payload.tickets.status === "ok" ? payload.tickets.items.length : undefined,
           pulls:
             payload.pulls.status === "ok" ? payload.pulls.items.map(({ number, checks }) => ({ number, checks })) : [],

@@ -88,12 +88,12 @@ describe("workshop panel data", () => {
       workspace: workspace(),
       listPulls: async () => [{ number: 9, url: "u", title: "t", statusCheckRollup: [] }],
     }).plates(snapshot('[yunque]\ntickets = "artifacts:yunque"\nrepo = "me/yunque"\n'));
-    expect(plates).toEqual({ yunque: { tickets: 1, pulls: [{ number: 9, checks: "none" }] } });
+    expect(plates).toEqual({ yunque: { source: "artifacts:yunque", tickets: 1, pulls: [{ number: 9, checks: "none" }] } });
   });
 
   test("a source that cannot answer leaves its part of the plate empty instead of zero", async () => {
     const plates = await service({}).plates(snapshot('[yunque]\ntickets = "artifacts:yunque"\nrepo = "me/yunque"\n'));
-    expect(plates).toEqual({ yunque: { tickets: undefined, pulls: [] } });
+    expect(plates).toEqual({ yunque: { source: "artifacts:yunque", tickets: undefined, pulls: [] } });
   });
 
   test("an unknown workshop is undefined", async () => {
