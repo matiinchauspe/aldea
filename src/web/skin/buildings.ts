@@ -184,6 +184,17 @@ export function roof(ctx: Ctx, f: Footprint, style: Style, color: string, lod: b
     ctx.lineWidth = 3;
     seg(ctx, iso(x - o, y + d / 2, top), iso(x + w, y + d / 2, top));
     ctx.stroke();
+  } else if (style.roof === "gableY") {
+    slope(ctx, iso(x - o, y - o, H - 4), iso(x - o, y + d, H - 4), iso(x + w / 2, y + d, top), iso(x + w / 2, y - o, top), color, 0.9, lod);
+    fp(ctx, [iso(x, y + d, H), iso(x + w, y + d, H), iso(x + w / 2, y + d, top - 1)], shade(style.wall, 0.88), OUTLINE);
+    const vent = iso(x + w / 2, y + d, H + rh * 0.45);
+    ellipse(ctx, vent[0], vent[1], 5, 5, "#3b2616");
+    slope(ctx, iso(x + w + o, y - o, H - 4), iso(x + w + o, y + d, H - 4), iso(x + w / 2, y + d, top), iso(x + w / 2, y - o, top), color, 0.68, lod);
+    ctx.beginPath();
+    ctx.strokeStyle = shade(color, 0.5);
+    ctx.lineWidth = 3;
+    seg(ctx, iso(x + w / 2, y - o, top), iso(x + w / 2, y + d, top));
+    ctx.stroke();
   } else {
     const apex = iso(x + w / 2, y + d / 2, top);
     const e = (a: number, b: number) => iso(a, b, H - 4);

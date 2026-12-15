@@ -2,7 +2,7 @@ import type { Apprentice, Village } from "../../model/village";
 import { colorOf } from "./buildings";
 import { rgba } from "./colors";
 import { iso, type Pt } from "./iso";
-import { footprintOf, FORGE_BODY, forgeBay, forgeMembers, OUTSKIRTS_HALF } from "./layout";
+import { footprintOf, FORGE_BODY, FORGE_DOOR, forgeBay, forgeMembers, OUTSKIRTS_HALF } from "./layout";
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -25,7 +25,7 @@ export function ownerOf(village: Village, apprentice: Apprentice): Owner | undef
     const members = forgeMembers(village.workshops);
     const bay = forgeBay(members.indexOf(workshop), members.length);
     const { x, y, w, d } = FORGE_BODY;
-    return { door: { x: (bay.x0 + bay.x1) / 2, y: y + d + DOOR_GAP }, yard: { x, y, w, d }, color: colorOf(workshop) };
+    return { door: { x: FORGE_DOOR.x + DOOR_GAP, y: (bay.y0 + bay.y1) / 2 }, yard: { x, y, w, d }, color: colorOf(workshop) };
   }
   if (workshop) {
     const f = footprintOf(workshop);

@@ -8,7 +8,7 @@ import { buildingDepth, colorOf, drawBuilding, outlineOf, windowGlows } from "./
 import { toScreen, type Camera, type Size } from "./camera";
 import { noise } from "./colors";
 import { lanternsLit, type Light } from "./daylight";
-import { drawForge, drawPlaque, forgeDepth, forgeGlows, forgeHits, plaqueAt, plaqueBox, plaqueDepth } from "./forge";
+import { drawForge, drawPlaque, FORGE_CHIMNEYS, forgeDepth, forgeGlows, forgeHits, plaqueAt, plaqueBox, plaqueDepth } from "./forge";
 import { groundFrame, type GroundBake } from "./ground";
 import { iso, type Pt } from "./iso";
 import {
@@ -421,9 +421,9 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     if (near.some(visible) || (near[0]![0] < view0.x0 && near[1]![0] > view0.x1)) {
       (scenery.forge ??= forgeProps(scenery.keepOff, scenery.taken)).forEach(stand);
       if (!lod) {
-        for (const cx of [x + 3, x + w - 3]) {
-          const mouth = chimneyMouth(FORGE_BODY, cx, y + d * 0.3);
-          items.push({ depth: forgeDepth + 0.5, draw: () => drawSmoke(ctx, mouth, now, cx * 0.21, 9, true, lit ? light.night : 0) });
+        for (const c of FORGE_CHIMNEYS) {
+          const mouth = chimneyMouth(FORGE_BODY, c.x, c.y);
+          items.push({ depth: forgeDepth + 0.5, draw: () => drawSmoke(ctx, mouth, now, c.y * 0.21, 9, true, lit ? light.night : 0) });
         }
       }
       casters.push({ kind: "box", x, y, w, d, reach: (FORGE_BODY.H + FORGE_BODY.rh * 0.7) / 40 });

@@ -9,8 +9,11 @@ type Ctx = CanvasRenderingContext2D;
 
 const STYLE: Style = { ...STYLES.forge, w: FORGE_BODY.w, d: FORGE_BODY.d, H: FORGE_BODY.H, rh: FORGE_BODY.rh };
 const ROOF = "#5e3d2b";
-const DOOR_HALF = 1.3;
-const PLAQUE_AT = { x: -5.6, y: -3.1 };
+const DOOR_HALF = 1.9;
+const PLAQUE_AT = { x: -4.6, y: 5.8 };
+
+/** On the back slope, so the smoke rises behind the ridge rather than out of the door. */
+export const FORGE_CHIMNEYS = [0.25, 0.75].map((t) => ({ x: FORGE_BODY.x + 1.3, y: FORGE_BODY.y + FORGE_BODY.d * t }));
 
 export interface ForgeLook {
   /** A bay's hover or selection opens the whole roof, so this is the most open of its members. */
@@ -25,20 +28,24 @@ export const forgeDepth = FORGE_BODY.x + FORGE_BODY.y + Math.min(FORGE_BODY.w, F
 export const plaqueDepth = PLAQUE_AT.x + PLAQUE_AT.y;
 export const plaqueAt = iso(PLAQUE_AT.x, PLAQUE_AT.y);
 
+const bayMiddle = (i: number, count: number) => {
+  const { y0, y1 } = forgeBay(i, count);
+  return (y0 + y1) / 2;
+};
+
 export function forgeHits(members: readonly Workshop[], open: number): { workshop: Workshop; outline: Pt[] }[] {
   return members.map((workshop, i) => {
-    const { x0, x1 } = forgeBay(i, members.length);
-    return { workshop, outline: boxOutline({ ...FORGE_BODY, x: x0, w: x1 - x0 }, open) };
+    const { y0, y1 } = forgeBay(i, members.length);
+    return { workshop, outline: boxOutline({ ...FORGE_BODY, y: y0, d: y1 - y0 }, open) };
   });
 }
 
 export function forgeGlows(members: readonly Workshop[]): Pt[] {
-  const { y, d, w, x } = FORGE_BODY;
-  const glows: Pt[] = [iso(x + w / 2, y + d, 16)];
+  const { x, y, w, d, H } = FORGE_BODY;
+  const glows: Pt[] = [iso(x + w, y + d / 2, 16)];
   members.forEach((_, i) => {
-    const bay = forgeBay(i, members.length);
-    const u = (bay.x0 + bay.x1) / 2;
-    if (Math.abs(u - (x + w / 2)) > DOOR_HALF + 0.9) glows.push(iso(u, y + d, FORGE_BODY.H * 0.6));
+    const v = bayMiddle(i, members.length);
+    if (Math.abs(v - (y + d / 2)) > DOOR_HALF + 0.9) glows.push(iso(x + w, v, H * 0.6));
   });
   return glows;
 }
@@ -77,15 +84,13 @@ function bayDoor(ctx: Ctx, front: Face, u: number) {
 
 function decorate(ctx: Ctx, members: readonly Workshop[], look: ForgeLook) {
   const { x, y, w, d } = FORGE_BODY;
-  const front = faceY(x, y + d);
-  const mid = w / 2;
+  const front = faceX(x + w, y);
+  const mid = d / 2;
   bayDoor(ctx, front, mid);
   members.forEach((member, i) => {
-    const bay = forgeBay(i, members.length);
-    const u = (bay.x0 + bay.x1) / 2 - x;
-    const color = colorOf(member);
+    const u = bayMiddle(i, members.length) - y;
     ctx.beginPath();
-    ctx.fillStyle = color;
+    ctx.fillStyle = colorOf(member);
     const tag = front(u, 47);
     ctx.roundRect(tag[0] - 9, tag[1] - 3, 18, 7, 2);
     ctx.fill();
@@ -94,38 +99,33 @@ function decorate(ctx: Ctx, members: readonly Workshop[], look: ForgeLook) {
     ctx.stroke();
     if (Math.abs(u - mid) > DOOR_HALF + 0.9) windowOn(ctx, front, u - 0.28, 0.56, 22, 38, look.lit);
   });
-  windowOn(ctx, faceX(x + w, y), d / 2 - 0.3, 0.6, 22, 40, look.lit);
+  const gable = faceY(x, y + d);
+  for (const u of [1.2, 3.2]) windowOn(ctx, gable, u, 0.6, 24, 40, look.lit);
 }
 
 function station(ctx: Ctx, cx: number, cy: number, color: string) {
-  fp(ctx, [iso(cx - 0.9, cy - 0.5), iso(cx + 0.9, cy - 0.5), iso(cx + 0.9, cy + 0.5), iso(cx - 0.9, cy + 0.5)], rgba(color, 0.45), "rgba(240,200,120,.4)", 1.5);
-  solid(ctx, cx - 0.2, cy - 0.15, 0, 0.4, 0.3, 8, "#3a3a40");
-  solid(ctx, cx - 0.3, cy - 0.2, 8, 0.6, 0.4, 4, "#55555c");
-  const ember = iso(cx + 0.55, cy, 3);
+  fp(ctx, [iso(cx - 0.5, cy - 0.9), iso(cx + 0.5, cy - 0.9), iso(cx + 0.5, cy + 0.9), iso(cx - 0.5, cy + 0.9)], rgba(color, 0.45), "rgba(240,200,120,.4)", 1.5);
+  solid(ctx, cx - 0.15, cy - 0.2, 0, 0.3, 0.4, 8, "#3a3a40");
+  solid(ctx, cx - 0.2, cy - 0.3, 8, 0.4, 0.6, 4, "#55555c");
+  const ember = iso(cx, cy + 0.55, 3);
   ellipse(ctx, ember[0], ember[1], 4, 2, "#ff8a1f");
 }
 
 function interior(ctx: Ctx, members: readonly Workshop[], lod: boolean) {
   floor(ctx, FORGE_BODY, STYLE);
   backWalls(ctx, FORGE_BODY, STYLE, lod);
-  members.forEach((member, i) => {
-    const bay = forgeBay(i, members.length);
-    station(ctx, (bay.x0 + bay.x1) / 2, FORGE_BODY.y + FORGE_BODY.d * 0.55, colorOf(member));
-  });
+  members.forEach((member, i) => station(ctx, FORGE_BODY.x + 1.45, bayMiddle(i, members.length), colorOf(member)));
 }
 
 function crown(ctx: Ctx, members: readonly Workshop[], lod: boolean) {
-  const { x, y, d, H, rh } = FORGE_BODY;
+  const { x, w, H, rh } = FORGE_BODY;
   roof(ctx, FORGE_BODY, STYLE, ROOF, lod);
-  for (const cx of [x + 3, x + FORGE_BODY.w - 3]) chimney(ctx, FORGE_BODY, cx, y + d * 0.3);
-  members.forEach((member, i) => {
-    const bay = forgeBay(i, members.length);
-    pennant(ctx, iso((bay.x0 + bay.x1) / 2, y + d / 2, H + rh), colorOf(member));
-  });
+  for (const c of FORGE_CHIMNEYS) chimney(ctx, FORGE_BODY, c.x, c.y);
+  members.forEach((member, i) => pennant(ctx, iso(x + w / 2, bayMiddle(i, members.length), H + rh), colorOf(member)));
 }
 
 export function drawForge(ctx: Ctx, members: readonly Workshop[], look: ForgeLook) {
-  const { y, d } = FORGE_BODY;
+  const { x, w } = FORGE_BODY;
   const marked = members.findIndex((m) => m.project === look.selected);
   const hovered = members.findIndex((m) => m.project === look.hover);
   drawShell(ctx, FORGE_BODY, STYLE, { open: look.open, lit: look.lit, lod: look.lod, highlight: "none", occupants: 0 }, {
@@ -135,9 +135,9 @@ export function drawForge(ctx: Ctx, members: readonly Workshop[], look: ForgeLoo
   });
   for (const [index, stroke, width] of [[hovered, "rgba(255,245,220,.85)", 2], [marked, "#f5c45e", 3]] as const) {
     if (index < 0) continue;
-    const bay = forgeBay(index, members.length);
+    const { y0, y1 } = forgeBay(index, members.length);
     const wallH = FORGE_BODY.H * (1 - look.open) + 9 * look.open;
-    fp(ctx, [iso(bay.x0, y + d, 0), iso(bay.x1, y + d, 0), iso(bay.x1, y + d, wallH), iso(bay.x0, y + d, wallH)], null, stroke, width);
+    fp(ctx, [iso(x + w, y0, 0), iso(x + w, y1, 0), iso(x + w, y1, wallH), iso(x + w, y0, wallH)], null, stroke, width);
   }
 }
 

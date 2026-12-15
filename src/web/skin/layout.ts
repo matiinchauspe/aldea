@@ -28,7 +28,7 @@ export const STYLES: Record<StyleKey, Style> = {
   tower: { kind: "tower", w: 3.2, d: 3.2, H: 86, rh: 38, wall: "#d3c6ae", tex: "stone", roof: "pyramid", inner: "#c4b597", floor: "plank" },
   barn: { kind: "barn", w: 4.8, d: 4.0, H: 44, rh: 36, wall: "#a8442f", tex: "plank", roof: "gableX", inner: "#c99a6a", floor: "plank" },
   hall: { kind: "hall", w: 4.8, d: 3.8, H: 48, rh: 18, wall: "#efe8d8", tex: "plaster", roof: "gableX", inner: "#e4dccb", floor: "stone" },
-  forge: { kind: "forge", w: 4.2, d: 3.6, H: 50, rh: 30, wall: "#958774", tex: "stone", roof: "gableX", inner: "#7d6f5f", floor: "stone" },
+  forge: { kind: "forge", w: 4.2, d: 3.6, H: 50, rh: 30, wall: "#958774", tex: "stone", roof: "gableY", inner: "#7d6f5f", floor: "stone" },
 };
 
 const FREE_STYLES: StyleKey[] = ["house", "mill", "tower", "barn", "hall"];
