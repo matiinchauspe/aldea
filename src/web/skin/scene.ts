@@ -4,11 +4,12 @@ import { contextBarOf, stateOf } from "../../model/states";
 import type { Plates } from "../usePlates";
 import type { Apprentice, Village, Workshop } from "../../model/village";
 import { ambientPlan, critterProps, drawBirds, fireflyAt, pierProps, type Ambient } from "./ambient";
-import { buildingDepth, buildingHit, colorOf, drawBuilding, windowGlows } from "./buildings";
+import { buildingDepth, buildingHit, colorOf, drawBuilding, screenGlows, windowGlows, type Inside } from "./buildings";
 import { toScreen, type Camera, type Size } from "./camera";
 import { CloudLayer, drawCloudBodies, drawCloudShadows } from "./clouds";
 import { noise } from "./colors";
 import { lanternsLit, nightFinish, type Light } from "./daylight";
+import { DESKS, screenOf } from "./desks";
 import { drawForge, drawPlaque, FORGE_CHIMNEYS, forgeDepth, forgeGlows, forgeHits, plaqueAt, plaqueBox, plaqueDepth } from "./forge";
 import { groundFrame, type GroundBake } from "./ground";
 import { iso, type Pt } from "./iso";
@@ -363,19 +364,22 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   const buildings: BuildingHit[] = [];
   const forgeCrew = forgeMembers(village.workshops);
   const glows: { at: Pt; radius: number }[] = [];
+  const screens: { at: Pt; rgb: string; k: number }[] = [];
   const asScreen = (p: Pt) => toScreen(camera, p, size);
+  const clock = new Date(now);
   for (const workshop of village.workshops) {
     if (workshop.inForge) continue;
     const open = state.open.get(workshop.project) ?? 0;
     const highlight = state.selected === workshop.project ? "selected" : state.hover === workshop.project ? "hover" : "none";
-    const occupants = village.apprentices.filter((a) => a.place === "workshop" && a.project === workshop.project).length;
     const f = footprintOf(workshop);
     if (!visible(iso(f.x + f.w / 2, f.y + f.d / 2))) continue;
     casters.push({ kind: "box", x: f.x, y: f.y, w: f.w, d: f.d, reach: (f.H + f.rh * 0.7) / 40 });
     items.push({
       depth: buildingDepth(workshop),
       draw: () => {
-        drawBuilding(ctx, workshop, { open, lit, lod, highlight, occupants });
+        const inside = open > 0.01 ? insideOf(village, workshop, state, clock, state.still ? 0 : seconds) : undefined;
+        drawBuilding(ctx, workshop, { open, lit, lod, highlight, inside });
+        if (inside) for (const { at, rgb } of screenGlows(workshop, inside.desks)) screens.push({ at, rgb, k: open });
         const hit = buildingHit(workshop, f, open);
         buildings.push({ ...hit, outline: hit.outline.map(asScreen), reach: hit.reach.map(asScreen) });
         if (lit) for (const at of windowGlows(workshop)) glows.push({ at, radius: 34 });
@@ -460,7 +464,6 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     if (visible(iso(item.x, item.y))) stand(sceneryProp(item, i));
   });
   if (visible(iso(village.outskirts.x, village.outskirts.y))) campProps(village.outskirts, still ? 0 : now).forEach(stand);
-  const clock = new Date(now);
   const spots = apprenticeSpots(village);
   const names = { square: view.labels.square, forge: view.labels.forge, outskirts: view.labels.outskirts, market: view.labels.market, grove: view.labels.grove, quarry: view.labels.quarry, lake: view.labels.lake, road: view.labels.road };
   const plateSpots: PlateSpot[] = [];
@@ -603,6 +606,21 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     spot(iso(0, 0, 18), 70, 0.22 * n, "255,190,110", 0.55);
     ctx.globalCompositeOperation = "source-over";
   }
+  if (screens.length > 0) {
+    // A screen lights its corner by day too, and more against the dark.
+    const strength = 0.35 * (0.5 + light.night * 0.6);
+    const rr = 24 * zoom;
+    ctx.globalCompositeOperation = "screen";
+    for (const { at, rgb, k } of screens) {
+      const [sx, sy] = asScreen(at);
+      const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, rr);
+      g.addColorStop(0, `rgba(${rgb},${Math.min(1, strength * k)})`);
+      g.addColorStop(1, `rgba(${rgb},0)`);
+      ctx.fillStyle = g;
+      ctx.fillRect(sx - rr, sy - rr, rr * 2, rr * 2);
+    }
+    ctx.globalCompositeOperation = "source-over";
+  }
   if (finish) {
     const { width, height } = size;
     const rim = ctx.createRadialGradient(width / 2, height / 2, Math.min(width, height) * 0.45, width / 2, height / 2, Math.max(width, height) * 0.78);
@@ -648,4 +666,17 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   for (const arrow of arrows) drawArrow(ctx, arrow, now, still);
 
   return { people, buildings, arrows, plates: shown.map(({ plate, dy }) => ({ ...plate.box, top: plate.box.top + dy })) };
+}
+
+/** Seats go in id order, so a newcomer never takes a desk someone is already at. */
+function insideOf(village: Village, workshop: Workshop, state: SceneState, clock: Date, seconds: number): Inside {
+  const seated = village.apprentices
+    .filter((a) => a.place === "workshop" && a.project === workshop.project)
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .slice(0, DESKS);
+  return {
+    desks: seated.map((a) => screenOf(stateOf(a, village, clock))),
+    board: state.plates?.[workshop.project]?.board ?? [],
+    seconds,
+  };
 }

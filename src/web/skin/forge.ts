@@ -129,7 +129,7 @@ export function drawForge(ctx: Ctx, members: readonly Workshop[], look: ForgeLoo
   const { x, w } = FORGE_BODY;
   const marked = members.findIndex((m) => m.project === look.selected);
   const hovered = members.findIndex((m) => m.project === look.hover);
-  drawShell(ctx, FORGE_BODY, STYLE, { open: look.open, lit: look.lit, lod: look.lod, highlight: "none", occupants: 0 }, {
+  drawShell(ctx, FORGE_BODY, STYLE, { open: look.open, lit: look.lit, lod: look.lod, highlight: "none" }, {
     interior: () => interior(ctx, members, look.lod),
     decorate: () => decorate(ctx, members, look),
     crown: () => crown(ctx, members, look.lod),
