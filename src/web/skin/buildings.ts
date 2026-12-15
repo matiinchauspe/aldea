@@ -1,5 +1,5 @@
 import type { Tier, Workshop } from "../../model/village";
-import { lerp, noise, shade, workshopColor } from "./colors";
+import { lerp, noise, roofColor, shade, workshopColor } from "./colors";
 import { iso, type Pt } from "./iso";
 import { footprintOf, styleFor, type Footprint, type Style } from "./layout";
 
@@ -507,7 +507,7 @@ export function drawBuilding(ctx: Ctx, workshop: Workshop, look: BuildingLook) {
     interior: () => interior(ctx, f, style, look.occupants, look.lod),
     decorate: () => decorate(ctx, f, style, color, look, workshop.tier),
     crown: () => {
-      roof(ctx, f, style, color, look.lod);
+      roof(ctx, f, style, roofColor(color), look.lod);
       if (style.kind !== "hall") chimney(ctx, f, x + w * 0.78, y + d * 0.3);
       if (style.kind === "mill" && !look.lod) sails(ctx, f);
       flag(ctx, iso(x + w * 0.22, y + d / 2, H + f.rh), color);

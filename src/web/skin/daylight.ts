@@ -90,13 +90,11 @@ export interface NightFinish {
   bottom: string;
   /** How strongly each large glow hazes the ground around it, as a share of the glow's own alpha. */
   halo: number;
-  vignette: number;
 }
 
 /**
- * The multiply tint alone leaves the night grass a saturated teal; this cool grade, the glow haze
- * and a darker rim turn it the moonlit grey-blue of the prototype. Day gets nothing here, so the
- * day finish can grade the day its own way.
+ * The multiply tint alone leaves the night grass a saturated teal; this cool grade and the glow haze
+ * turn it the moonlit grey-blue of the prototype.
  */
 export function nightFinish(night: number): NightFinish | undefined {
   if (night <= 0) return undefined;
@@ -104,6 +102,19 @@ export function nightFinish(night: number): NightFinish | undefined {
     top: `rgba(90,110,190,${0.06 * night})`,
     bottom: `rgba(10,15,40,${0.1 * night})`,
     halo: 0.22 * night,
-    vignette: 0.22 * night,
   };
 }
+
+export interface Grade {
+  top: string;
+  bottom: string;
+}
+
+/** Warm sun from the top, cool shade at the foot of the frame; it gives way to the night grade as the night comes in. */
+export function dayGrade(night: number): Grade | undefined {
+  const day = 1 - night;
+  if (day <= 0) return undefined;
+  return { top: `rgba(255,232,190,${0.07 * day})`, bottom: `rgba(70,95,120,${0.06 * day})` };
+}
+
+export const vignetteAt = (night: number) => 0.42 - 0.2 * night;

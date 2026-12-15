@@ -24,9 +24,9 @@ const LOOK: Record<Class, { width: number; fill: string; verge: number }> = {
 };
 
 const STONE_STEP = 4.4;
-const TONES = ["#b5ab95", "#a39985", "#c4baa4", "#978a77"] as const;
+const TONES = ["#b2a893", "#a89e8a", "#bbb19c", "#a0957f"] as const;
 const TONE_CUTS = [0.3, 0.6, 0.85];
-const COBBLE_TONES = ["#b5ab95", "#a39985", "#c4baa4"] as const;
+const COBBLE_TONES = ["#aea48f", "#a49a86", "#b7ad98"] as const;
 const CELL = 0.25;
 const ORDER: readonly Class[] = ["trail", "path", "lane", "avenue"];
 
@@ -91,8 +91,8 @@ export function pave(x0: number, y0: number, w: number, d: number): number[][] {
   const runs: number[][] = TONES.map(() => []);
   for (let i = 0; i < w / CELL; i++) {
     for (let j = 0; j < d / CELL; j++) {
-      const x = x0 + i * CELL + CELL / 2 + (noise(i * 7.1 + j * 3.3 + x0) - 0.5) * 0.06;
-      const y = y0 + j * CELL + CELL / 2 + (noise(i * 2.9 + j * 8.1 + y0) - 0.5) * 0.06;
+      const x = x0 + i * CELL + CELL / 2 + (noise(i * 7.1 + j * 3.3 + x0) - 0.5) * 0.1;
+      const y = y0 + j * CELL + CELL / 2 + (noise(i * 2.9 + j * 8.1 + y0) - 0.5) * 0.1;
       const [px, py] = iso(x, y);
       runs[toneOf(noise(i * 13 + j * 7 + x0 * 3))]!.push(px, py);
     }
@@ -105,10 +105,12 @@ export function cobble(line: readonly Pt[], half: number): number[][] {
   walkLine(line, STONE_STEP, (x, y, nx, ny) => {
     const row = Math.round(x * 0.37 + y * 0.21);
     for (let k = -4; k <= 4; k++) {
-      const o = k * STONE_STEP + (row % 2 ? STONE_STEP / 2 : 0) + (noise(x * 0.13 + k) - 0.5) * 0.8;
+      const o = k * STONE_STEP + (row % 2 ? STONE_STEP / 2 : 0) + (noise(x * 0.13 + k) - 0.5) * 1.6;
       if (Math.abs(o) > half) continue;
+      // Slid along the road too, or the stones line up in rows that read as rails at close zoom.
+      const along = (noise(x * 0.29 + y * 0.17 + k * 1.3) - 0.5) * 2.4;
       const v = noise(x * 0.7 + y * 0.3 + k);
-      runs[v < 0.33 ? 0 : v < 0.66 ? 1 : 2]!.push(x + nx * o, y + ny * o);
+      runs[v < 0.33 ? 0 : v < 0.66 ? 1 : 2]!.push(x + nx * o + ny * along, y + ny * o - nx * along);
     }
   });
   return runs;
@@ -233,9 +235,9 @@ function stamp(ctx: Ctx, runs: readonly (readonly number[])[], stride: 2 | 3 | 4
 }
 
 function drawStones(ctx: Ctx, runs: readonly number[][], at: Viewport, lod: boolean) {
-  if (!lod) stamp(ctx, runs, 2, at, "rgba(55,45,32,.4)", 6.3, 3.2, 0, 0.7);
+  if (!lod) stamp(ctx, runs, 2, at, "rgba(55,45,32,.22)", 6.3, 3.2, 0, 0.7);
   runs.forEach((run, t) => stamp(ctx, [run], 2, at, TONES[t]!, 5.9, 2.9));
-  if (!lod) stamp(ctx, runs, 2, at, "rgba(255,255,240,.16)", 2.6, 1.1, -1.3, -0.8);
+  if (!lod) stamp(ctx, runs, 2, at, "rgba(255,255,240,.1)", 2.6, 1.1, -1.3, -0.8);
 }
 
 function fillPlot(ctx: Ctx, x0: number, y0: number, x1: number, y1: number, fill: string) {
@@ -283,12 +285,12 @@ function drawRoads(ctx: Ctx, net: Net, at: Viewport, lod: boolean) {
       if (!lod) stroke(ctx, net.ruts, at, 1.5, "rgba(110,85,48,.38)");
     }
     if (kind === "avenue") {
-      stroke(ctx, roads, at, width, "#6d665a");
-      if (!lod) stamp(ctx, net.cobbles, 2, at, "rgba(40,34,26,.45)", 2.4, 1.3, 0, 0.5);
+      stroke(ctx, roads, at, width, "#847c6e");
+      if (!lod) stamp(ctx, net.cobbles, 2, at, "rgba(40,34,26,.25)", 2.4, 1.3, 0, 0.5);
       net.cobbles.forEach((run, t) => stamp(ctx, [run], 2, at, COBBLE_TONES[t]!, 2.2, 1.2));
-      if (!lod) stamp(ctx, net.cobbles, 2, at, "rgba(255,255,240,.18)", 1, 0.45, -0.7, -0.45);
-      stroke(ctx, net.curbs, at, 3.2, "#d9cfbb");
-      stroke(ctx, net.gutters, at, 1.2, "rgba(60,50,38,.45)");
+      if (!lod) stamp(ctx, net.cobbles, 2, at, "rgba(255,255,240,.12)", 1, 0.45, -0.7, -0.45);
+      stroke(ctx, net.curbs, at, 3.2, "#c8bea9");
+      stroke(ctx, net.gutters, at, 1.2, "rgba(60,50,38,.3)");
     }
     if (!lod) drawWear(ctx, net.wear[kind], at);
   }
@@ -310,7 +312,7 @@ export function drawSurface(ctx: Ctx, village: Village, at: Viewport, lod: boole
   drawRoads(ctx, netOf(roadsOf(village)), at, lod);
   const near = SQUARE_HALF + 0.25;
   fillPlot(ctx, -near, -near, near, near, "#7d7262");
-  fillPlot(ctx, -SQUARE_HALF, -SQUARE_HALF, SQUARE_HALF, SQUARE_HALF, "#6a604f");
+  fillPlot(ctx, -SQUARE_HALF, -SQUARE_HALF, SQUARE_HALF, SQUARE_HALF, "#7f7564");
   drawStones(ctx, squareStones, at, lod);
   if (village.workshops.some((w) => w.inForge)) {
     fillPlot(ctx, FORGE_YARD.x0, FORGE_YARD.y0, FORGE_YARD.x1, FORGE_YARD.y1, "#62584a");

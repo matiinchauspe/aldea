@@ -8,7 +8,7 @@ import { buildingDepth, colorOf, drawBuilding, outlineOf, windowGlows } from "./
 import { toScreen, type Camera, type Size } from "./camera";
 import { CloudLayer, drawCloudBodies, drawCloudShadows } from "./clouds";
 import { noise } from "./colors";
-import { lanternsLit, nightFinish, type Light } from "./daylight";
+import { dayGrade, lanternsLit, nightFinish, vignetteAt, type Grade, type Light } from "./daylight";
 import { drawForge, drawPlaque, FORGE_CHIMNEYS, forgeDepth, forgeGlows, forgeHits, plaqueAt, plaqueBox, plaqueDepth } from "./forge";
 import { groundFrame, type GroundBake } from "./ground";
 import { iso, type Pt } from "./iso";
@@ -99,7 +99,6 @@ export interface Picks {
 }
 
 const LOD_ZOOM = 0.3;
-/** A large glow's haze reaches this many times its radius, washing the ground around it. */
 
 const yardKeyOf = (w: Workshop) => `${w.project}|${w.plot.x}|${w.plot.y}|${w.tier}|${w.building}`;
 
@@ -272,6 +271,14 @@ function drawNight(ctx: Ctx, size: Size, light: Light) {
   ctx.globalAlpha = 1;
 }
 
+function grade(ctx: Ctx, size: Size, { top, bottom }: Grade) {
+  const g = ctx.createLinearGradient(0, 0, 0, size.height);
+  g.addColorStop(0, top);
+  g.addColorStop(1, bottom);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size.width, size.height);
+}
+
 export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view: View): Picks {
   const { size, dpr, camera, light } = view;
   const zoom = camera.zoom;
@@ -294,7 +301,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
 
   const now = state.now ?? Date.now();
   const frame = groundFrame(bounds);
-  const key = `${radius}|${village.rings}|${village.workshops.map((w) => `${w.plot.x.toFixed(2)},${w.plot.y.toFixed(2)},${w.tier}`).join(";")}|${village.outskirts.x.toFixed(2)}`;
+  const key = `${radius}|${village.rings}|${village.workshops.map((w) => `${w.plot.x.toFixed(2)},${w.plot.y.toFixed(2)},${w.tier},${w.building}`).join(";")}|${village.outskirts.x.toFixed(2)}`;
   if (scenery?.key !== key) {
     const network = roadsOf(village);
     const roads: [Pt, Pt][] = [...network.footpaths, ...network.trails].map(([a, b]) => [[a.x, a.y], [b.x, b.y]]);
@@ -412,12 +419,12 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     if (lod || styleFor(workshop).kind === "hall") continue;
     const crew = village.apprentices.filter((a) => a.place === "workshop" && a.project === workshop.project).length;
     const mouth = chimneyMouth(f, f.x + f.w * 0.78, f.y + f.d * 0.3);
-    items.push({ depth: buildingDepth(workshop) + 0.5, draw: () => drawSmoke(ctx, mouth, now, f.x * 0.37 + f.y * 0.11, crew > 0 ? 8 : 5, false, lit ? light.night : 0) });
+    items.push({ depth: buildingDepth(workshop) + 0.5, draw: () => drawSmoke(ctx, mouth, now, f.x * 0.37 + f.y * 0.11, crew > 0 ? 8 : 5, false, lit ? light.night : 0, 1 - light.night) });
   }
   plazaProps(now).forEach(stand);
   if (!lod) {
     const mouth = ovenMouth();
-    items.push({ depth: OVEN.x + OVEN.y + OVEN.d + 0.5, draw: () => drawSmoke(ctx, mouth, now, 0.43, 7, false, lit ? light.night : 0) });
+    items.push({ depth: OVEN.x + OVEN.y + OVEN.d + 0.5, draw: () => drawSmoke(ctx, mouth, now, 0.43, 7, false, lit ? light.night : 0, 1 - light.night) });
     if (lit) glows.push({ at: iso(OVEN.x + OVEN.w * 0.4, OVEN.y + OVEN.d, 5), radius: 46 });
   }
   if (forgeCrew.length > 0) {
@@ -429,7 +436,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
       if (!lod) {
         for (const c of FORGE_CHIMNEYS) {
           const mouth = chimneyMouth(FORGE_BODY, c.x, c.y);
-          items.push({ depth: forgeDepth + 0.5, draw: () => drawSmoke(ctx, mouth, now, c.y * 0.21, 9, true, lit ? light.night : 0) });
+          items.push({ depth: forgeDepth + 0.5, draw: () => drawSmoke(ctx, mouth, now, c.y * 0.21, 9, true, lit ? light.night : 0, 1 - light.night) });
         }
       }
       casters.push({ kind: "box", x, y, w, d, reach: (FORGE_BODY.H + FORGE_BODY.rh * 0.7) / 40 });
@@ -549,17 +556,14 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     ctx.fillRect(0, 0, size.width, size.height);
     ctx.globalCompositeOperation = "source-over";
   }
+  const day = dayGrade(light.night);
+  // Under the clouds, as in the prototype: the clouds were tuned against an ungraded day.
+  if (day) grade(ctx, size, day);
   // Clouds sit above the village's dusk haze, lit straight by the low sun: under the tint they turn to smoke.
   const sky = { layer: view.clouds, width: size.width, height: size.height, world: [zoom, 0, 0, zoom, world.e / dpr, world.f / dpr] as const };
   drawCloudBodies(ctx, sky, scenery.ambient.clouds, seconds, radius, light, zoom, visible);
   const finish = nightFinish(light.night);
-  if (finish) {
-    const grade = ctx.createLinearGradient(0, 0, 0, size.height);
-    grade.addColorStop(0, finish.top);
-    grade.addColorStop(1, finish.bottom);
-    ctx.fillStyle = grade;
-    ctx.fillRect(0, 0, size.width, size.height);
-  }
+  if (finish) grade(ctx, size, finish);
   if (lit) {
     const n = light.night;
     const bugs = lod ? [] : scenery.ambient.fireflies.map((f) => fireflyAt(f, still ? 0 : seconds)).filter((f) => f.k >= 0.25 && visible(iso(f.x, f.y, f.z)));
@@ -602,11 +606,11 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     spot(iso(0, 0, 18), 70, 0.22 * n, "255,190,110", 0.55);
     ctx.globalCompositeOperation = "source-over";
   }
-  if (finish) {
+  {
     const { width, height } = size;
     const rim = ctx.createRadialGradient(width / 2, height / 2, Math.min(width, height) * 0.45, width / 2, height / 2, Math.max(width, height) * 0.78);
     rim.addColorStop(0, "rgba(10,6,3,0)");
-    rim.addColorStop(1, `rgba(10,6,3,${finish.vignette})`);
+    rim.addColorStop(1, `rgba(10,6,3,${vignetteAt(light.night)})`);
     ctx.fillStyle = rim;
     ctx.fillRect(0, 0, width, height);
   }

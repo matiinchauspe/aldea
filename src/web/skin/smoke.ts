@@ -14,8 +14,9 @@ export function chimneyMouth(f: Footprint, cx: number, cy: number): Pt {
 /**
  * Puffs are a pure function of the clock, so a frame allocates nothing and a pause freezes them.
  * `warm` is how much lantern light reaches the plume: at night a plume would otherwise vanish into the dark grass.
+ * `day` shades each puff's underside: a flat pale puff is lost against the pale cobbles in full sun.
  */
-export function drawSmoke(ctx: Ctx, mouth: Pt, now: number, seed: number, puffs: number, dark: boolean, warm = 0) {
+export function drawSmoke(ctx: Ctx, mouth: Pt, now: number, seed: number, puffs: number, dark: boolean, warm = 0, day = 0) {
   const body = dark ? "#6a645d" : "#e4e1da";
   const rim = dark ? "rgba(30,26,22,.55)" : "rgba(60,54,48,.55)";
   for (let i = 0; i < puffs; i++) {
@@ -32,6 +33,18 @@ export function drawSmoke(ctx: Ctx, mouth: Pt, now: number, seed: number, puffs:
     ctx.lineWidth = 1.2;
     ctx.strokeStyle = rim;
     ctx.stroke();
+    if (day > 0 && !dark) {
+      ctx.save();
+      ctx.clip();
+      ctx.globalAlpha = alpha * day;
+      ctx.beginPath();
+      ctx.arc(x + r * 0.3, y + r * 0.45, r * 0.85, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(96,90,84,.42)";
+      ctx.fill();
+      ctx.restore();
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+    }
     if (warm > 0) {
       ctx.globalAlpha = alpha * warm * 0.55 * (1 - k);
       ctx.fillStyle = "#ffb460";

@@ -3,10 +3,12 @@ import type { Village } from "../../model/village";
 import { noise } from "./colors";
 import type { GroundFrame } from "./ground";
 import { iso, type Pt } from "./iso";
-import { entrance, keepClear } from "./layout";
+import { FORGE_BODY, footprintOf, keepClear, type Footprint } from "./layout";
 import { roadsOf } from "./roads";
 
 const SOIL_DEPTH = 34;
+/** How deep the forest runs in from the island's edge, in tiles. */
+const FOREST_BAND = 9;
 const GRASS = ["#7ba84d", "#70a046", "#5f8c3b"];
 const LEAF = ["#2f6127", "#3b7631", "#4a8a3c", "#5c9c48"];
 const FLOWERS = ["#fff7d6", "#ffd84a", "#f29bb5", "#c6b6ff", "#ff9a6b"];
@@ -129,8 +131,13 @@ export function paintGround(ctx: Ctx, frame: GroundFrame, radius: number, villag
     ellipse(ctx, [px, py], r, r * 0.5, "rgba(196,178,110,.20)");
     for (let j = 0; j < 8; j++) ellipse(ctx, [px + (noise(i * 11 + j) - 0.5) * r * 1.4, py + (noise(i * 13 + j) - 0.5) * r * 0.7], 2 + noise(i + j * 3) * 3, 1.2 + noise(i + j * 5) * 1.5, "rgba(205,190,125,.35)");
   }
+  for (let i = 0; i < 1400 * area; i++) {
+    const x = (noise(i + 11000) * 2 - 1) * R;
+    const y = (noise(i * 1.37 + 11500) * 2 - 1) * R;
+    if (R - Math.max(Math.abs(x), Math.abs(y)) < FOREST_BAND) ellipse(ctx, iso(x, y), 20, 10, "rgba(28,52,18,.22)");
+  }
   for (let i = 0; i < 700 * area; i++) ellipse(ctx, at(i + 2000), 5 + noise(i) * 8, 2.5 + noise(i + 7) * 4, "rgba(45,85,30,.16)");
-  const tufts = Math.min(14000, 6500 * area);
+  const tufts = Math.min(30000, 9000 * area);
   const blades = ["#5a8636", "#86b558", "#6c9a42", "#9bc067"];
   ctx.lineWidth = 1;
   for (let i = 0; i < tufts; i++) {
@@ -160,7 +167,49 @@ export function paintGround(ctx: Ctx, frame: GroundFrame, radius: number, villag
   ctx.restore();
   polygon(ctx, top, "rgba(0,0,0,0)", "#4c7a2c", 3);
 
+  paintGrounding(ctx, village, frame.scale);
   paintForest(ctx, R, village);
+}
+
+const plot = (f: Pick<Footprint, "x" | "y" | "w" | "d">, pad: number): Pt[] => [
+  iso(f.x - pad, f.y - pad),
+  iso(f.x + f.w + pad, f.y - pad),
+  iso(f.x + f.w + pad, f.y + f.d + pad),
+  iso(f.x - pad, f.y + f.d + pad),
+];
+
+/** What sits a building on the ground rather than floating over it: soft contact shade, worn yard, a plinth, flower boxes. */
+function paintGrounding(ctx: Ctx, village: Village, scale: number) {
+  const homes = village.workshops.filter((w) => !w.inForge);
+  const bodies: Footprint[] = homes.map(footprintOf);
+  if (village.workshops.some((w) => w.inForge)) bodies.push(FORGE_BODY);
+  ctx.save();
+  // The filter blurs in canvas pixels, so it follows the bake's scale to stay the prototype's 6 world pixels.
+  ctx.filter = `blur(${6 * scale}px)`;
+  for (const f of bodies) polygon(ctx, plot(f, 0.35), "rgba(20,25,10,.32)");
+  ctx.restore();
+  for (const f of homes.map(footprintOf)) {
+    const right = f.x + f.w + 0.7;
+    ellipse(ctx, iso(right + 0.4, f.y + f.d * 0.35), 34, 16, "rgba(130,100,60,.38)");
+    ellipse(ctx, iso(right + 0.3, f.y + f.d * 0.85), 30, 14, "rgba(130,100,60,.38)");
+    ellipse(ctx, iso(f.x - 0.9, f.y + f.d * 0.55), 24, 11, "rgba(130,100,60,.30)");
+  }
+  for (const f of bodies) polygon(ctx, plot(f, 0.15), "#8b7e6b", "rgba(0,0,0,.25)");
+  for (const w of homes) {
+    if (w.tier === "cabin") continue;
+    const f = footprintOf(w);
+    const mid = f.x + f.w / 2;
+    let seed = Math.round(f.x * 97 + f.y * 31);
+    for (const [u0, u1] of [[f.x + 0.15, mid - 0.55], [mid + 0.55, f.x + f.w - 0.15]] as const) {
+      if (u1 - u0 < 0.4) continue;
+      polygon(ctx, [iso(u0, f.y + f.d + 0.14), iso(u1, f.y + f.d + 0.14), iso(u1, f.y + f.d + 0.52), iso(u0, f.y + f.d + 0.52)], "#5a3d26", "rgba(0,0,0,.25)");
+      for (let k = 0; k < (u1 - u0) * 10; k++) {
+        const q = iso(u0 + noise(seed++) * (u1 - u0), f.y + f.d + 0.2 + noise(seed++) * 0.28);
+        ellipse(ctx, q, 1.4, 0.7, "#3f7a2f");
+        ellipse(ctx, [q[0], q[1] - 1.6], 1.6, 1.3, FLOWERS[Math.floor(noise(seed++) * FLOWERS.length)]!);
+      }
+    }
+  }
 }
 
 function paintForest(ctx: Ctx, R: number, village: Village) {
@@ -178,7 +227,7 @@ function paintForest(ctx: Ctx, R: number, village: Village) {
       const x = gx + (noise(n) - 0.5) * step;
       const y = gy + (noise(n + 1) - 0.5) * step;
       const edge = R - Math.max(Math.abs(x), Math.abs(y));
-      const density = edge < 9 ? 0.85 : 0.03;
+      const density = edge < FOREST_BAND ? 0.85 : 0.03;
       if (noise(n + 2) > density) continue;
       if (clear.some((b) => x > b.x0 && x < b.x1 && y > b.y0 && y < b.y1)) continue;
       if (roads.some(([p, q]) => distToSegment(x, y, p, q) < 2.2)) continue;
