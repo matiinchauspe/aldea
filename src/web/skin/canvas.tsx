@@ -1,10 +1,10 @@
 import { useEffect, useRef, type PointerEvent } from "react";
 import { t, type Lang } from "../../i18n";
 import type { Apprentice, Village, Workshop } from "../../model/village";
-import { clampCamera, fitCamera, openingCamera, panBy, zoomAt, type Camera, type Size } from "./camera";
+import { clampCamera, fitCamera, minZoom, openingCamera, panBy, zoomAt, type Camera, type Size } from "./camera";
 import { hourOf, skyAt } from "./daylight";
 import { GroundBake } from "./ground";
-import { apprenticeSpots, destinationOf, entrance, footprintOf, islandRadius, islandTop, villageBounds } from "./layout";
+import { apprenticeSpots, destinationOf, entrance, footprintOf, islandBounds, islandRadius } from "./layout";
 import { colorOf } from "./buildings";
 import { iso } from "./iso";
 import { roadsOf } from "./roads";
@@ -109,9 +109,10 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, selecte
   const drag = useRef<{ x: number; y: number; moved: boolean } | undefined>(undefined);
   const request = useRef<() => void>(() => {});
 
+  const islandOf = (village: Village) => islandBounds(islandRadius(village));
   const settle = (camera: Camera) => {
     const state = live.current;
-    return clampCamera(camera, islandTop(islandRadius(state.village)), state.size);
+    return clampCamera(camera, islandOf(state.village), state.size);
   };
   // Under reduced motion a flight is a jump: the same destination, with nothing in between.
   const flyTo = (x: number, y: number) => {
@@ -132,14 +133,14 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, selecte
       const state = live.current;
       if (!state.camera) return;
       state.flight = undefined;
-      state.camera = settle(zoomAt(state.camera, factor, state.size.width / 2, state.size.height / 2, state.size));
+      state.camera = settle(zoomAt(state.camera, factor, state.size.width / 2, state.size.height / 2, state.size, minZoom(islandOf(state.village), state.size)));
       request.current();
     },
     fit: () => {
       const state = live.current;
       if (state.size.width === 0) return;
       state.flight = undefined;
-      state.camera = settle(fitCamera(villageBounds(state.village), state.size));
+      state.camera = settle(fitCamera(islandOf(state.village), state.size));
       request.current();
     },
   };
@@ -167,7 +168,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, selecte
 
       const { village: current } = state;
       if (!state.camera || (state.hasVillage && !state.fitted)) {
-        state.camera = openingCamera(OPENING_AT, islandTop(islandRadius(current)), size);
+        state.camera = openingCamera(OPENING_AT, islandOf(current), size);
         state.fitted = state.hasVillage;
       }
       const now = Date.now();
@@ -258,7 +259,9 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, selecte
       if (!state.camera) return;
       state.flight = undefined;
       const box = canvas.getBoundingClientRect();
-      state.camera = settle(zoomAt(state.camera, WHEEL_STEP ** -event.deltaY, event.clientX - box.left, event.clientY - box.top, state.size));
+      state.camera = settle(
+        zoomAt(state.camera, WHEEL_STEP ** -event.deltaY, event.clientX - box.left, event.clientY - box.top, state.size, minZoom(islandOf(state.village), state.size)),
+      );
       schedule();
     };
     canvas.addEventListener("wheel", onWheel, { passive: false });

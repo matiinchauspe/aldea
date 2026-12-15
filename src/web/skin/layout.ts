@@ -2,8 +2,7 @@ import type { Apprentice, Tier, Village, Workshop } from "../../model/village";
 import type { Work } from "../../model/gathering";
 import { stateOf } from "../../model/states";
 import { hash } from "./colors";
-import type { Diamond } from "./camera";
-import { iso, TH, TW, type Rect } from "./iso";
+import { iso, type Rect } from "./iso";
 
 export type StyleKey = "house" | "mill" | "tower" | "barn" | "hall" | "forge";
 export type Roof = "gableX" | "gableY" | "pyramid";
@@ -170,13 +169,6 @@ export function islandBounds(radius: number): Rect {
   return { minX: left[0], maxX: right[0], minY: iso(-radius, -radius)[1], maxY: iso(radius, radius)[1] + SOIL_DEPTH };
 }
 
-/** Half a tile in from the rim, so the grass's edge stroke never shows either. */
-const RIM = 0.5;
-
-export function islandTop(radius: number): Diamond {
-  return { cx: 0, cy: 0, halfW: (radius - RIM) * TW, halfH: (radius - RIM) * TH };
-}
-
 export function entrance(village: Village): { x: number; y: number } {
   const radius = islandRadius(village) - 5;
   return { x: radius * Math.SQRT1_2, y: radius * Math.SQRT1_2 };
@@ -209,26 +201,4 @@ export function keepClear(village: Village): { x0: number; y0: number; x1: numbe
     boxes.push({ x0: FORGE_YARD.x0 - 1, y0: FORGE_YARD.y0 - 1, x1: FORGE_YARD.x1 + 1, y1: FORGE_YARD.y1 + 1 });
   }
   return boxes;
-}
-
-/** The camera's first framing: every plot, the Square and the sign, not the whole island. */
-export function villageBounds(village: Village): Rect {
-  const xs: number[] = [];
-  const ys: number[] = [];
-  const reach = (x: number, y: number) => {
-    for (const [px, py] of [iso(x - 3, y - 3), iso(x + 3, y + 3), iso(x - 3, y + 4), iso(x + 3, y - 3, 100)]) {
-      xs.push(px);
-      ys.push(py);
-    }
-  };
-  reach(0, 0);
-  const gate = entrance(village);
-  reach(gate.x, gate.y);
-  reach(village.outskirts.x, village.outskirts.y);
-  for (const w of village.workshops) reach(w.plot.x, w.plot.y);
-  if (village.workshops.some((w) => w.inForge)) {
-    reach(FORGE_YARD.x0, FORGE_YARD.y0);
-    reach(FORGE_YARD.x1, FORGE_YARD.y1);
-  }
-  return { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
 }
