@@ -390,6 +390,9 @@ export function floor(ctx: Ctx, f: Footprint, style: Style) {
     ctx.strokeStyle = "rgba(70,40,15,.35)";
     ctx.lineWidth = 1;
     for (let yy = y + 0.28; yy < y + d; yy += 0.28) seg(ctx, iso(x, yy), iso(x + w, yy));
+    for (let j = 0; j < d / 0.28; j++) {
+      for (let xx = x + noise(j + x) * 1.5; xx < x + w; xx += 1.5) seg(ctx, iso(xx, y + j * 0.28), iso(xx, y + (j + 1) * 0.28));
+    }
     ctx.stroke();
     ctx.restore();
   }
@@ -476,8 +479,9 @@ function desk(ctx: Ctx, dx: number, dy: number, screen: Screen, seconds: number)
   ellipse(ctx, mx, my, 2.5, 1.5, "#f2efe8");
 }
 
-function deskSpots(f: Footprint): Pt[] {
+function deskSpots(f: Footprint, style: Style): Pt[] {
   const { x, y, w, d } = f;
+  if (style.kind === "tower") return [[x + 1, y + 1], [x + 1, y + Math.max(1.6, d - 0.85)]];
   const cols = [x + 0.95, x + 0.95 + Math.max(0.9, Math.min(1.75, w - 2.1))];
   const rows = [y + d * 0.33, y + d * 0.72];
   return [
@@ -490,7 +494,7 @@ function deskSpots(f: Footprint): Pt[] {
 
 /** Each lit screen's glow, at the screen's middle, as RGB for the additive glow pass. */
 export function screenGlows(workshop: Workshop, desks: readonly Screen[]): { at: Pt; rgb: string }[] {
-  return deskSpots(footprintOf(workshop)).flatMap(([dx, dy], i) => {
+  return deskSpots(footprintOf(workshop), styleFor(workshop)).flatMap(([dx, dy], i) => {
     const rgb = screenGlow(desks[i] ?? "off");
     return rgb ? [{ at: lp(iso(dx - 0.24, dy - 0.19, 16.5), iso(dx - 0.24, dy + 0.19, 24.5), 0.5), rgb }] : [];
   });
@@ -510,7 +514,7 @@ function interior(ctx: Ctx, f: Footprint, style: Style, inside: Inside | undefin
     { depth: x + y + 0.8, draw: () => shelves(ctx, f) },
     { depth: x + w + y, draw: () => plant(ctx, x + w - 0.35, y + 0.35) },
   ];
-  deskSpots(f)
+  deskSpots(f, style)
     .slice(0, DESKS)
     .forEach(([dx, dy], i) => items.push({ depth: dx + dy, draw: () => desk(ctx, dx, dy, inside?.desks[i] ?? "off", seconds) }));
   items.sort((a, b) => a.depth - b.depth).forEach((item) => item.draw());
