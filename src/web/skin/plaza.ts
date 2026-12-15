@@ -9,7 +9,7 @@ import type { Prop } from "./props";
 
 type Ctx = CanvasRenderingContext2D;
 
-export const FOUNTAIN_REACH = 0.85;
+export const FOUNTAIN_REACH = 1.1;
 export const WELL_AT = { x: -4.1, y: -1.1 };
 /** The one spot near the Square clear of lanes, trails and plots, so it sits off the MARKET label. */
 export const STALL = { x: -2.5, y: 2.6, w: 1.6, d: 1.0 };
@@ -24,37 +24,44 @@ function cylinder(ctx: Ctx, px: number, py: number, rx: number, ry: number, h: n
 
 function drawFountain(ctx: Ctx, now: number) {
   const [px, py] = iso(0, 0);
-  ellipse(ctx, px + 2, py + 2, 31, 15, "rgba(0,0,0,.22)");
-  cylinder(ctx, px, py, 28, 14, 9, "#b3ab97", "#7d745f");
-  ellipse(ctx, px, py - 9, 23.5, 11.5, "#5ea6d0");
-  ellipse(ctx, px, py - 9, 23.5, 11.5, "rgba(255,255,255,.12)");
   const t = now / 1000;
-  ctx.lineWidth = 1.2;
-  for (let i = 0; i < 2; i++) {
-    const k = (t * 0.5 + i / 2) % 1;
-    ctx.globalAlpha = 0.5 * (1 - k);
-    ctx.strokeStyle = "#e6f4fb";
+  ellipse(ctx, px, py + 3, 50, 25, "rgba(0,0,0,.18)");
+  ellipse(ctx, px, py, 48, 24, "#8f8576");
+  ellipse(ctx, px, py - 5, 48, 24, "#b3a895");
+  ellipse(ctx, px, py - 5, 41, 20, "#80766a");
+  const water = ctx.createRadialGradient(px - 8, py - 8, 4, px, py - 5, 40);
+  water.addColorStop(0, "#8cc8f0");
+  water.addColorStop(1, "#3d84c4");
+  ctx.fillStyle = water;
+  ctx.beginPath();
+  ctx.ellipse(px, py - 6, 39, 19, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.lineWidth = 1.3;
+  for (let i = 0; i < 3; i++) {
+    const k = (t * 0.5 + i / 3) % 1;
+    ctx.strokeStyle = `rgba(255,255,255,${0.55 * (1 - k)})`;
     ctx.beginPath();
-    ctx.ellipse(px, py - 9, 5 + k * 17, 2.5 + k * 8.4, 0, 0, Math.PI * 2);
+    ctx.ellipse(px, py - 6, 6 + k * 32, 3 + k * 15, 0, 0, Math.PI * 2);
     ctx.stroke();
   }
-  ctx.globalAlpha = 1;
-  cylinder(ctx, px, py - 9, 5, 2.5, 20, "#c4bca8", "#8d8470");
-  cylinder(ctx, px, py - 29, 12, 6, 4, "#b3ab97", "#7d745f");
-  ellipse(ctx, px, py - 33, 9.5, 4.6, "#6fb4d8");
-  ctx.strokeStyle = "rgba(220,240,250,.8)";
-  ctx.lineWidth = 2.2;
+  ctx.fillStyle = "#a89e8e";
+  ctx.fillRect(px - 4, py - 34, 8, 28);
+  ctx.fillStyle = "rgba(0,0,0,.15)";
+  ctx.fillRect(px, py - 34, 4, 28);
+  ellipse(ctx, px, py - 34, 14, 6, "#b8ad9a");
+  ellipse(ctx, px, py - 35, 11, 4.5, "#6fb0e0");
+  ctx.fillStyle = "#c9e6ff";
   ctx.beginPath();
-  ctx.moveTo(px, py - 33);
-  ctx.lineTo(px, py - 46 - Math.sin(t * 3) * 1.5);
-  ctx.stroke();
+  ctx.arc(px, py - 41 + Math.sin(t * 7), 3.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "rgba(220,240,250,.75)";
   ctx.lineWidth = 1.1;
   ctx.beginPath();
   for (let i = 0; i < 6; i++) {
     const side = i % 2 ? 1 : -1;
-    const reach = 5 + (i >> 1) * 2.4;
-    ctx.moveTo(px, py - 46);
-    ctx.quadraticCurveTo(px + side * reach * 0.7, py - 50, px + side * reach, py - 33);
+    const reach = 7 + (i >> 1) * 4;
+    ctx.moveTo(px, py - 42);
+    ctx.quadraticCurveTo(px + side * reach * 0.7, py - 50, px + side * reach, py - 36);
   }
   ctx.stroke();
 }
@@ -99,7 +106,7 @@ function drawStall(ctx: Ctx, now: number) {
 export function plazaProps(now: number): Prop[] {
   const f = FOUNTAIN_REACH;
   return [
-    { depth: 0.3, draw: (ctx) => drawFountain(ctx, now), foot: { x0: -f, y0: -f, x1: f, y1: f }, cast: { kind: "blob", x: 0, y: 0, reach: 0.9, half: 22 } },
+    { depth: 0.3, draw: (ctx) => drawFountain(ctx, now), foot: { x0: -f, y0: -f, x1: f, y1: f }, cast: { kind: "blob", x: 0, y: 0, reach: 1.1, half: 40 } },
     { depth: WELL_AT.x + WELL_AT.y, draw: drawWell, foot: { x0: WELL_AT.x - 0.6, y0: WELL_AT.y - 0.6, x1: WELL_AT.x + 0.6, y1: WELL_AT.y + 0.6 }, cast: { kind: "blob", x: WELL_AT.x, y: WELL_AT.y, reach: 0.9, half: 14 } },
     {
       depth: STALL.x + STALL.y + STALL.d,

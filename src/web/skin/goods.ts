@@ -118,3 +118,105 @@ export function stall(ctx: Ctx, x: number, y: number, w: number, d: number, stri
   }
   fp(ctx, [iso(x - 0.12, y + d + 0.15, 36), iso(x + w + 0.12, y + d + 0.15, 36), iso(x + w + 0.12, y + d + 0.15, 32), iso(x - 0.12, y + d + 0.15, 32)], "#9a2f24");
 }
+
+export function flowerbed(ctx: Ctx, x: number, y: number) {
+  const [px, py] = iso(x, y);
+  ellipse(ctx, px, py, 17, 7, "#6b4a2c");
+  ellipse(ctx, px, py - 1, 15, 6, "#4a8a3c");
+  const palette = ["#e8506a", "#f2c14e", "#f4efe6", "#b06ad8"];
+  for (let i = 0; i < 9; i++) {
+    const a = i * 2.4;
+    const fx = px + Math.cos(a) * (3 + (i % 3) * 4);
+    const fy = py - 2 + Math.sin(a) * (1.5 + (i % 3) * 1.6);
+    ctx.strokeStyle = "#2f6127";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(fx, fy);
+    ctx.lineTo(fx, fy - 4);
+    ctx.stroke();
+    ellipse(ctx, fx, fy - 5, 1.9, 1.9, palette[i % palette.length]!);
+  }
+}
+
+export function chopBlock(ctx: Ctx, x: number, y: number) {
+  const [px, py] = iso(x, y);
+  ellipse(ctx, px + 1, py, 7, 3, "rgba(0,0,0,.25)");
+  ctx.fillStyle = "#6b4426";
+  ctx.fillRect(px - 5, py - 9, 10, 9);
+  ellipse(ctx, px, py - 9, 5, 2.5, "#d9b27a");
+  ctx.strokeStyle = "#5a3b24";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(px + 1, py - 10);
+  ctx.lineTo(px + 9, py - 22);
+  ctx.stroke();
+  ctx.fillStyle = "#8d949b";
+  ctx.beginPath();
+  ctx.moveTo(px + 7, py - 21);
+  ctx.lineTo(px + 14, py - 19);
+  ctx.lineTo(px + 10, py - 14);
+  ctx.closePath();
+  ctx.fill();
+}
+
+export function bench(ctx: Ctx, x: number, y: number) {
+  const [px, py] = iso(x, y);
+  ellipse(ctx, px, py + 1, 15, 4.5, "rgba(0,0,0,.22)");
+  solid(ctx, x - 0.55, y - 0.12, 7, 1.1, 0.24, 3, "#9a6e42");
+  solid(ctx, x - 0.5, y - 0.1, 0, 0.1, 0.2, 7, "#6b4a2c");
+  solid(ctx, x + 0.4, y - 0.1, 0, 0.1, 0.2, 7, "#6b4a2c");
+}
+
+export function sapling(ctx: Ctx, x: number, y: number) {
+  const [px, py] = iso(x, y);
+  ellipse(ctx, px + 2, py, 10, 4, "rgba(10,25,5,.28)");
+  ctx.fillStyle = "#6b4426";
+  ctx.fillRect(px - 1.8, py - 16, 3.6, 16);
+  ellipse(ctx, px - 5, py - 20, 8, 7, "#2f6127");
+  ellipse(ctx, px + 5, py - 22, 8, 7, "#3b7631");
+  ellipse(ctx, px, py - 27, 8.5, 7.5, "#4a8a3c");
+}
+
+export function washLine(ctx: Ctx, x: number, y: number) {
+  const a = iso(x - 0.6, y, 0);
+  const b = iso(x + 0.6, y, 0);
+  ctx.strokeStyle = "#6b4a2c";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (const p of [a, b]) {
+    ctx.moveTo(p[0], p[1]);
+    ctx.lineTo(p[0], p[1] - 24);
+  }
+  ctx.stroke();
+  ctx.strokeStyle = "rgba(60,40,15,.6)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(a[0], a[1] - 22);
+  ctx.quadraticCurveTo((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - 17, b[0], b[1] - 22);
+  ctx.stroke();
+  const cloth = ["#e8506a", "#f4efe6", "#5ea6d0"];
+  for (let i = 0; i < 3; i++) {
+    const t = 0.22 + i * 0.28;
+    const cx = a[0] + (b[0] - a[0]) * t;
+    const cy = a[1] + (b[1] - a[1]) * t - 21 + Math.sin(t * Math.PI) * 4.5;
+    ctx.fillStyle = cloth[i]!;
+    ctx.fillRect(cx - 3, cy, 6, 9 - i);
+  }
+}
+
+export function ladderRack(ctx: Ctx, x: number, y: number) {
+  const [px, py] = iso(x, y);
+  ellipse(ctx, px, py + 1, 11, 3.5, "rgba(0,0,0,.2)");
+  ctx.strokeStyle = "#8a6a46";
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  for (const dx of [-5, 5]) {
+    ctx.moveTo(px + dx, py);
+    ctx.lineTo(px + dx + 4, py - 26);
+  }
+  for (let i = 1; i < 5; i++) {
+    ctx.moveTo(px - 5 + i * 0.7, py - i * 5.2);
+    ctx.lineTo(px + 5 + i * 0.7, py - i * 5.2);
+  }
+  ctx.stroke();
+}

@@ -101,7 +101,7 @@ export function outskirtsSpot(at: { x: number; y: number }, index: number): { x:
 export function squareSpot(index: number): { x: number; y: number } {
   const col = index % 6;
   const row = Math.floor(index / 6);
-  return { x: -1.8 + col * 0.7, y: 1 + row * 0.65 + (col % 2) * 0.3 };
+  return { x: -1.8 + col * 0.7, y: 1.45 + row * 0.65 + (col % 2) * 0.3 };
 }
 
 /** The scene and the camera both read this, so they never disagree. */

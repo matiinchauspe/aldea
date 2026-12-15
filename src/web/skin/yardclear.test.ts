@@ -5,7 +5,7 @@ import { overflowFor, pocketsFor } from "../../model/pockets";
 import { ambientPlan } from "./ambient";
 import { FORGE_BODY, footprintOf, keepClear, standingSpot } from "./layout";
 import { plazaProps } from "./plaza";
-import { forgeProps, yardProps, type Prop } from "./props";
+import { forgePlan, yardPlan, type Foot, type Prop } from "./props";
 import { keepOffOf, postsOf, strokesOf } from "./roads";
 
 type Rect = { x0: number; y0: number; x1: number; y1: number };
@@ -57,6 +57,12 @@ function nearest(r: Rect, line: readonly Pt[]): number {
   return best;
 }
 
+/** What the yards must keep off before any of them is placed: the Square's props and the piers. */
+function groundTaken(v: Village): Foot[] {
+  const piers = ambientPlan({ radius: 20, roads: strokesOf(v).map(([a, b]) => [[a[0], a[1]], [b[0], b[1]]]), clear: keepClear(v), yards: [], burrows: [], ponds: pocketsFor(v.rings).filter((p) => p.kind === "pond"), overflowPond: overflowFor("pond", v.rings) }).piers;
+  return [...plazaProps(0).flatMap((p) => (p.foot ? [p.foot] : [])), ...piers.map((p) => ({ x0: Math.min(p.x0, p.x1), x1: Math.max(p.x0, p.x1), y0: Math.min(p.y0, p.y1), y1: Math.max(p.y0, p.y1) }))];
+}
+
 function offenders(v: Village): string[] {
   const strokes = strokesOf(v);
   const keepOff = keepOffOf(v);
@@ -65,12 +71,14 @@ function offenders(v: Village): string[] {
   if (v.workshops.some((w) => w.inForge)) bodies.push({ name: "the Forge", rect: rectOf(FORGE_BODY) });
 
   const owned: { name: string; prop: Prop; own?: string; roadsOk?: boolean }[] = [];
-  for (const w of v.workshops) if (!w.inForge) for (const prop of yardProps(w, keepOff)) owned.push({ name: `${w.project} yard`, prop, own: w.project });
-  if (v.workshops.some((w) => w.inForge)) for (const prop of forgeProps(keepOff)) owned.push({ name: "forge yard", prop, own: "the Forge" });
+  const taken = groundTaken(v);
+  for (const w of v.workshops) if (!w.inForge) for (const prop of yardPlan(w, keepOff, taken).props) owned.push({ name: `${w.project} yard`, prop, own: w.project });
+  if (v.workshops.some((w) => w.inForge)) for (const prop of forgePlan(keepOff, taken).props) owned.push({ name: "forge yard", prop, own: "the Forge" });
   // The avenue, two lanes and a trail run into the fountain by design, so only the well and the stall keep off roads.
   plazaProps(0).forEach((prop, i) => owned.push({ name: "square", prop, roadsOk: i === 0 }));
 
   const bad: string[] = [];
+  owned.forEach((a, i) => owned.slice(i + 1).forEach((b) => { if (a.prop.foot && b.prop.foot && overlap(a.prop.foot, b.prop.foot, 0)) bad.push(`${a.name} and ${b.name} props overlap`); }));
   owned.forEach(({ name, prop, own, roadsOk }, n) => {
     const foot = prop.foot;
     if (!foot) {
@@ -81,7 +89,7 @@ function offenders(v: Village): string[] {
     for (const body of bodies) if (body.name !== own && overlap(foot, body.rect, 0.05)) bad.push(`${name} prop ${n} in ${body.name}`);
     for (const w of v.workshops) {
       if (w.inForge) continue;
-      for (let i = 0; i < 6; i++) if (inside(pt(standingSpot(w, i)), foot, 0.35)) bad.push(`${name} prop ${n} on ${w.project} spot ${i}`);
+      for (let i = 0; i < 6; i++) if (nearest(foot, [pt(standingSpot(w, i)), pt(standingSpot(w, i))]) < 0.35) bad.push(`${name} prop ${n} on ${w.project} spot ${i}`);
     }
   });
 
@@ -116,6 +124,28 @@ describe("yard props, posts and the Square", () => {
   for (const [name, commits] of [["Cabins", 0], ["Houses", 300], ["Halls", 2000]] as const) {
     test(`nothing new sits on a road, a building or a standing spot when every project is a ${name.slice(0, -1)}`, () => {
       for (const n of [6, 15, 40, 60]) expect({ n, bad: offenders(city(n, commits)) }).toEqual({ n, bad: [] });
+    });
+  }
+});
+
+/** The prototype gives every yard a barrel, a crate and a stock pile; a richer tier must never end up thinner. */
+const MIN_PER_YARD = { cabin: 4, house: 8, hall: 12 } as const;
+/** A pinched Hall yard in the inner rings may have no ground left for its last prop; that share is the most a city may lose. */
+const LAST_RESORT = { cabin: 0, house: 0, hall: 0.02 } as const;
+
+describe("yard density", () => {
+  for (const [tier, commits] of [["cabin", 0], ["house", 300], ["hall", 2000]] as const) {
+    test(`relocation keeps every ${tier} yard at its density in cities of every size`, () => {
+      for (const n of [6, 15, 40, 60]) {
+        const v = city(n, commits);
+        const keepOff = keepOffOf(v);
+        const taken = groundTaken(v);
+        const counts = v.workshops.filter((w) => !w.inForge).map((w) => ({ project: w.project, ...(({ props, dropped }) => ({ n: props.length, dropped }))(yardPlan(w, keepOff, taken)) }));
+        expect({ n, thin: counts.filter((c) => c.n < MIN_PER_YARD[tier]) }).toEqual({ n, thin: [] });
+        const dropped = counts.reduce((sum, c) => sum + c.dropped, 0);
+        const placed = counts.reduce((sum, c) => sum + c.n, 0);
+        expect({ n, tooMany: dropped > placed * LAST_RESORT[tier] }).toEqual({ n, tooMany: false });
+      }
     });
   }
 });

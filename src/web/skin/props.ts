@@ -2,7 +2,7 @@ import type { Workshop } from "../../model/village";
 import { ellipse, fp, seg, solid } from "./buildings";
 import { lerp, noise } from "./colors";
 import { iso, type Pt } from "./iso";
-import { bale, haystack, millstone, sacks, stall, stonePile, trough } from "./goods";
+import { bale, bench, chopBlock, flowerbed, haystack, ladderRack, millstone, sacks, sapling, stall, stonePile, trough, washLine } from "./goods";
 import { FORGE_BODY, footprintOf, styleFor } from "./layout";
 import type { BlobCaster } from "./shadows";
 
@@ -28,29 +28,48 @@ export interface Keep {
 
 const NO_KEEP: Keep = { strokes: [], bodies: [] };
 
-function segmentGap(foot: Foot, a: Pt, b: Pt): number {
-  const gapTo = (p: Pt) => Math.hypot(Math.max(foot.x0 - p[0], 0, p[0] - foot.x1), Math.max(foot.y0 - p[1], 0, p[1] - foot.y1));
-  const toSegment = (p: Pt) => {
-    const dx = b[0] - a[0];
-    const dy = b[1] - a[1];
-    const len = dx * dx + dy * dy;
-    const t = len === 0 ? 0 : Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len));
-    return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
-  };
-  const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.1));
-  let best = Math.min(toSegment([foot.x0, foot.y0]), toSegment([foot.x1, foot.y0]), toSegment([foot.x0, foot.y1]), toSegment([foot.x1, foot.y1]));
-  for (let i = 0; i <= steps; i++) best = Math.min(best, gapTo([a[0] + ((b[0] - a[0]) * i) / steps, a[1] + ((b[1] - a[1]) * i) / steps]));
-  return best;
+function gapToPoint(foot: Foot, p: Pt): number {
+  return Math.hypot(Math.max(foot.x0 - p[0], 0, p[0] - foot.x1), Math.max(foot.y0 - p[1], 0, p[1] - foot.y1));
 }
 
-/** A lane can graze a yard, so a prop that would stand on a road, building or person is dropped. */
-const offRoads = (props: Prop[], keep: Keep) =>
-  props.filter((p) => {
-    const foot = p.foot;
-    if (!foot) return true;
-    const clear = keep.bodies.every((b) => foot.x0 >= b.x1 + 0.05 || foot.x1 <= b.x0 - 0.05 || foot.y0 >= b.y1 + 0.05 || foot.y1 <= b.y0 - 0.05);
-    return clear && keep.strokes.every(([a, b, pad]) => segmentGap(foot, a, b) >= pad);
-  });
+function pointToSegment(p: Pt, a: Pt, b: Pt): number {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const len = dx * dx + dy * dy;
+  const t = len === 0 ? 0 : Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len));
+  return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
+}
+
+/** Liang-Barsky: whether any part of the segment lies inside the rectangle. */
+function crosses(foot: Foot, a: Pt, b: Pt): boolean {
+  let t0 = 0;
+  let t1 = 1;
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  for (const [p, q] of [[-dx, a[0] - foot.x0], [dx, foot.x1 - a[0]], [-dy, a[1] - foot.y0], [dy, foot.y1 - a[1]]] as const) {
+    if (p === 0) {
+      if (q < 0) return false;
+      continue;
+    }
+    const r = q / p;
+    if (p < 0) t0 = Math.max(t0, r);
+    else t1 = Math.min(t1, r);
+    if (t0 > t1) return false;
+  }
+  return true;
+}
+
+function segmentGap(foot: Foot, a: Pt, b: Pt): number {
+  if (crosses(foot, a, b)) return 0;
+  const corners: Pt[] = [[foot.x0, foot.y0], [foot.x1, foot.y0], [foot.x0, foot.y1], [foot.x1, foot.y1]];
+  return Math.min(gapToPoint(foot, a), gapToPoint(foot, b), ...corners.map((c) => pointToSegment(c, a, b)));
+}
+
+const overlaps = (a: Foot, b: Foot, pad: number) => a.x0 < b.x1 + pad && a.x1 > b.x0 - pad && a.y0 < b.y1 + pad && a.y1 > b.y0 - pad;
+
+function clearOf(foot: Foot, keep: Keep): boolean {
+  return keep.bodies.every((b) => !overlaps(foot, b, 0.05)) && keep.strokes.every(([a, b, pad]) => segmentGap(foot, a, b) >= pad);
+}
 
 const casting = (x: number, y: number, reach: number, half: number): BlobCaster => ({ kind: "blob", x, y, reach, half });
 
@@ -98,7 +117,7 @@ function woodpile(ctx: Ctx, x: number, y: number) {
   }
 }
 
-function bush(ctx: Ctx, x: number, y: number, s: number, berries: boolean) {
+function drawBush(ctx: Ctx, x: number, y: number, s: number, berries: boolean) {
   const [px, py] = iso(x, y);
   ellipse(ctx, px + 1, py, 9 * s, 3.5 * s, "rgba(20,30,10,.28)");
   ellipse(ctx, px + 2 * s, py - 5 * s, 7 * s, 5.5 * s, "#2f6127");
@@ -153,7 +172,7 @@ function fence(ctx: Ctx, a: Pt, b: Pt) {
   ctx.stroke();
 }
 
-interface Foot {
+export interface Foot {
   x0: number;
   y0: number;
   x1: number;
@@ -166,79 +185,136 @@ function stand(props: Prop[], foot: Foot, draw: (ctx: Ctx) => void, reach = 0.35
   props.push({ depth: x + y, draw, foot, cast: casting(x, y, reach, half) });
 }
 
-const around = (x: number, y: number, rx: number, ry: number): Foot => ({ x0: x - rx, y0: y - ry, x1: x + rx, y1: y + ry });
+const rel = (rx: number, ry: number): Foot => ({ x0: -rx, y0: -ry, x1: rx, y1: ry });
 
-/** The front stays clear for the people standing there; a bigger tier and each style add their own props. */
-export function yardProps(workshop: Workshop, keep: Keep = NO_KEEP): Prop[] {
-  return offRoads(yardAll(workshop), keep);
+/** Where a prop goes when its own spot is taken: the nearest free ground first, so it stays by the same wall. */
+const RELOCATIONS: readonly Pt[] = [[0, 0] as Pt].concat(
+  Array.from({ length: 22 }, (_, ring) => {
+    const r = 0.25 * (ring + 1);
+    const n = 8 + ring * 2;
+    return Array.from({ length: n }, (_, i): Pt => [Math.cos((i / n) * Math.PI * 2 + ring * 0.7) * r, Math.sin((i / n) * Math.PI * 2 + ring * 0.7) * r]);
+  }).flat(),
+);
+
+export interface Plan {
+  props: Prop[];
+  /** Props that no ground in the yard could hold, so none is ever dropped without being counted. */
+  dropped: number;
 }
 
-function yardAll(workshop: Workshop): Prop[] {
+/**
+ * Places each prop on the nearest ground in `bounds` that keeps off roads, bodies, people and the props already
+ * standing in `taken`, which every yard shares so neighbours never overlap.
+ */
+function placer(bounds: Foot, keep: Keep, taken: Foot[]) {
+  const local: Keep = {
+    strokes: keep.strokes.filter(([a, b, pad]) => segmentGap(bounds, a, b) < pad),
+    bodies: keep.bodies.filter((b) => overlaps(bounds, b, 0.05)),
+  };
+  const near = taken.filter((t) => overlaps(bounds, t, 0));
+  const plan: Plan = { props: [], dropped: 0 };
+  const put = (x: number, y: number, size: Foot, draw: (ctx: Ctx, x: number, y: number) => void, reach?: number, half?: number) => {
+    for (const [dx, dy] of RELOCATIONS) {
+      const ax = x + dx;
+      const ay = y + dy;
+      const foot = { x0: ax + size.x0, y0: ay + size.y0, x1: ax + size.x1, y1: ay + size.y1 };
+      if (foot.x0 < bounds.x0 || foot.y0 < bounds.y0 || foot.x1 > bounds.x1 || foot.y1 > bounds.y1) continue;
+      if (!clearOf(foot, local) || near.some((t) => overlaps(foot, t, 0.05))) continue;
+      near.push(foot);
+      taken.push(foot);
+      stand(plan.props, foot, (ctx) => draw(ctx, ax, ay), reach, half);
+      return;
+    }
+    plan.dropped++;
+  };
+  return { plan, put };
+}
+
+/** The front stays clear for the people standing there; a bigger tier and each style add their own props. */
+export function yardProps(workshop: Workshop, keep: Keep = NO_KEEP, taken: Foot[] = []): Prop[] {
+  return yardPlan(workshop, keep, taken).props;
+}
+
+export function yardPlan(workshop: Workshop, keep: Keep = NO_KEEP, taken: Foot[] = []): Plan {
   const f = footprintOf(workshop);
-  const props: Prop[] = [];
-  const put = (x: number, y: number, rx: number, ry: number, draw: (ctx: Ctx, x: number, y: number) => void, reach?: number, half?: number) =>
-    stand(props, around(x, y, rx, ry), (ctx) => draw(ctx, x, y), reach, half);
+  const { x: px, y: py } = workshop.plot;
+  const { plan, put } = placer({ x0: px - 6.5, y0: py - 5, x1: px + 6.5, y1: py + 6.5 }, keep, taken);
+  const kind = styleFor(workshop).kind;
   const right = f.x + f.w + 0.7;
   const left = f.x - 0.9;
   const grown = workshop.tier !== "cabin";
   const hall = workshop.tier === "hall";
-  put(left, f.y + f.d * 0.55, 0.5, 0.4, woodpile, 0.2, 5);
-  stand(props, { x0: right - 0.25, y0: f.y + f.d * 0.3 - 0.25, x1: right + 0.25, y1: f.y + f.d * 0.3 + 0.75 }, (ctx) => {
-    crate(ctx, right, f.y + f.d * 0.3);
-    crate(ctx, right, f.y + f.d * 0.3 + 0.5);
-  });
-  if (!grown) return props;
-  switch (styleFor(workshop).kind) {
-    case "mill":
-      put(right - 0.1, f.y + f.d * 0.78, 0.5, 0.35, sacks, 0.3, 9);
-      put(left - 0.2, f.y + 0.4, 0.45, 0.4, millstone, 0.2, 8);
-      break;
-    case "tower":
-      put(right - 0.1, f.y + f.d * 0.78, 0.55, 0.45, stonePile, 0.3, 7);
-      put(left - 0.2, f.y + 0.4, 0.3, 0.3, barrel);
-      break;
-    case "barn":
-      put(right + 0.3, f.y + f.d * 0.8, 0.5, 0.3, trough, 0.2, 7);
-      put(left - 0.5, f.y + 0.5, 0.8, 0.5, haystack, 0.5, 18);
-      if (hall) put(right + 0.2, f.y + 0.1, 0.35, 0.25, (ctx, x, y) => bale(ctx, x, y), 0.2, 5);
-      break;
-    default:
-      put(right - 0.1, f.y + f.d * 0.78, 0.3, 0.3, barrel);
-      put(left - 0.2, f.y + 0.3, 0.4, 0.4, (ctx, x, y) => bush(ctx, x, y, 1, true), 0.35, 6);
-  }
-  stand(props, { x0: f.x - 1.55, y0: f.y + 0.85, x1: f.x - 0.25, y1: f.y + f.d + 0.15 }, (ctx) => {
-    fence(ctx, [f.x - 1.5, f.y + 0.9], [f.x - 1.5, f.y + f.d + 0.1]);
-    fence(ctx, [f.x - 1.5, f.y + f.d + 0.1], [f.x - 0.3, f.y + f.d + 0.1]);
-  }, 0.25, 3);
+  const bush = (s: number, berries: boolean) => (ctx: Ctx, x: number, y: number) => drawBush(ctx, x, y, s, berries);
+  // The big pieces go first: small ones fit leftover ground, a cart or a stall only fits what is still whole.
   if (hall) {
-    put(f.x + f.w + 2, f.y + f.d * 0.95, 0.75, 0.5, cart);
-    put(f.x + f.w + 0.9, f.y + 0.1, 0.4, 0.35, (ctx, x, y) => bush(ctx, x, y, 1.1, false), 0.35, 6);
-    if (styleFor(workshop).kind === "house" || styleFor(workshop).kind === "hall") {
-      stand(props, { x0: f.x + f.w * 0.1, y0: f.y - 1.7, x1: f.x + f.w * 0.1 + 1.7, y1: f.y - 0.5 }, (ctx) => stall(ctx, f.x + f.w * 0.1, f.y - 1.6, 1.6, 1, "#3f7d6b", true), 0.5, 18);
+    put(f.x + f.w + 2, f.y + f.d * 0.95, rel(0.75, 0.5), cart);
+    if (kind === "house" || kind === "hall") {
+      put(f.x + f.w * 0.1, f.y - 1.6, { x0: 0, y0: -0.1, x1: 1.7, y1: 1.1 }, (ctx, x, y) => stall(ctx, x, y, 1.6, 1, "#3f7d6b", true), 0.5, 18);
     }
   }
-  return props;
-}
-
-export function forgeProps(keep: Keep = NO_KEEP): Prop[] {
-  return offRoads(forgeAll(), keep);
-}
-
-function forgeAll(): Prop[] {
-  const { x, y, w, d } = FORGE_BODY;
-  const props: Prop[] = [];
-  const put = (px: number, py: number, rx: number, ry: number, draw: (ctx: Ctx, x: number, y: number) => void, reach?: number, half?: number) =>
-    stand(props, around(px, py, rx, ry), (ctx) => draw(ctx, px, py), reach, half);
-  put(x - 1.1, y + 1, 0.5, 0.4, woodpile, 0.2, 5);
-  put(x - 1.1, y + 2.6, 0.3, 0.3, barrel);
-  put(x + w + 1.1, y + 1, 0.3, 0.3, barrel);
-  stand(props, { x0: x + w + 0.85, y0: y + 2, x1: x + w + 1.35, y1: y + 2.7 }, (ctx) => {
-    crate(ctx, x + w + 1.1, y + 2.2);
-    crate(ctx, x + w + 1.1, y + 2.2, 12);
+  put(left, f.y + f.d * 0.55, rel(0.5, 0.4), woodpile, 0.2, 5);
+  put(right, f.y + f.d * 0.3, { x0: -0.25, y0: -0.25, x1: 0.25, y1: 0.75 }, (ctx, x, y) => {
+    crate(ctx, x, y);
+    crate(ctx, x, y + 0.5);
   });
-  put(x + w + 1.2, y + d + 0.8, 0.75, 0.5, cart);
-  put(x - 1.2, y + d + 0.7, 0.55, 0.45, stonePile, 0.3, 7);
-  return props;
+  put(right + 0.1, f.y + f.d * 0.85, rel(0.4, 0.35), chopBlock, 0.2, 6);
+  if (!grown) {
+    put(left - 0.2, f.y + 0.3, rel(0.4, 0.4), bush(0.9, false), 0.35, 6);
+    return plan;
+  }
+  switch (kind) {
+    case "mill":
+      put(right - 0.1, f.y + f.d * 0.78, rel(0.5, 0.35), sacks, 0.3, 9);
+      put(left - 0.2, f.y + 0.4, rel(0.45, 0.4), millstone, 0.2, 8);
+      break;
+    case "tower":
+      put(right - 0.1, f.y + f.d * 0.78, rel(0.55, 0.45), stonePile, 0.3, 7);
+      put(left - 0.2, f.y + 0.4, rel(0.3, 0.3), barrel);
+      put(left - 0.5, f.y + f.d * 0.2, rel(0.35, 0.3), ladderRack, 0.2, 14);
+      break;
+    case "barn":
+      put(right + 0.3, f.y + f.d * 0.8, rel(0.5, 0.3), trough, 0.2, 7);
+      put(left - 0.5, f.y + 0.5, rel(0.8, 0.5), haystack, 0.5, 18);
+      put(right + 0.2, f.y + 0.1, rel(0.35, 0.25), (ctx, x, y) => bale(ctx, x, y), 0.2, 5);
+      break;
+    default:
+      put(right - 0.1, f.y + f.d * 0.78, rel(0.3, 0.3), barrel);
+      put(left - 0.2, f.y + 0.3, rel(0.4, 0.4), bush(1, true), 0.35, 6);
+  }
+  put(f.x - 1.5, f.y + 0.9, { x0: -0.1, y0: -0.05, x1: 0.1, y1: f.d - 0.75 }, (ctx, x, y) => fence(ctx, [x, y], [x, y + f.d - 0.8]), 0.25, 3);
+  put(f.x - 1.5, f.y + f.d + 0.1, { x0: -0.05, y0: -0.1, x1: 1.25, y1: 0.1 }, (ctx, x, y) => fence(ctx, [x, y], [x + 1.2, y]), 0.25, 3);
+  put(f.x + f.w * 0.3, f.y + f.d + 0.45, rel(0.55, 0.35), flowerbed, 0.25, 7);
+  put(right + 0.9, f.y + f.d * 0.55, rel(0.75, 0.3), washLine, 0.2, 12);
+  put(f.x + f.w + 1.4, f.y - 0.6, rel(0.35, 0.3), sapling, 0.45, 8);
+  if (hall) {
+    put(f.x + f.w + 0.9, f.y + 0.1, rel(0.4, 0.35), bush(1.1, false), 0.35, 6);
+    put(f.x - 0.4, f.y + f.d + 0.7, rel(0.55, 0.3), bench, 0.25, 6);
+    put(f.x - 1.4, f.y - 0.5, rel(0.35, 0.3), sapling, 0.45, 8);
+    put(right + 1.3, f.y + f.d * 0.15, { x0: -0.25, y0: -0.25, x1: 0.25, y1: 0.25 }, (ctx, x, y) => crate(ctx, x, y, 0), 0.2, 4);
+    put(f.x + f.w * 0.55, f.y + f.d + 1.5, rel(0.45, 0.35), flowerbed, 0.25, 7);
+  }
+  return plan;
+}
+
+export function forgeProps(keep: Keep = NO_KEEP, taken: Foot[] = []): Prop[] {
+  return forgePlan(keep, taken).props;
+}
+
+export function forgePlan(keep: Keep = NO_KEEP, taken: Foot[] = []): Plan {
+  const { x, y, w, d } = FORGE_BODY;
+  const { plan, put } = placer({ x0: x - 3.2, y0: y - 1, x1: x + w + 3.2, y1: y + d + 3.4 }, keep, taken);
+  put(x - 1.1, y + 1, rel(0.5, 0.4), woodpile, 0.2, 5);
+  put(x - 1.1, y + 2.6, rel(0.3, 0.3), barrel);
+  put(x + w + 1.1, y + 1, rel(0.3, 0.3), barrel);
+  put(x + w + 1.1, y + 2.2, { x0: -0.25, y0: -0.2, x1: 0.25, y1: 0.5 }, (ctx, cx, cy) => {
+    crate(ctx, cx, cy);
+    crate(ctx, cx, cy, 12);
+  });
+  put(x + w + 1.2, y + d + 0.8, rel(0.75, 0.5), cart);
+  put(x - 1.2, y + d + 0.7, rel(0.55, 0.45), stonePile, 0.3, 7);
+  put(x - 2.2, y + 1.8, rel(0.4, 0.4), chopBlock, 0.2, 6);
+  put(x + w + 2.2, y + 3.4, rel(0.5, 0.35), sacks, 0.3, 9);
+  return plan;
 }
 
 function disc(ctx: Ctx, cx: number, cy: number, r: number, fill: string) {
@@ -326,7 +402,7 @@ export function sceneryProp(item: Scenery, index: number): Prop {
     if (kind === "field") field(ctx, x - 1.2, y - 1.3, 2.4, 2.6, index % 2 === 0);
     else if (kind === "stump") stump(ctx, x, y);
     else if (kind === "boulder") boulder(ctx, x, y);
-    else bush(ctx, x, y, 1, index % 3 === 0);
+    else drawBush(ctx, x, y, 1, index % 3 === 0);
   };
   const cast = kind === "field" ? undefined : kind === "boulder" ? casting(x, y, 0.4, 7) : kind === "stump" ? casting(x, y, 0.25, 3.5) : casting(x, y, 0.35, 6);
   return { depth: kind === "field" ? x + y - 3 : x + y, draw, cast };
