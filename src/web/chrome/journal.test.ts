@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { Apprentice, Village } from "../../model/village";
+import type { Apprentice, Tier, Village } from "../../model/village";
+import { line } from "./ActivityLog";
 import { JOURNAL_LENGTH, journal, record, type Entry } from "./journal";
 
 const NOW = new Date("2026-12-14T12:00:00.000Z");
@@ -60,6 +61,22 @@ describe("the activity journal reads what changed between two village frames", (
 
   test("an unchanged frame writes nothing", () => {
     expect(journal(village(apprentice("1")), village(apprentice("1")), NOW)).toEqual([]);
+  });
+
+  test("a workshop that grows a tier levels up in the log, in English and Spanish", () => {
+    const at = (tier: Tier, inForge = false): Village => ({
+      ...village(),
+      workshops: [
+        { project: "crisol", name: "Crisol", plot: { x: 0, y: 0 }, inForge, tier },
+        { project: "aldea", name: "Aldea", plot: { x: 1, y: 0 }, inForge: false, tier: "cabin" },
+      ],
+    });
+    const entries = journal(at("cabin"), at("hall"), NOW);
+    expect(entries).toEqual([{ kind: "levelled", workshop: "Crisol", tier: "hall" }]);
+    expect(line("en", entries[0]!)).toBe("Crisol levelled up → Hall");
+    expect(line("es", entries[0]!)).toBe("Crisol subió de nivel → Salón");
+    expect(journal(at("hall"), at("house"), NOW)).toEqual([]);
+    expect(journal(at("cabin", true), at("hall", true), NOW)).toEqual([]);
   });
 });
 

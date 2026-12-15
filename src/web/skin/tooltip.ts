@@ -49,7 +49,7 @@ const TENT_HEIGHT = 48;
 
 const ACTIVITY_KEY: Record<Activity, Key> = { read: "actRead", run: "actRun", web: "actWeb", edit: "actEdit", git: "actGit" };
 const STATE_KEY: Record<SessionState, Key> = { working: "stateWorking", waiting: "stateWaiting", stalled: "stateStalled", ended: "stateEnded" };
-const TIER_KEY: Record<Tier, Key> = { cabin: "tierCabin", house: "tierHouse", hall: "tierHall" };
+export const TIER_KEY: Record<Tier, Key> = { cabin: "tierCabin", house: "tierHouse", hall: "tierHall" };
 
 /** The tent's footprint as `campProps` stands it, raised to its ridge so the canvas can hit it. */
 export function campOutline(at: Plot): Pt[] {

@@ -14,16 +14,20 @@ export function tiersOf(workshops: readonly Workshop[]): Map<string, Tier> {
 }
 
 /**
- * The beats still playing at `now`, keyed by project to their start. A beat starts only on a tier seen
- * growing, so a reload or a new workshop stays quiet; a Forge member shares the Forge's one building.
+ * Only a tier seen growing counts, so a reload or a new workshop stays quiet; a Forge member shares the
+ * Forge's one building, which never grows.
  */
+export function grew(before: ReadonlyMap<string, Tier>, workshops: readonly Workshop[]): Workshop[] {
+  return workshops.filter((w) => {
+    const was = before.get(w.project);
+    return !w.inForge && was !== undefined && RANK[w.tier] > RANK[was];
+  });
+}
+
+/** The beats still playing at `now`, keyed by project to their start. */
 export function levelUps(before: ReadonlyMap<string, Tier> | undefined, workshops: readonly Workshop[], running: ReadonlyMap<string, number>, now: number): Map<string, number> {
   const beats = new Map([...running].filter(([, start]) => now - start < LEVEL_UP_MS));
-  if (!before) return beats;
-  for (const w of workshops) {
-    const was = before.get(w.project);
-    if (!w.inForge && was !== undefined && RANK[w.tier] > RANK[was]) beats.set(w.project, now);
-  }
+  if (before) for (const w of grew(before, workshops)) beats.set(w.project, now);
   return beats;
 }
 

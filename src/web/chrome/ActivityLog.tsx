@@ -1,4 +1,5 @@
 import { t, type Key, type Lang } from "../../i18n";
+import { TIER_KEY } from "../skin/tooltip";
 import type { Entry } from "./journal";
 
 const ARRIVED: Record<string, Key> = { square: "logArrivedSquare", outskirts: "logArrivedOutskirts", workshop: "logArrivedWorkshop" };
@@ -10,13 +11,15 @@ const STATE: Record<"waiting" | "resumed" | "stalled" | "left", Key> = {
   left: "logLeft",
 };
 
-function line(lang: Lang, entry: Entry): string {
+export function line(lang: Lang, entry: Entry): string {
   switch (entry.kind) {
     case "opened":
       return t(lang, "logOpened", { count: entry.count });
     case "arrived":
     case "moved":
       return t(lang, (entry.kind === "arrived" ? ARRIVED : MOVED)[entry.place]!, { who: entry.who, workshop: entry.workshop ?? "" });
+    case "levelled":
+      return t(lang, "logLevelled", { workshop: entry.workshop, tier: t(lang, TIER_KEY[entry.tier]) });
     default:
       return t(lang, STATE[entry.kind], { who: entry.who });
   }

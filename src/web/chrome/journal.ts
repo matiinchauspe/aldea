@@ -1,5 +1,6 @@
 import { stateOf } from "../../model/states";
-import type { Apprentice, Village } from "../../model/village";
+import type { Apprentice, Tier, Village } from "../../model/village";
+import { grew, tiersOf } from "../skin/levelup";
 
 export type Entry =
   | { kind: "opened"; count: number }
@@ -8,7 +9,8 @@ export type Entry =
   | { kind: "waiting"; who: string }
   | { kind: "resumed"; who: string }
   | { kind: "stalled"; who: string }
-  | { kind: "left"; who: string };
+  | { kind: "left"; who: string }
+  | { kind: "levelled"; workshop: string; tier: Tier };
 
 export const JOURNAL_LENGTH = 6;
 
@@ -42,6 +44,7 @@ export function journal(before: Village | undefined, after: Village, now: Date):
     else if (to === "stalled") entries.push({ kind: "stalled", who });
     else if (from === "waiting") entries.push({ kind: "resumed", who });
   }
+  for (const w of grew(tiersOf(before.workshops), after.workshops)) entries.push({ kind: "levelled", workshop: w.name, tier: w.tier });
   return entries;
 }
 
