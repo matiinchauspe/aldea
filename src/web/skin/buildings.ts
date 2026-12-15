@@ -21,10 +21,9 @@ export interface BuildingLook {
   inside?: Inside;
 }
 
-/** What an open roof shows: the desks' screens, seated in order, and the board's cards. */
+/** What an open roof shows: the desks' screens, seated in order, and the board's cards, true where AFK. */
 export interface Inside {
   desks: readonly Screen[];
-  /** One entry per open ticket, true where it is AFK. */
   board: readonly boolean[];
   seconds: number;
 }
