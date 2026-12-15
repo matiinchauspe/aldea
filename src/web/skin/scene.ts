@@ -12,7 +12,6 @@ import { groundFrame, type GroundBake } from "./ground";
 import { iso, type Pt } from "./iso";
 import {
   entrance,
-  FORGE_YARD,
   footprintOf,
   FORGE_BODY,
   forgeMembers,
@@ -34,6 +33,8 @@ import { modeOf, poseOf, type Dir } from "./pose";
 import { drawCluster, drawTag, drawWorkshopPlate, NEEDS_YOU } from "./plates";
 import { campProps, drawClearing, forgeProps, sceneryPlan, sceneryProp, yardProps, type Prop, type Scenery } from "./props";
 import { roadsOf, type Spot } from "./roads";
+import { drawShadows, type Caster } from "./shadows";
+import { drawSurface, type Viewport } from "./surface";
 import { paintGround } from "./terrain";
 import { gaitAt, walkAt, walkHeading, type Walk } from "./walks";
 
@@ -111,111 +112,8 @@ function label(ctx: Ctx, text: string, cx: number, top: number, bg: string, fg: 
   ctx.fillText(text, cx, top + height / 2 + 0.5);
 }
 
-/** Lanes are straight-sample polylines; curving through midpoints hides the facets. */
-function trace(ctx: Ctx, line: readonly Spot[]) {
-  const pts = line.map((p) => iso(p.x, p.y));
-  ctx.beginPath();
-  ctx.moveTo(pts[0]![0], pts[0]![1]);
-  for (let i = 1; i < pts.length - 1; i++) {
-    const [x, y] = pts[i]!;
-    const [nx, ny] = pts[i + 1]!;
-    ctx.quadraticCurveTo(x, y, (x + nx) / 2, (y + ny) / 2);
-  }
-  const last = pts[pts.length - 1]!;
-  ctx.lineTo(last[0], last[1]);
-}
-
-function road(ctx: Ctx, line: readonly Spot[], width: number, fill: string, verge = width * 0.7) {
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
-  trace(ctx, line);
-  ctx.strokeStyle = "rgba(95,90,45,.12)";
-  ctx.lineWidth = width + verge;
-  ctx.stroke();
-  ctx.strokeStyle = fill;
-  ctx.lineWidth = width;
-  ctx.stroke();
-}
-
-function paving(ctx: Ctx, x0: number, y0: number, x1: number, y1: number) {
-  ctx.strokeStyle = "rgba(60,50,38,.25)";
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (let k = Math.ceil(x0) + 0.5; k < x1; k += 0.5) {
-    const p = iso(k, y0);
-    const q = iso(k, y1);
-    ctx.moveTo(p[0], p[1]);
-    ctx.lineTo(q[0], q[1]);
-  }
-  for (let k = Math.ceil(y0) + 0.5; k < y1; k += 0.5) {
-    const p = iso(x0, k);
-    const q = iso(x1, k);
-    ctx.moveTo(p[0], p[1]);
-    ctx.lineTo(q[0], q[1]);
-  }
-  ctx.stroke();
-}
-
-function drawFlatGround(ctx: Ctx, village: Village, lod: boolean) {
-  const roads = roadsOf(village);
-  for (const [a, b] of roads.trails) road(ctx, [a, b], 6, "rgba(178,150,104,.55)", 6);
-  for (const lane of roads.lanes) road(ctx, lane, 17, "#bfa06a");
-  for (const lane of roads.lanes) {
-    ctx.lineCap = "round";
-    trace(ctx, lane);
-    ctx.strokeStyle = "rgba(225,205,160,.28)";
-    ctx.lineWidth = 8;
-    ctx.stroke();
-  }
-  for (const [a, b] of roads.footpaths) road(ctx, [a, b], 9, "#c4a877", 6);
-  road(ctx, roads.avenue, 41, "#6d665a", 14);
-  road(ctx, roads.avenue, 34, "#9a9284", 0);
-  if (!lod) {
-    ctx.strokeStyle = "rgba(60,50,38,.3)";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let i = 1; i < roads.avenue.length; i++) {
-      const a = roads.avenue[i - 1]!;
-      const b = roads.avenue[i]!;
-      const steps = Math.floor(Math.hypot(b.x - a.x, b.y - a.y) / 0.6);
-      for (let k = 0; k < steps; k++) {
-        const t = k / steps;
-        const [px, py] = iso(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
-        ctx.moveTo(px - 14, py - 3.5);
-        ctx.lineTo(px + 14, py + 3.5);
-      }
-    }
-    ctx.stroke();
-  }
-
-  polygon(
-    ctx,
-    [iso(-SQUARE_HALF - 0.25, -SQUARE_HALF - 0.25), iso(SQUARE_HALF + 0.25, -SQUARE_HALF - 0.25), iso(SQUARE_HALF + 0.25, SQUARE_HALF + 0.25), iso(-SQUARE_HALF - 0.25, SQUARE_HALF + 0.25)],
-    "#7d7262",
-  );
-  polygon(ctx, [iso(-SQUARE_HALF, -SQUARE_HALF), iso(SQUARE_HALF, -SQUARE_HALF), iso(SQUARE_HALF, SQUARE_HALF), iso(-SQUARE_HALF, SQUARE_HALF)], "#a39a88");
-  if (!lod) {
-    ctx.strokeStyle = "rgba(60,50,38,.25)";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let k = -SQUARE_HALF + 0.5; k < SQUARE_HALF; k += 0.5) {
-      const p = iso(k, -SQUARE_HALF);
-      const q = iso(k, SQUARE_HALF);
-      ctx.moveTo(p[0], p[1]);
-      ctx.lineTo(q[0], q[1]);
-      const r = iso(-SQUARE_HALF, k);
-      const s = iso(SQUARE_HALF, k);
-      ctx.moveTo(r[0], r[1]);
-      ctx.lineTo(s[0], s[1]);
-    }
-    ctx.stroke();
-  }
-  if (village.workshops.some((w) => w.inForge)) {
-    const { x0, x1, y0, y1 } = FORGE_YARD;
-    polygon(ctx, [iso(x0, y0), iso(x1, y0), iso(x1, y1), iso(x0, y1)], "#8f8574");
-    if (!lod) paving(ctx, x0, y0, x1, y1);
-  }
-
+function drawFlatGround(ctx: Ctx, village: Village, at: Viewport, lod: boolean) {
+  drawSurface(ctx, village, at, lod);
   drawClearing(ctx, village.outskirts, OUTSKIRTS_HALF);
 }
 
@@ -411,16 +309,19 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   } else {
     polygon(ctx, [iso(-radius, -radius), iso(radius, -radius), iso(radius, radius), iso(-radius, radius)], "#6f9f48", "#4c7a2c", 3);
   }
-  drawFlatGround(ctx, village, lod);
+  drawFlatGround(ctx, village, view0, lod);
 
   const lit = lanternsLit(light);
   const gate = entrance(village);
+  const casters: Caster[] = [];
   const workshops = new Map(village.workshops.map((w) => [w.project, w] as const));
 
   type Item = { depth: number; draw: () => void; plate?: () => void };
   const items: Item[] = [];
   for (const post of lanterns(village)) {
-    if (visible(iso(post.x, post.y))) items.push({ depth: post.x + post.y, draw: () => drawLantern(ctx, post, lit) });
+    if (!visible(iso(post.x, post.y))) continue;
+    items.push({ depth: post.x + post.y, draw: () => drawLantern(ctx, post, lit) });
+    if (!lod) casters.push({ kind: "blob", x: post.x, y: post.y, reach: 0.95, half: 1.6 });
   }
   items.push({ depth: 0.3, draw: () => drawFountain(ctx) });
   items.push({ depth: MARKET.x + MARKET.y, draw: () => drawMarket(ctx) });
@@ -437,6 +338,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     const occupants = village.apprentices.filter((a) => a.place === "workshop" && a.project === workshop.project).length;
     const f = footprintOf(workshop);
     if (!visible(iso(f.x + f.w / 2, f.y + f.d / 2))) continue;
+    casters.push({ kind: "box", x: f.x, y: f.y, w: f.w, d: f.d, reach: (f.H + f.rh * 0.7) / 40 });
     items.push({
       depth: buildingDepth(workshop),
       draw: () => {
@@ -453,7 +355,10 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
 
   const people: PersonHit[] = [];
   const now = state.now ?? Date.now();
-  const stand = (prop: Prop) => items.push({ depth: prop.depth, draw: () => prop.draw(ctx) });
+  const stand = (prop: Prop) => {
+    items.push({ depth: prop.depth, draw: () => prop.draw(ctx) });
+    if (prop.cast && !lod) casters.push(prop.cast);
+  };
   for (const workshop of village.workshops) {
     const f = footprintOf(workshop);
     if (!workshop.inForge && visible(iso(f.x + f.w / 2, f.y + f.d / 2))) yardProps(workshop).forEach(stand);
@@ -464,6 +369,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     const near = [iso(x, y), iso(x + w, y), iso(x, y + d), iso(x + w, y + d)];
     if (near.some(visible) || (near[0]![0] < view0.x0 && near[1]![0] > view0.x1)) {
       forgeProps().forEach(stand);
+      casters.push({ kind: "box", x, y, w, d, reach: (FORGE_BODY.H + FORGE_BODY.rh * 0.7) / 40 });
       items.push({
         depth: forgeDepth,
         draw: () => {
@@ -516,6 +422,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     const waiting = standing.state === "waiting";
     const working = !standing.walk && apprentice.work !== undefined && standing.state === "working";
     const where = placeOf({ apprentice, workshop, at: spot, walking: standing.walk !== undefined, site: working ? apprentice.work!.site : undefined }, names);
+    if (!lod) casters.push({ kind: "blob", x: spot.x, y: spot.y, reach: 0.45, half: 3.5 });
     plateSpots.push({ id: apprentice.id, place: where.key, label: where.label, waiting, x: p[0], y: p[1], color });
     items.push({
       depth: spot.x + spot.y + 0.01,
@@ -558,6 +465,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     }
   }
 
+  drawShadows(ctx, light.sun, casters);
   items.sort((a, b) => a.depth - b.depth);
   for (const item of items) item.draw();
 

@@ -3,13 +3,18 @@ import { ellipse, fp, seg, solid } from "./buildings";
 import { lerp, noise } from "./colors";
 import { iso, type Pt } from "./iso";
 import { FORGE_BODY, footprintOf } from "./layout";
+import type { BlobCaster } from "./shadows";
 
 type Ctx = CanvasRenderingContext2D;
 
 export interface Prop {
   depth: number;
   draw(ctx: Ctx): void;
+  /** Where its shadow starts and how far the sun throws it; props without one cast none. */
+  cast?: BlobCaster;
 }
+
+const casting = (x: number, y: number, reach: number, half: number): BlobCaster => ({ kind: "blob", x, y, reach, half });
 
 function barrel(ctx: Ctx, x: number, y: number) {
   const [px, py] = iso(x, y);
@@ -114,9 +119,9 @@ function fence(ctx: Ctx, a: Pt, b: Pt) {
 export function yardProps(workshop: Workshop): Prop[] {
   const f = footprintOf(workshop);
   const props: Prop[] = [];
-  const add = (x: number, y: number, draw: (ctx: Ctx) => void) => props.push({ depth: x + y, draw });
+  const add = (x: number, y: number, draw: (ctx: Ctx) => void, reach = 0.35, half = 4) => props.push({ depth: x + y, draw, cast: casting(x, y, reach, half) });
   const grown = workshop.tier !== "cabin";
-  add(f.x - 0.9, f.y + f.d * 0.55, (ctx) => woodpile(ctx, f.x - 0.9, f.y + f.d * 0.55));
+  add(f.x - 0.9, f.y + f.d * 0.55, (ctx) => woodpile(ctx, f.x - 0.9, f.y + f.d * 0.55), 0.2, 5);
   add(f.x + f.w + 0.7, f.y + f.d * 0.3, (ctx) => {
     crate(ctx, f.x + f.w + 0.7, f.y + f.d * 0.3);
     crate(ctx, f.x + f.w + 0.7, f.y + f.d * 0.3 + 0.5);
@@ -127,7 +132,7 @@ export function yardProps(workshop: Workshop): Prop[] {
     add(f.x - 1.5, f.y + f.d + 0.1, (ctx) => {
       fence(ctx, [f.x - 1.5, f.y + 0.9], [f.x - 1.5, f.y + f.d + 0.1]);
       fence(ctx, [f.x - 1.5, f.y + f.d + 0.1], [f.x - 0.3, f.y + f.d + 0.1]);
-    });
+    }, 0.25, 3);
   }
   if (workshop.tier === "hall") {
     add(f.x + f.w + 1.2, f.y + f.d + 0.3, (ctx) => cart(ctx, f.x + f.w + 1.2, f.y + f.d + 0.3));
@@ -139,8 +144,8 @@ export function yardProps(workshop: Workshop): Prop[] {
 export function forgeProps(): Prop[] {
   const { x, y, w, d } = FORGE_BODY;
   const props: Prop[] = [];
-  const add = (px: number, py: number, draw: (ctx: Ctx) => void) => props.push({ depth: px + py, draw });
-  add(x - 1.1, y + 1, (ctx) => woodpile(ctx, x - 1.1, y + 1));
+  const add = (px: number, py: number, draw: (ctx: Ctx) => void, reach = 0.35, half = 4) => props.push({ depth: px + py, draw, cast: casting(px, py, reach, half) });
+  add(x - 1.1, y + 1, (ctx) => woodpile(ctx, x - 1.1, y + 1), 0.2, 5);
   add(x - 1.1, y + 2.6, (ctx) => barrel(ctx, x - 1.1, y + 2.6));
   add(x + w + 1.1, y + 1, (ctx) => barrel(ctx, x + w + 1.1, y + 1));
   add(x + w + 1.1, y + 2.2, (ctx) => {
@@ -238,7 +243,8 @@ export function sceneryProp(item: Scenery, index: number): Prop {
     else if (kind === "boulder") boulder(ctx, x, y);
     else bush(ctx, x, y, 1, index % 3 === 0);
   };
-  return { depth: kind === "field" ? x + y - 3 : x + y, draw };
+  const cast = kind === "field" ? undefined : kind === "boulder" ? casting(x, y, 0.4, 7) : kind === "stump" ? casting(x, y, 0.25, 3.5) : casting(x, y, 0.35, 6);
+  return { depth: kind === "field" ? x + y - 3 : x + y, draw, cast };
 }
 
 export function drawClearing(ctx: Ctx, at: { x: number; y: number }, half: number) {

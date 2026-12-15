@@ -15,9 +15,29 @@ const SKY: readonly [number, string, number][] = [
   [24, "#4a5694", 1],
 ];
 
+/** Where a shadow's tip falls, in tiles per tile of height, and how dark it is (0 at night). */
+export interface Sun {
+  dx: number;
+  dy: number;
+  strength: number;
+}
+
 export interface Light {
   tint: string;
   night: number;
+  sun: Sun;
+}
+
+const NO_SUN: Sun = { dx: 0, dy: 0, strength: 0 };
+
+/** Shadows are long at dawn and dusk, short at noon, swing across the village through the day and fade out with the light. */
+function sunAt(hour: number, night: number): Sun {
+  if (hour <= 6 || hour >= 20) return NO_SUN;
+  const s = (hour - 6) / 14;
+  const across = lerp(-1, 1, s);
+  const length = 0.35 + 1.9 * Math.pow(Math.abs(s - 0.5) * 2, 2);
+  const strength = 0.27 * (1 - night) * Math.min(1, (hour - 6) / 0.8, (20 - hour) / 0.8);
+  return { dx: across * length, dy: (0.5 - across) * length, strength };
 }
 
 export function hourOf(date: Date): number {
@@ -31,10 +51,11 @@ export function skyAt(hour: number): Light {
     const [h1, c1, n1] = SKY[i + 1]!;
     if (h >= h0 && h <= h1) {
       const k = (h - h0) / (h1 - h0);
-      return { tint: mixHex(c0, c1, k), night: lerp(n0, n1, k) };
+      const night = lerp(n0, n1, k);
+      return { tint: mixHex(c0, c1, k), night, sun: sunAt(h, night) };
     }
   }
-  return { tint: "#ffffff", night: 0 };
+  return { tint: "#ffffff", night: 0, sun: NO_SUN };
 }
 
 export type Phase = "dawn" | "day" | "golden" | "dusk" | "night";

@@ -3,7 +3,7 @@ import { clockTime, hourOf, lanternsLit, phaseAt, skyAt, type Phase } from "./da
 
 describe("daylight", () => {
   test("noon is plain daylight and midnight is full night", () => {
-    expect(skyAt(12)).toEqual({ tint: "#ffffff", night: 0 });
+    expect(skyAt(12)).toMatchObject({ tint: "#ffffff", night: 0 });
     expect(skyAt(0).night).toBe(1);
     expect(skyAt(23.5).night).toBe(1);
   });
@@ -18,6 +18,16 @@ describe("daylight", () => {
   test("the lanterns are lit at night and dark at noon", () => {
     expect(lanternsLit(skyAt(22.5))).toBe(true);
     expect(lanternsLit(skyAt(11))).toBe(false);
+  });
+
+  test("the sun casts nothing at night and swings across the village by day", () => {
+    expect(skyAt(23).sun.strength).toBe(0);
+    expect(skyAt(3).sun.strength).toBe(0);
+    const morning = skyAt(9).sun;
+    const evening = skyAt(17).sun;
+    expect(morning.strength).toBeGreaterThan(0.2);
+    expect(Math.sign(morning.dx)).toBe(-Math.sign(evening.dx));
+    expect(Math.hypot(skyAt(12).sun.dx, skyAt(12).sun.dy)).toBeLessThan(Math.hypot(morning.dx, morning.dy));
   });
 
   test("the hour follows the real clock", () => {

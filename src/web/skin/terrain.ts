@@ -98,13 +98,39 @@ export function paintGround(ctx: Ctx, frame: GroundFrame, radius: number, villag
 
   const area = (2 * R * 2 * R) / 1600;
   const at = (seed: number): Pt => iso((noise(seed) * 2 - 1) * R, (noise(seed * 1.37 + 9) * 2 - 1) * R);
+  for (let i = 0; i < 10 * area; i++) {
+    const [px, py] = at(i + 3000);
+    const rx = 120 + noise(i + 3500) * 220;
+    const ry = rx * 0.5;
+    const lit = ctx.createRadialGradient(px - rx * 0.3, py - ry * 0.35, 4, px, py, rx);
+    lit.addColorStop(0, "rgba(255,250,200,.09)");
+    lit.addColorStop(0.55, "rgba(255,250,200,.02)");
+    lit.addColorStop(1, "rgba(255,250,200,0)");
+    ctx.fillStyle = lit;
+    ctx.beginPath();
+    ctx.ellipse(px, py, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    const dim = ctx.createRadialGradient(px + rx * 0.35, py + ry * 0.4, 4, px + rx * 0.2, py + ry * 0.25, rx * 0.8);
+    dim.addColorStop(0, "rgba(25,45,10,.11)");
+    dim.addColorStop(1, "rgba(25,45,10,0)");
+    ctx.fillStyle = dim;
+    ctx.beginPath();
+    ctx.ellipse(px + rx * 0.2, py + ry * 0.25, rx * 0.8, ry * 0.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
   const tones = ["rgba(95,140,60,.10)", "rgba(135,175,85,.09)", "rgba(65,105,42,.11)", "rgba(160,170,90,.07)"];
   for (let i = 0; i < 160 * area; i++) {
     const r = 30 + noise(i + 500) * 140;
     ellipse(ctx, at(i + 1000), r, r * 0.5, tones[i % 4]!);
   }
+  for (let i = 0; i < 55 * area; i++) {
+    const [px, py] = at(i + 4000);
+    const r = 12 + noise(i + 4500) * 26;
+    ellipse(ctx, [px, py], r, r * 0.5, "rgba(196,178,110,.20)");
+    for (let j = 0; j < 8; j++) ellipse(ctx, [px + (noise(i * 11 + j) - 0.5) * r * 1.4, py + (noise(i * 13 + j) - 0.5) * r * 0.7], 2 + noise(i + j * 3) * 3, 1.2 + noise(i + j * 5) * 1.5, "rgba(205,190,125,.35)");
+  }
   for (let i = 0; i < 700 * area; i++) ellipse(ctx, at(i + 2000), 5 + noise(i) * 8, 2.5 + noise(i + 7) * 4, "rgba(45,85,30,.16)");
-  const tufts = Math.min(6000, 2600 * area);
+  const tufts = Math.min(14000, 6500 * area);
   const blades = ["#5a8636", "#86b558", "#6c9a42", "#9bc067"];
   ctx.lineWidth = 1;
   for (let i = 0; i < tufts; i++) {
@@ -117,6 +143,10 @@ export function paintGround(ctx: Ctx, frame: GroundFrame, radius: number, villag
     ctx.moveTo(px, py);
     ctx.lineTo(px + 1.5, py - h - noise(i + 5) * 2);
     ctx.stroke();
+  }
+  for (let i = 0; i < 900 * area; i++) {
+    const [px, py] = at(i + 7000);
+    for (let k = 0; k < 3; k++) ellipse(ctx, [px + [-1.4, 1.4, 0][k]!, py - (k === 2 ? 1.2 : 0)], 1.3, 1, "rgba(110,165,85,.75)");
   }
   for (let i = 0; i < 130 * area; i++) {
     const [px, py] = at(i + 9000);
