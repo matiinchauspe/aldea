@@ -2,7 +2,7 @@ import { MARKET, overflowFor, pocketsFor, type Pocket } from "../../model/pocket
 import { bandRadius, polar, ringPlots } from "../../model/rings";
 import type { Village } from "../../model/village";
 import { noise } from "./colors";
-import { entrance, footprintOf, FORGE_BODY, FORGE_DOOR, FORGE_YARD, lanterns, standingSpot } from "./layout";
+import { entrance, footprintOf, FORGE_BODY, FORGE_DOOR, FORGE_YARD, lanterns, rimPoint, standingSpot } from "./layout";
 import type { Keep } from "./props";
 
 export interface Spot {
@@ -262,11 +262,16 @@ function build(village: Village): Roads {
     }
   }
   const gate = entrance(village);
-  const gateId = add(gate);
-  avenueIds.push(gateId);
-  // Crossings stay on the diagonal, where the rings are calmed to meet it; only the stretches between them bend.
+  const rim = rimPoint(village);
+  avenueIds.push(add(gate), add(rim));
+  // Crossings stay on the diagonal, where the rings are calmed to meet it; only the stretches between them bend,
+  // and never the last, so the road passes square through the gate.
   const bentIds: number[] = [avenueIds[0]!];
   for (let i = 1; i < avenueIds.length; i++) {
+    if (i === avenueIds.length - 1) {
+      bentIds.push(avenueIds[i]!);
+      continue;
+    }
     const [a, b] = [graph.nodes[avenueIds[i - 1]!]!, graph.nodes[avenueIds[i]!]!];
     const len = dist(a, b);
     const n = Math.floor(len / 3.2);
@@ -279,7 +284,7 @@ function build(village: Village): Roads {
   }
   for (let i = 1; i < bentIds.length; i++) connect(graph, bentIds[i - 1]!, bentIds[i]!);
   const avenue = smooth(bentIds.map((id) => graph.nodes[id]!), false);
-  avenue[avenue.length - 1] = gate;
+  avenue[avenue.length - 1] = rim;
 
   const footpaths: [Spot, Spot][] = [];
   const trails: [Spot, Spot][] = [];
@@ -352,6 +357,7 @@ function pointGap(p: Spot, a: readonly [number, number], b: readonly [number, nu
 
 function rawPosts(village: Village): Spot[] {
   const posts = lanterns(village);
+  const gate = entrance(village);
   const line = roadsOf(village).avenue;
   const total = line.slice(1).reduce((sum, p, i) => sum + dist(line[i]!, p), 0);
   for (let at = AVENUE_POST_STEP + 2; at < total - AVENUE_POST_STEP; at += AVENUE_POST_STEP) {
@@ -369,7 +375,8 @@ function rawPosts(village: Village): Spot[] {
       const ny = (b.x - a.x) / len;
       const x = a.x + (b.x - a.x) * t;
       const y = a.y + (b.y - a.y) * t;
-      for (const side of [-1, 1]) posts.push({ x: x + nx * side * AVENUE_POST_OFFSET, y: y + ny * side * AVENUE_POST_OFFSET });
+      // The gate brings its own lamps.
+      if (dist({ x, y }, gate) >= 5) for (const side of [-1, 1]) posts.push({ x: x + nx * side * AVENUE_POST_OFFSET, y: y + ny * side * AVENUE_POST_OFFSET });
       break;
     }
   }

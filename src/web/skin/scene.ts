@@ -4,7 +4,7 @@ import { contextBarOf, stateOf } from "../../model/states";
 import type { Plates } from "../usePlates";
 import type { Apprentice, Village, Workshop } from "../../model/village";
 import { ambientPlan, critterProps, drawBirds, fireflyAt, pierProps, type Ambient } from "./ambient";
-import { buildingDepth, buildingHit, colorOf, drawBuilding, windowGlows } from "./buildings";
+import { buildingDepth, buildingHit, colorOf, drawBuilding, fp, solid, windowGlows } from "./buildings";
 import { toScreen, type Camera, type Size } from "./camera";
 import { CloudLayer, drawCloudBodies, drawCloudShadows } from "./clouds";
 import { noise } from "./colors";
@@ -14,10 +14,11 @@ import { groundFrame, type GroundBake } from "./ground";
 import { iso, type Pt } from "./iso";
 import { HALO, lamplight } from "./lamplight";
 import {
-  entrance,
   footprintOf,
   FORGE_BODY,
   forgeMembers,
+  gateOf,
+  type Gate,
   islandBounds,
   islandRadius,
   keepClear,
@@ -77,6 +78,7 @@ export interface SceneState {
   now?: number;
   /** Ambient motion stops: every figure holds one pose and nothing pulses. The state ladder still reads `now`. */
   still?: boolean;
+  hoverEntrance?: boolean;
 }
 
 export interface View {
@@ -96,6 +98,8 @@ export interface Picks {
   buildings: BuildingHit[];
   arrows: Arrow[];
   plates: Box[];
+  /** The welcome board's screen rect, when it is on screen. */
+  entrance?: Box;
 }
 
 const LOD_ZOOM = 0.3;
@@ -161,50 +165,143 @@ export const SIGN_INK = {
   countsBg: "#7a5232",
 };
 
-function drawSign(ctx: Ctx, gate: { x: number; y: number }, labels: Labels, scale: number) {
-  const [gx, gy] = iso(gate.x, gate.y);
+const FLOWERS = ["#fff7d6", "#ffd84a", "#f29bb5", "#c6b6ff", "#ff9a6b"];
+
+function blot(ctx: Ctx, x: number, y: number, rx: number, ry: number, fill: string) {
+  ctx.beginPath();
+  ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+  ctx.fillStyle = fill;
+  ctx.fill();
+}
+
+function drawGate(ctx: Ctx, gate: Gate) {
+  const lerp = (a: Spot, b: Spot, u: number) => ({ x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u });
+  for (const [a, b] of gate.walls) {
+    const n = 7;
+    for (let k = 0; k < n; k++) {
+      const q = lerp(a, b, k / n);
+      solid(ctx, q.x - 0.17, q.y - 0.17, 0, 0.34, 0.34, 10 + (k % 2) * 2, k % 3 ? "#9a8f7c" : "#8b806d");
+    }
+    for (let k = 0; k < n; k++) {
+      const q = lerp(a, b, (k + 0.5) / n);
+      const [hx, hy] = iso(q.x, q.y, 12);
+      blot(ctx, hx, hy - 2, 5.5, 3.6, k % 2 ? "#3b7631" : "#4a8a3c");
+    }
+  }
+  for (const q of gate.posts) {
+    const [px, py] = iso(q.x, q.y);
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * Math.PI * 2;
+      blot(ctx, px + Math.cos(a) * 9, py + Math.sin(a) * 4.5, 1.7, 1.3, FLOWERS[i % FLOWERS.length]!);
+    }
+    solid(ctx, q.x - 0.2, q.y - 0.2, 0, 0.4, 0.4, 66, "#6b4426");
+    solid(ctx, q.x - 0.26, q.y - 0.26, 66, 0.52, 0.52, 5, "#5a3820");
+    ctx.strokeStyle = "rgba(40,25,10,.45)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let v = 10; v < 62; v += 9) {
+      const [x0, y0] = iso(q.x - 0.2, q.y + 0.2, v);
+      const [x1, y1] = iso(q.x + 0.2, q.y + 0.2, v + 3);
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+    }
+    ctx.stroke();
+  }
+  const [a, b] = gate.posts;
+  fp(ctx, [iso(a.x, a.y, 62), iso(b.x, b.y, 62), iso(b.x, b.y, 57), iso(a.x, a.y, 57)], "#5f3d22", "rgba(30,18,8,.6)");
+  fp(ctx, [iso(a.x, a.y, 62), iso(b.x, b.y, 62), iso(b.x - 0.15, b.y - 0.15, 62), iso(a.x - 0.15, a.y - 0.15, 62)], "#7a5232");
+  const [cx, cy] = iso(gate.g.x, gate.g.y, 57);
+  ctx.strokeStyle = "#2b2520";
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  for (const dx of [-30, 30]) {
+    ctx.moveTo(cx + dx, cy);
+    ctx.lineTo(cx + dx, cy + 6);
+  }
+  ctx.stroke();
+}
+
+/** Where the board hangs from the lintel, in world pixels. */
+const BOARD_Z = 56;
+
+/** Drawn in screen space at `scale`, so it reads at any zoom; returns its screen rect for hover and click. */
+function drawWelcomeBoard(ctx: Ctx, at: Pt, labels: Labels, scale: number, hover: boolean): Box {
   ctx.save();
-  ctx.translate(gx, gy);
+  ctx.translate(at[0], at[1]);
   ctx.scale(scale, scale);
-  ctx.fillStyle = "#5a3b24";
-  for (const sx of [-48, 40]) ctx.fillRect(sx, -58, 8, 58);
-  const w = 112;
+  ctx.font = "800 20px Georgia, system-ui, serif";
+  const tw = ctx.measureText("Aldea").width;
+  ctx.font = "600 11px system-ui, sans-serif";
+  const sw = ctx.measureText(labels.subtitle).width;
+  const w = Math.max(tw + 34, sw + 24);
   const h = 46;
-  const y = -56;
+  const x = -w / 2;
+  const y = 5;
   ctx.fillStyle = "rgba(0,0,0,.35)";
   ctx.beginPath();
-  ctx.roundRect(-w / 2 + 2, y + 3, w, h, 6);
+  ctx.roundRect(x + 2, y + 3, w, h, 6);
   ctx.fill();
   const g = ctx.createLinearGradient(0, y, 0, y + h);
   g.addColorStop(0, SIGN_INK.boardTop);
   g.addColorStop(1, SIGN_INK.boardBottom);
   ctx.fillStyle = g;
   ctx.beginPath();
-  ctx.roundRect(-w / 2, y, w, h, 6);
+  ctx.roundRect(x, y, w, h, 6);
   ctx.fill();
-  ctx.strokeStyle = "#3b2414";
-  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = "rgba(40,22,10,.45)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (const yy of [y + 15, y + 31]) {
+    ctx.moveTo(x + 3, yy);
+    ctx.lineTo(x + w - 3, yy);
+  }
   ctx.stroke();
+  ctx.strokeStyle = hover ? "#f5c45e" : "#3b2414";
+  ctx.lineWidth = hover ? 2.5 : 1.6;
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, 6);
+  ctx.stroke();
+  for (const nx of [x + 6, x + w - 6]) for (const ny of [y + 6, y + h - 6]) blot(ctx, nx, ny, 1.6, 1.6, "#2b2520");
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillStyle = SIGN_INK.title;
   ctx.font = "800 20px Georgia, system-ui, serif";
-  ctx.fillText("Aldea", 0, y + 18);
-  ctx.fillStyle = SIGN_INK.subtitle;
+  ctx.fillText("Aldea", 6, y + 18);
+  // The anvil.
+  ctx.fillStyle = "#2b2520";
+  ctx.fillRect(-tw / 2 - 14, y + 15, 10, 4);
+  ctx.fillRect(-tw / 2 - 12, y + 19, 6, 3);
+  ctx.fillRect(-tw / 2 - 15, y + 22, 12, 2.5);
   ctx.font = "600 11px system-ui, sans-serif";
+  ctx.fillStyle = SIGN_INK.subtitle;
   ctx.fillText(labels.subtitle, 0, y + 36);
   ctx.font = "650 10.5px system-ui, sans-serif";
   const cw = ctx.measureText(labels.counts).width + 20;
-  const cy = y + h + 8;
+  const y2 = y + h + 9;
+  ctx.strokeStyle = "#2b2520";
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  for (const side of [-1, 1]) {
+    ctx.moveTo(side * (cw / 2 - 10), y + h);
+    ctx.lineTo(side * (cw / 2 - 10), y2);
+  }
+  ctx.stroke();
+  ctx.fillStyle = "rgba(0,0,0,.3)";
+  ctx.beginPath();
+  ctx.roundRect(-cw / 2 + 1.5, y2 + 2, cw, 18, 4);
+  ctx.fill();
   ctx.fillStyle = SIGN_INK.countsBg;
   ctx.beginPath();
-  ctx.roundRect(-cw / 2, cy, cw, 18, 4);
+  ctx.roundRect(-cw / 2, y2, cw, 18, 4);
   ctx.fill();
   ctx.strokeStyle = "#3b2414";
+  ctx.lineWidth = 1.2;
   ctx.stroke();
   ctx.fillStyle = SIGN_INK.counts;
-  ctx.fillText(labels.counts, 0, cy + 9.5);
+  ctx.fillText(labels.counts, 0, y2 + 9.5);
   ctx.restore();
+  const half = Math.max(w, cw) / 2;
+  return { left: at[0] - half * scale, top: at[1] + y * scale, width: half * 2 * scale, height: (y2 + 18 - y) * scale };
 }
 
 const PULSE_MS = 1400;
@@ -230,7 +327,8 @@ function drawApprentice(ctx: Ctx, s: Standing, zoom: number, now: number, still:
   const { apprentice, walk, state } = s;
   const seconds = still ? 0 : now / 1000;
   const working = !walk && apprentice.work !== undefined && state === "working";
-  const mode = modeOf({ state, walking: walk !== undefined, trip: walk?.trip, atWork: working ? apprentice.work!.activity : undefined });
+  const paused = walk !== undefined && walkAt(walk, now).paused;
+  const mode = paused ? { kind: "stand" as const } : modeOf({ state, walking: walk !== undefined, trip: walk?.trip, atWork: working ? apprentice.work!.activity : undefined });
   const phase = phaseOf(apprentice.id);
   const pose = poseOf(mode, seconds, walk ? gaitAt(walk, now) : 0, phase);
   const look = lookOf(apprentice.id);
@@ -248,7 +346,7 @@ function drawApprentice(ctx: Ctx, s: Standing, zoom: number, now: number, still:
     ctx.stroke();
     ctx.globalAlpha = 1;
   }
-  const dir = walk ? walkHeading(walk, now) : facingOf(at, s.target, working);
+  const dir = walk && !paused ? walkHeading(walk, now) : facingOf(at, s.target, working);
   drawFigure(ctx, at, { look, color: s.color, pose, dir, clock: seconds + phase * 10, target: s.target });
 }
 
@@ -347,7 +445,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   drawCloudShadows(ctx, scenery.ambient.clouds, seconds, radius, light, lod, visible);
 
   const lit = lanternsLit(light);
-  const gate = entrance(village);
+  const gate = gateOf(village);
   const casters: Caster[] = [];
   const workshops = new Map(village.workshops.map((w) => [w.project, w] as const));
 
@@ -358,7 +456,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     items.push({ depth: post.x + post.y, draw: () => drawLantern(ctx, post, lit) });
     if (!lod) casters.push({ kind: "blob", x: post.x, y: post.y, reach: 0.95, half: 1.6 });
   }
-  items.push({ depth: gate.x + gate.y, draw: () => drawSign(ctx, gate, view.labels, Math.min(3, Math.max(0.75, 1 / zoom))) });
+  if (visible(iso(gate.g.x, gate.g.y))) items.push({ depth: gate.g.x + gate.g.y + 0.4, draw: () => drawGate(ctx, gate) });
 
   const buildings: BuildingHit[] = [];
   const forgeCrew = forgeMembers(village.workshops);
@@ -617,6 +715,12 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     if (from) drawOwnerLine(ctx, asScreen(from), asScreen(iso(owner.door.x, owner.door.y)), owner.color, still ? 0 : now / 1000);
   }
 
+  const board = asScreen(iso(gate.g.x, gate.g.y, BOARD_Z));
+  let entrance: Box | undefined;
+  if (board[0] > -200 && board[0] < size.width + 200 && board[1] > -200 && board[1] < size.height + 60) {
+    entrance = drawWelcomeBoard(ctx, board, view.labels, Math.min(3, Math.max(0.75, 1 / zoom)) * zoom, state.hoverEntrance ?? false);
+  }
+
   // Labels go on last, in screen pixels: one size at any zoom, and no post or roof can cover them.
   const placeLabel = (text: string, at: Pt, below: number) => {
     const [sx, sy] = asScreen(at);
@@ -647,5 +751,5 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   const arrows = edgeArrows(away, size, view.insets);
   for (const arrow of arrows) drawArrow(ctx, arrow, now, still);
 
-  return { people, buildings, arrows, plates: shown.map(({ plate, dy }) => ({ ...plate.box, top: plate.box.top + dy })) };
+  return { people, buildings, arrows, plates: shown.map(({ plate, dy }) => ({ ...plate.box, top: plate.box.top + dy })), entrance };
 }

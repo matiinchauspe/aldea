@@ -162,6 +162,25 @@ kbd { font: 10.5px ui-monospace, monospace; padding: 1px 5px; border-radius: 4px
   background: var(--surf);
   border: 1px solid var(--line);
 }
+.entry-tip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  background: #120d0af0;
+  border: 1px solid #4a3a2c;
+  color: var(--text);
+  font-size: 12.5px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 0.12s;
+  z-index: 4;
+  box-shadow: 0 4px 14px #0007;
+}
+.entry-tip.on { opacity: 1; }
+.entry-tip small { display: block; color: var(--mute); font-size: 11px; margin-top: 1px; }
 .zoom button { width: 34px; height: 32px; border: 0; background: none; color: var(--text); font-size: 16px; cursor: pointer; }
 .zoom button + button { border-top: 1px solid var(--line); }
 .zoom button:hover { background: #ffffff12; }

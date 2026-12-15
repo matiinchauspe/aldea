@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { parseBoard } from "../../model/board";
 import { MARKET } from "../../model/pockets";
 import { buildVillage, NO_SOURCES, type Village } from "../../model/village";
-import { entrance } from "./layout";
+import { entrance, rimPoint } from "./layout";
 import { roadsOf } from "./roads";
 
 const village = (n: number): Village =>
@@ -11,11 +11,14 @@ const village = (n: number): Village =>
 const length = (path: { x: number; y: number }[]) => path.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - path[i]!.x, p.y - path[i]!.y), 0);
 
 describe("roads", () => {
-  test("the avenue runs from the Town Square to the gate, and every plot door has a footpath", () => {
+  test("the avenue runs from the Town Square through the gate to the rim, and every plot door has a footpath", () => {
     const v = village(12);
     const roads = roadsOf(v);
     expect(roads.avenue[0]).toEqual({ x: 0, y: 0 });
-    expect(roads.avenue.at(-1)).toEqual(entrance(v));
+    expect(roads.avenue.at(-1)).toEqual(rimPoint(v));
+    const g = entrance(v);
+    const pass = Math.min(...roads.avenue.map((p) => Math.hypot(p.x - g.x, p.y - g.y)));
+    expect(pass).toBeLessThan(0.05);
     expect(roads.footpaths).toHaveLength(12);
     expect(roads.lanes.length).toBeGreaterThan(0);
   });
@@ -70,6 +73,6 @@ describe("roads", () => {
     const v = village(20);
     const roads = roadsOf(v);
     expect(length(roads.route(v.workshops[0]!.plot, MARKET))).toBeLessThan(80);
-    expect(roads.route(v.workshops[3]!.plot, entrance(v)).at(-1)).toEqual(entrance(v));
+    expect(roads.route(v.workshops[3]!.plot, rimPoint(v)).at(-1)).toEqual(rimPoint(v));
   });
 });
