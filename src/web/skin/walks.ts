@@ -1,5 +1,7 @@
 import type { Apprentice } from "../../model/village";
+import { hash } from "./colors";
 import { iso } from "./iso";
+import { FOUNTAIN_REACH } from "./plaza";
 import { directionOf, type Dir, type Trip } from "./pose";
 
 export interface Spot {
@@ -19,7 +21,11 @@ export interface Walk {
   leaving: boolean;
   dest: string;
   trip?: Trip;
+  /** A new arrival stops on the Square this far along its path, as if reporting in, before going on. */
+  pause?: { at: number; ms: number };
 }
+
+export const PLAZA_WAIT_MS = 2600;
 
 function lengthOf(path: Spot[]): number {
   let total = 0;
@@ -31,18 +37,75 @@ function walkTo(path: Spot[], now: number): Pick<Walk, "path" | "start" | "durat
   return { path, start: now, duration: Math.max(MIN_WALK_MS, (lengthOf(path) / WALK_SPEED) * 1000) };
 }
 
-export function walkAt(walk: Walk, now: number): { at: Spot; done: boolean } {
-  const k = Math.min(1, Math.max(0, (now - walk.start) / walk.duration));
-  const { path } = walk;
-  let left = k * lengthOf(path);
+export function walkAt(walk: Walk, now: number): { at: Spot; done: boolean; paused: boolean } {
+  const { path, pause } = walk;
+  const total = lengthOf(path);
+  let elapsed = Math.max(0, now - walk.start);
+  let paused = false;
+  if (pause && total > 0) {
+    const reach = (pause.at / total) * walk.duration;
+    if (elapsed >= reach + pause.ms) elapsed -= pause.ms;
+    else if (elapsed >= reach) {
+      elapsed = reach;
+      paused = true;
+    }
+  }
+  const k = Math.min(1, elapsed / walk.duration);
+  const done = k >= 1 && !paused;
+  let left = k * total;
   for (let i = 1; i < path.length; i++) {
     const a = path[i - 1]!;
     const b = path[i]!;
     const leg = Math.hypot(b.x - a.x, b.y - a.y);
-    if (left <= leg && leg > 0) return { at: { x: a.x + ((b.x - a.x) * left) / leg, y: a.y + ((b.y - a.y) * left) / leg }, done: k >= 1 };
+    if (left <= leg && leg > 0) return { at: { x: a.x + ((b.x - a.x) * left) / leg, y: a.y + ((b.y - a.y) * left) / leg }, done, paused };
     left -= leg;
   }
-  return { at: path[path.length - 1]!, done: k >= 1 };
+  return { at: path[path.length - 1]!, done, paused };
+}
+
+/** Around the fountain, by the id, so a crowd of arrivals does not stack on one stone. */
+export function plazaSpot(id: string, square: Spot): Spot {
+  const h = hash(id);
+  const angle = ((h % 3600) / 3600) * 2 * Math.PI;
+  const r = 1.5 + ((h >>> 12) % 3) * 0.3;
+  return { x: square.x + Math.cos(angle) * r, y: square.y + Math.sin(angle) * r };
+}
+
+const FOUNTAIN_CLEAR = FOUNTAIN_REACH + 0.3;
+
+/** The road graph meets at the fountain's centre, so a walk through the Square bends round the basin instead. */
+export function skirtFountain(path: readonly Spot[], square: Spot): Spot[] {
+  const off = path.filter((p, i) => i === 0 || i === path.length - 1 || Math.hypot(p.x - square.x, p.y - square.y) >= FOUNTAIN_CLEAR);
+  const out: Spot[] = [off[0]!];
+  for (let i = 1; i < off.length; i++) {
+    const a = off[i - 1]!;
+    const b = off[i]!;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len = dx * dx + dy * dy;
+    const t = len === 0 ? 0 : Math.max(0, Math.min(1, ((square.x - a.x) * dx + (square.y - a.y) * dy) / len));
+    if (Math.hypot(a.x + dx * t - square.x, a.y + dy * t - square.y) < FOUNTAIN_CLEAR) {
+      const from = Math.atan2(a.y - square.y, a.x - square.x);
+      let turn = Math.atan2(b.y - square.y, b.x - square.x) - from;
+      turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+      const steps = Math.max(1, Math.ceil(Math.abs(turn) / 0.5));
+      const r = FOUNTAIN_CLEAR + 0.2;
+      for (let k = 1; k < steps; k++) {
+        const angle = from + (turn * k) / steps;
+        out.push({ x: square.x + Math.cos(angle) * r, y: square.y + Math.sin(angle) * r });
+      }
+    }
+    out.push(b);
+  }
+  return out;
+}
+
+/** In through the gate, a pause on the Square, then on to its spot. */
+function arrival(id: string, gate: Spot, square: Spot, to: Spot, route: Route): Pick<Walk, "path" | "pause"> {
+  const stop = plazaSpot(id, square);
+  const into = skirtFountain(route(gate, stop), square);
+  const on = skirtFountain(route(stop, to), square);
+  return { path: [...into, ...on.slice(1)], pause: { at: lengthOf(into), ms: PLAZA_WAIT_MS } };
 }
 
 export interface Seen {
@@ -92,12 +155,15 @@ export function advanceWalks(state: WalkState, next: Map<string, Seen>, square: 
       return walk && !walk.leaving ? walkAt(walk, now).at : was.at;
     };
     for (const [id, was] of state.seen) {
-      if (!next.has(id)) walks.set(id, { ...was, ...walkTo(route(here(id, was), gate), now), leaving: true });
+      if (!next.has(id)) walks.set(id, { ...was, ...walkTo(skirtFountain(route(here(id, was), gate), square), now), leaving: true });
     }
     for (const [id, entry] of next) {
       const walk = walks.get(id);
       const was = state.seen.get(id);
-      if (!was) walks.set(id, { ...entry, ...walkTo(route(square, entry.at), now), leaving: false });
+      if (!was) {
+        const { path, pause } = arrival(id, gate, square, entry.at, route);
+        walks.set(id, { ...entry, ...walkTo(path, now), pause, leaving: false });
+      }
       else if (moved(was, entry)) {
         const arrived = !walk || walk.leaving || walkAt(walk, now).done;
         walks.set(id, { ...entry, ...walkTo(route(here(id, was), entry.at), now), leaving: false, trip: tripOf(was, entry, arrived) });

@@ -327,7 +327,8 @@ function drawApprentice(ctx: Ctx, s: Standing, zoom: number, now: number, still:
   const { apprentice, walk, state } = s;
   const seconds = still ? 0 : now / 1000;
   const working = !walk && apprentice.work !== undefined && state === "working";
-  const mode = modeOf({ state, walking: walk !== undefined, trip: walk?.trip, atWork: working ? apprentice.work!.activity : undefined });
+  const paused = walk !== undefined && walkAt(walk, now).paused;
+  const mode = paused ? { kind: "stand" as const } : modeOf({ state, walking: walk !== undefined, trip: walk?.trip, atWork: working ? apprentice.work!.activity : undefined });
   const phase = phaseOf(apprentice.id);
   const pose = poseOf(mode, seconds, walk ? gaitAt(walk, now) : 0, phase);
   const look = lookOf(apprentice.id);
@@ -345,7 +346,7 @@ function drawApprentice(ctx: Ctx, s: Standing, zoom: number, now: number, still:
     ctx.stroke();
     ctx.globalAlpha = 1;
   }
-  const dir = walk ? walkHeading(walk, now) : facingOf(at, s.target, working);
+  const dir = walk && !paused ? walkHeading(walk, now) : facingOf(at, s.target, working);
   drawFigure(ctx, at, { look, color: s.color, pose, dir, clock: seconds + phase * 10, target: s.target });
 }
 
