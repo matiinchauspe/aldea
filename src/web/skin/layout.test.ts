@@ -4,7 +4,7 @@ import { buildVillage, NO_SOURCES, type Workshop } from "../../model/village";
 import { parseBoard } from "../../model/board";
 import { overflowFor } from "../../model/pockets";
 import { bandRadius } from "../../model/rings";
-import { destinationOf, entrance, footprintOf, scaffoldSpot, islandRadius, OUTSKIRTS_HALF, SQUARE_HALF, squareSpot, standingSpot, styleFor, STYLES } from "./layout";
+import { destinationOf, entrance, grownRadius, footprintOf, scaffoldSpot, islandRadius, OUTSKIRTS_HALF, SQUARE_HALF, squareSpot, standingSpot, styleFor, STYLES } from "./layout";
 
 const workshop = (over: Partial<Workshop>): Workshop => ({
   project: "yunque",
@@ -118,5 +118,26 @@ describe("where an apprentice is", () => {
     const w = live.workshops[0]!;
     const spots = [0, 1, 2, 3, 4, 5].map((n) => scaffoldSpot(w, n));
     for (let i = 0; i < spots.length; i++) for (let j = i + 1; j < spots.length; j++) expect(Math.hypot(spots[i]!.x - spots[j]!.x, spots[i]!.y - spots[j]!.y)).toBeGreaterThan(0.7);
+  });
+});
+
+describe("the island growing", () => {
+  test("a first sight shows the island at its size", () => {
+    expect(grownRadius(undefined, 32, 0.016)).toBe(32);
+  });
+
+  test("it eases out toward a bigger island without overshooting, then settles on it", () => {
+    let shown = 32;
+    const seen: number[] = [];
+    for (let i = 0; i < 180; i++) seen.push((shown = grownRadius(shown, 40, 1 / 60)));
+    expect(seen[0]).toBeGreaterThan(32);
+    expect(seen[0]).toBeLessThan(33);
+    for (let i = 1; i < seen.length; i++) expect(seen[i]).toBeGreaterThanOrEqual(seen[i - 1]!);
+    expect(Math.max(...seen)).toBeLessThanOrEqual(40);
+    expect(seen.at(-1)).toBe(40);
+  });
+
+  test("a smaller island is shown at once, since the ground is painted only to its size", () => {
+    expect(grownRadius(40, 32, 1 / 60)).toBe(32);
   });
 });

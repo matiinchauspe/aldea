@@ -62,16 +62,9 @@ function tree(ctx: Ctx, x: number, y: number, size: number, kind: number) {
   }
 }
 
-/**
- * The grass, the soil edge and the forest, painted once into the shared canvas. Roads, the Square
- * and buildings are drawn live over it, so zooming in never shows a soft, upscaled road.
- */
-export function paintGround(ctx: Ctx, frame: GroundFrame, radius: number, village: Village, fields: readonly { x: number; y: number }[]): void {
-  const R = radius;
-  ctx.setTransform(frame.scale, 0, 0, frame.scale, -frame.x * frame.scale, -frame.y * frame.scale);
-  const top: Pt[] = [iso(-R, -R), iso(R, -R), iso(R, R), iso(-R, R)];
-  const [t, c, b, a] = top as [Pt, Pt, Pt, Pt];
-
+/** The island's two near sides, below the grass. */
+export function paintSoil(ctx: Ctx, R: number): void {
+  const [c, b, a] = [iso(R, -R), iso(R, R), iso(-R, R)];
   polygon(ctx, [a, b, [b[0], b[1] + SOIL_DEPTH], [a[0], a[1] + SOIL_DEPTH]], "#6a4a2e");
   polygon(ctx, [b, c, [c[0], c[1] + SOIL_DEPTH], [b[0], b[1] + SOIL_DEPTH]], "#4f361f");
   ctx.strokeStyle = "rgba(0,0,0,.18)";
@@ -83,6 +76,19 @@ export function paintGround(ctx: Ctx, frame: GroundFrame, radius: number, villag
     ctx.lineTo(c[0], c[1] + s);
   }
   ctx.stroke();
+}
+
+/**
+ * The grass, the soil edge and the forest, painted once into the shared canvas. Roads, the Square
+ * and buildings are drawn live over it, so zooming in never shows a soft, upscaled road.
+ */
+export function paintGround(ctx: Ctx, frame: GroundFrame, radius: number, village: Village, fields: readonly { x: number; y: number }[]): void {
+  const R = radius;
+  ctx.setTransform(frame.scale, 0, 0, frame.scale, -frame.x * frame.scale, -frame.y * frame.scale);
+  const top: Pt[] = [iso(-R, -R), iso(R, -R), iso(R, R), iso(-R, R)];
+  const [t, , b] = top as [Pt, Pt, Pt, Pt];
+
+  paintSoil(ctx, R);
 
   const grass = ctx.createLinearGradient(0, t[1], 0, b[1]);
   grass.addColorStop(0, GRASS[0]!);

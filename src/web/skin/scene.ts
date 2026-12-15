@@ -41,7 +41,7 @@ import { chimneyMouth, drawSmoke } from "./smoke";
 import { drawShadows, type Caster } from "./shadows";
 import { drawOwnerLine, drawOwnerYard, ownerOf } from "./owner";
 import { drawSurface, type Viewport } from "./surface";
-import { paintGround } from "./terrain";
+import { paintGround, paintSoil } from "./terrain";
 import { gaitAt, walkAt, walkHeading, type Walk } from "./walks";
 
 type Ctx = CanvasRenderingContext2D;
@@ -84,6 +84,8 @@ export interface View {
   light: Light;
   bake: GroundBake;
   labels: Labels;
+  /** The island radius drawn while it grows toward the village's own. */
+  shown?: number;
   /** How far in from each screen edge an arrow parks, so it clears the chrome laid over the canvas. */
   insets?: Insets;
 }
@@ -353,9 +355,19 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     scenery = { key, plan, ambient, keepOff, yards: yardsByKey, taken };
   }
   const surface = view.bake.ensure(key, (g) => paintGround(g, frame, radius, village, scenery!.plan.filter((s) => s.kind === "field")));
+  const drawn = Math.min(radius, view.shown ?? radius);
   if (surface) {
     ctx.imageSmoothingQuality = "high";
+    if (drawn < radius) {
+      paintSoil(ctx, drawn);
+      ctx.save();
+      ctx.beginPath();
+      [iso(-drawn, -drawn), iso(drawn, -drawn), iso(drawn, drawn), iso(-drawn, drawn)].forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+      ctx.closePath();
+      ctx.clip();
+    }
     ctx.drawImage(surface, frame.x, frame.y, frame.width, frame.height);
+    if (drawn < radius) ctx.restore();
   } else {
     polygon(ctx, [iso(-radius, -radius), iso(radius, -radius), iso(radius, radius), iso(-radius, radius)], "#6f9f48", "#4c7a2c", 3);
   }

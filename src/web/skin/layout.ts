@@ -164,6 +164,13 @@ const GATE_BEYOND_LANE = 2;
 
 const chebyshev = (p: { x: number; y: number }) => Math.max(Math.abs(p.x), Math.abs(p.y));
 
+/** The radius drawn while the island grows into a new one, eased as the prototype's is. */
+export function grownRadius(shown: number | undefined, target: number, seconds: number): number {
+  if (shown === undefined || shown >= target) return target;
+  const next = shown + (target - shown) * Math.min(1, seconds * 2.2);
+  return target - next < 0.05 ? target : next;
+}
+
 /** Just big enough for what the village uses, so a small one is a clearing in the forest, not a meadow. */
 export function islandRadius(village: Village): number {
   const rings = village.rings ?? 0;
