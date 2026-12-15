@@ -2,6 +2,7 @@ import type { Badge, BadgeTone, Tag } from "../../model/plates";
 import type { ContextTrack } from "../../model/contextbar";
 import type { Arrow } from "./edge";
 import type { Box } from "./declutter";
+import { PLAQUE_INK } from "./forge";
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -15,10 +16,12 @@ const FONT = "system-ui, sans-serif";
 const CARD = "rgba(24,17,12,.88)";
 const CLUSTER_CARD = "rgba(30,22,15,.95)";
 const TAG_INK = { ticket: "#fff8ea", project: "#cdb99a", tokens: "#6fb46f", flagged: "#ff7b7f", bang: "#ffffff" };
-const NAME_INK = "#f7ecd6";
 const CLUSTER_INK = "#fff4dc";
-/** The ground and sky behind a place label change with the hour, so it is judged over the lightest thing it can sit on. */
-export const PLACE_LABEL = { bg: "rgba(23,17,13,.72)", fg: "#f3ead9" };
+/**
+ * A place name lettered on the ground. Clouds can drift under it, so its halo is judged over white,
+ * which is why it is darker than the prototype's.
+ */
+export const CAPTION = { fg: "#fff4dc", halo: "rgba(40,25,10,.75)" };
 
 const BADGE_COLORS: Record<BadgeTone, [string, string]> = {
   tickets: ["#e9dcc0", "#3a2a1b"],
@@ -36,9 +39,12 @@ export const LABEL_PAIRS: { name: string; fg: string; bg: string; translucent?: 
   { name: "tag tokens", fg: TAG_INK.tokens, bg: CARD, translucent: true },
   { name: "tag tokens flagged", fg: TAG_INK.flagged, bg: CARD, translucent: true },
   { name: "waiting mark", fg: TAG_INK.bang, bg: NEEDS_YOU_FILL },
-  { name: "workshop name", fg: NAME_INK, bg: CARD, translucent: true },
   { name: "cluster", fg: CLUSTER_INK, bg: CLUSTER_CARD, translucent: true },
-  { name: "place label", fg: PLACE_LABEL.fg, bg: PLACE_LABEL.bg, translucent: true },
+  { name: "place caption", fg: CAPTION.fg, bg: CAPTION.halo, translucent: true },
+  ...[PLAQUE_INK.boardTop, PLAQUE_INK.boardBottom].flatMap((bg) => [
+    { name: `workshop name on ${bg}`, fg: PLAQUE_INK.title, bg },
+    { name: `workshop source on ${bg}`, fg: PLAQUE_INK.names, bg },
+  ]),
   ...Object.entries(BADGE_COLORS).map(([tone, [bg, fg]]) => ({ name: `badge ${tone}`, fg, bg })),
 ];
 
@@ -58,52 +64,92 @@ function card(ctx: Ctx, left: number, top: number, w: number, h: number, stripe:
   ctx.restore();
 }
 
-interface Measured {
-  w: number;
-  h: number;
-  parts: number[];
+export interface WorkshopSign {
+  name: string;
+  color: string;
+  badges: Badge[];
+  /** The ticket-source line, drawn only when the plate is close enough to read it. */
+  source?: string;
 }
 
-function measureWorkshop(ctx: Ctx, name: string, badges: Badge[]): Measured {
+const SIGN_DROP = 6;
+const HANGER_RISE = 2;
+
+function measureSign(ctx: Ctx, sign: WorkshopSign) {
   ctx.font = `700 13px ${FONT}`;
-  const nameW = ctx.measureText(name).width;
+  const nameW = ctx.measureText(sign.name).width;
   ctx.font = `650 10.5px ${FONT}`;
-  const pills = badges.map((b) => ctx.measureText(b.text).width + 12);
-  return { w: 24 + nameW + pills.reduce((sum, p) => sum + p + 5, 0) + (badges.length ? 0 : 4), h: 26, parts: [nameW, ...pills] };
+  const pills = sign.badges.map((b) => ctx.measureText(b.text).width + 12);
+  ctx.font = `11px ${FONT}`;
+  const sourceW = sign.source === undefined ? 0 : ctx.measureText(sign.source).width;
+  const row = nameW + (pills.length ? 8 : 0) + pills.reduce((sum, p) => sum + p + 5, 0) - (pills.length ? 5 : 0);
+  return { w: Math.max(row, sourceW) + 32, h: sign.source === undefined ? 29 : 44, nameW, pills };
 }
 
-export function workshopBox(ctx: Ctx, name: string, badges: Badge[], cx: number, bottom: number): Box {
-  const { w, h } = measureWorkshop(ctx, name, badges);
-  return { left: cx - w / 2, top: bottom - h, width: w, height: h };
+/** `ax, ay` is the workshop's front ground corner: the sign hangs below it, so it never covers the building. */
+export function workshopBox(ctx: Ctx, sign: WorkshopSign, ax: number, ay: number): Box {
+  const { w, h } = measureSign(ctx, sign);
+  return { left: ax - w / 2, top: ay - HANGER_RISE, width: w + 2, height: HANGER_RISE + SIGN_DROP + h + 3 };
 }
 
-export function drawWorkshopPlate(ctx: Ctx, name: string, color: string, badges: Badge[], cx: number, bottom: number) {
-  const { w, h, parts } = measureWorkshop(ctx, name, badges);
-  const [nameW = 0, ...pills] = parts;
-  const left = cx - w / 2;
-  const top = bottom - h;
-  card(ctx, left, top, w, h, color);
+export function drawWorkshopPlate(ctx: Ctx, sign: WorkshopSign, ax: number, ay: number) {
+  const { w, h, nameW, pills } = measureSign(ctx, sign);
+  const left = ax - w / 2;
+  const top = ay + SIGN_DROP;
+  ctx.strokeStyle = "#3a2617";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(left + 14, top);
+  ctx.lineTo(left + 18, ay - HANGER_RISE);
+  ctx.moveTo(left + w - 14, top);
+  ctx.lineTo(left + w - 18, ay - HANGER_RISE);
+  ctx.stroke();
+  ctx.fillStyle = "rgba(0,0,0,.35)";
+  ctx.beginPath();
+  ctx.roundRect(left + 2, top + 3, w, h, 7);
+  ctx.fill();
+  const grad = ctx.createLinearGradient(0, top, 0, top + h);
+  grad.addColorStop(0, PLAQUE_INK.boardTop);
+  grad.addColorStop(1, PLAQUE_INK.boardBottom);
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.roundRect(left, top, w, h, 7);
+  ctx.fill();
+  ctx.save();
+  ctx.clip();
+  ctx.fillStyle = sign.color;
+  ctx.fillRect(left, top, 5, h);
+  ctx.restore();
+  ctx.strokeStyle = "#1b120c";
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
   ctx.textBaseline = "middle";
   ctx.textAlign = "left";
   ctx.beginPath();
-  ctx.arc(left + 16, top + h / 2, 3.5, 0, Math.PI * 2);
-  ctx.fillStyle = color;
+  ctx.arc(left + 14, top + 14.5, 3.5, 0, Math.PI * 2);
+  ctx.fillStyle = sign.color;
   ctx.fill();
   ctx.font = `700 13px ${FONT}`;
-  ctx.fillStyle = NAME_INK;
-  ctx.fillText(name, left + 24, top + h / 2 + 0.5);
-  let x = left + 24 + nameW + 8;
+  ctx.fillStyle = PLAQUE_INK.title;
+  ctx.fillText(sign.name, left + 21, top + 15);
+  let x = left + 21 + nameW + 8;
   ctx.font = `650 10.5px ${FONT}`;
-  badges.forEach((badge, i) => {
+  sign.badges.forEach((badge, i) => {
     const [bg, fg] = BADGE_COLORS[badge.tone];
     ctx.beginPath();
-    ctx.roundRect(x, top + 5, pills[i]!, 16, 8);
+    ctx.roundRect(x, top + 7, pills[i]!, 16, 8);
     ctx.fillStyle = bg;
     ctx.fill();
     ctx.fillStyle = fg;
-    ctx.fillText(badge.text, x + 6, top + h / 2 + 0.5);
+    ctx.fillText(badge.text, x + 6, top + 15.5);
     x += pills[i]! + 5;
   });
+  if (sign.source !== undefined) {
+    ctx.font = `11px ${FONT}`;
+    ctx.fillStyle = PLAQUE_INK.names;
+    ctx.fillText(sign.source, left + 15, top + 33);
+  }
 }
 
 const BAR_PAD = 9.5;
@@ -186,6 +232,18 @@ function measureCluster(ctx: Ctx, text: string, colors: readonly string[]) {
 export function clusterBox(ctx: Ctx, text: string, colors: readonly string[], cx: number, bottom: number): Box {
   const { w, h } = measureCluster(ctx, text, colors);
   return { left: cx - w / 2, top: bottom - h, width: w, height: h };
+}
+
+export function drawCaption(ctx: Ctx, text: string, x: number, y: number) {
+  ctx.font = `650 italic 12px ${FONT}`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "alphabetic";
+  ctx.lineJoin = "round";
+  ctx.lineWidth = 3.5;
+  ctx.strokeStyle = CAPTION.halo;
+  ctx.strokeText(text, x, y);
+  ctx.fillStyle = CAPTION.fg;
+  ctx.fillText(text, x, y);
 }
 
 export function drawCluster(ctx: Ctx, text: string, colors: readonly string[], cx: number, bottom: number) {

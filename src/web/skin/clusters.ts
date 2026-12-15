@@ -17,7 +17,7 @@ export interface PlateSpot {
 
 export type Clustered =
   | { kind: "single"; spot: PlateSpot }
-  | { kind: "cluster"; label: string; count: number; x: number; y: number; colors: string[]; ids: string[] };
+  | { kind: "cluster"; place: string; label: string; count: number; x: number; y: number; colors: string[]; ids: string[] };
 
 const MAX_DOTS = 6;
 
@@ -35,7 +35,7 @@ export function clusterPlates(spots: readonly PlateSpot[], zoom: number): Cluste
     if (group) group.push(spot);
     else groups.set(spot.place, [spot]);
   }
-  for (const group of groups.values()) {
+  for (const [place, group] of groups) {
     if (group.length === 1) {
       out.push({ kind: "single", spot: group[0]! });
       continue;
@@ -43,6 +43,7 @@ export function clusterPlates(spots: readonly PlateSpot[], zoom: number): Cluste
     const n = group.length;
     out.push({
       kind: "cluster",
+      place,
       label: `${group[0]!.label} · ${n}`,
       count: n,
       x: group.reduce((sum, s) => sum + s.x, 0) / n,

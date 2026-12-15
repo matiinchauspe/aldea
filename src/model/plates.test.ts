@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { badgesOf, tagOf } from "./plates";
+import { badgesOf, sourceLine, tagOf } from "./plates";
 import type { Apprentice, Village } from "./village";
 
 const NO_LABEL = "no label yet…";
@@ -51,6 +51,17 @@ describe("workshop plate badges", () => {
   test("past two PRs the rest collapse into a count", () => {
     const pulls = [5, 4, 3, 2].map((number) => ({ number, checks: "pass" as const }));
     expect(badgesOf({ pulls }).map((b) => b.text)).toEqual(["PR #5 ✓", "PR #4 ✓", "+2"]);
+  });
+});
+
+describe("workshop plate source line", () => {
+  test("a Linear team reads as the sheet names it, an artifacts folder as its path under the workspace", () => {
+    expect(sourceLine("linear:RES", "no ticket source")).toBe("linear:RES");
+    expect(sourceLine("artifacts:yunque", "no ticket source")).toBe(".yun/artifacts/yunque");
+  });
+
+  test("a workshop the sheet gives no source says so", () => {
+    expect(sourceLine(undefined, "no ticket source")).toBe("no ticket source");
   });
 });
 

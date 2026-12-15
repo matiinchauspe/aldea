@@ -1,4 +1,4 @@
-import { badgesOf, tagOf } from "../../model/plates";
+import { badgesOf, sourceLine, tagOf } from "../../model/plates";
 import type { SessionState } from "../../model/sessionstate";
 import { contextBarOf, stateOf } from "../../model/states";
 import type { Plates } from "../usePlates";
@@ -36,7 +36,7 @@ import { lookOf, phaseOf } from "./look";
 import { modeOf, poseOf, type Dir } from "./pose";
 import { arrange, RANK, type Box, type Plate } from "./declutter";
 import { edgeArrows, type Arrow, type Insets, type Target } from "./edge";
-import { clusterBox, drawArrow, drawCluster, drawTag, drawWorkshopPlate, NEEDS_YOU, PLACE_LABEL, tagBox, workshopBox } from "./plates";
+import { clusterBox, drawArrow, drawCaption, drawCluster, drawTag, drawWorkshopPlate, NEEDS_YOU, tagBox, workshopBox, type WorkshopSign } from "./plates";
 import { campProps, drawClearing, forgeProps, sceneryPlan, sceneryProp, yardProps, type Foot, type Prop, type Scenery } from "./props";
 import { keepOffOf, postsOf, roadsOf, type Spot } from "./roads";
 import { OVEN, ovenMouth, plazaProps } from "./plaza";
@@ -61,6 +61,7 @@ export interface Labels {
   quarry: string;
   lake: string;
   road: string;
+  noSource: string;
 }
 
 export interface SceneState {
@@ -103,7 +104,10 @@ export interface Picks {
 }
 
 const LOD_ZOOM = 0.3;
-/** A large glow's haze reaches this many times its radius, washing the ground around it. */
+/** From here a workshop plate is close enough to read a second line. */
+const DETAIL_ZOOM = 0.7;
+
+const FORGE_CROWD = "\u0000forge";
 
 const yardKeyOf = (w: Workshop) => `${w.project}|${w.plot.x}|${w.plot.y}|${w.tier}|${w.building}`;
 
@@ -120,20 +124,6 @@ function polygon(ctx: Ctx, pts: Pt[], fill: string, stroke = "rgba(0,0,0,.28)", 
   ctx.strokeStyle = stroke;
   ctx.lineWidth = lw;
   ctx.stroke();
-}
-
-function label(ctx: Ctx, text: string, cx: number, top: number, bg: string, fg: string, fontPx: number) {
-  ctx.font = `600 ${fontPx}px system-ui, sans-serif`;
-  const width = ctx.measureText(text).width + 12;
-  const height = fontPx + 7;
-  ctx.beginPath();
-  ctx.roundRect(cx - width / 2, top, width, height, height / 2);
-  ctx.fillStyle = bg;
-  ctx.fill();
-  ctx.fillStyle = fg;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(text, cx, top + height / 2 + 0.5);
 }
 
 function drawFlatGround(ctx: Ctx, village: Village, at: Viewport, lod: boolean) {
@@ -462,6 +452,13 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   const forgeCrew = forgeMembers(village.workshops);
   const glows: { at: Pt; radius: number }[] = [];
   const asScreen = (p: Pt) => toScreen(camera, p, size);
+  /** A crowd folded into its workshop's plate, by project, or `FORGE_CROWD` for the plaque. */
+  const crowdAt = new Map<string, number>();
+  const plated = new Set<string>();
+  const titled = (name: string, key: string) => {
+    const n = crowdAt.get(key);
+    return n ? `${name} · ${n}` : name;
+  };
   for (const workshop of village.workshops) {
     if (workshop.inForge) continue;
     const open = state.open.get(workshop.project) ?? 0;
@@ -479,16 +476,23 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
         if (lit) for (const at of windowGlows(workshop)) glows.push({ at, radius: 34 });
       },
       plate: () => {
-        const [sx, sy] = asScreen(iso(f.x + f.w / 2, f.y + f.d / 2, (f.H + f.rh) * (1 - open * 0.8) + 14));
-        const badges = badgesOf(state.plates?.[workshop.project]);
+        const [ax, ay] = asScreen(iso(f.x + f.w + 0.25, f.y + f.d + 0.25));
+        const facts = state.plates?.[workshop.project];
+        const sign: WorkshopSign = {
+          name: titled(workshop.name, workshop.project),
+          color: colorOf(workshop),
+          badges: badgesOf(facts),
+          source: facts && zoom >= DETAIL_ZOOM ? sourceLine(facts.source, view.labels.noSource) : undefined,
+        };
         return {
           rank: RANK.workshop,
           slides: false,
-          box: workshopBox(ctx, workshop.name, badges, sx, sy - 4),
-          draw: (dy) => drawWorkshopPlate(ctx, workshop.name, colorOf(workshop), badges, sx, sy - 4 + dy),
+          box: workshopBox(ctx, sign, ax, ay),
+          draw: (dy) => drawWorkshopPlate(ctx, sign, ax, ay + dy),
         };
       },
     });
+    plated.add(workshop.project);
   }
 
   const people: PersonHit[] = [];
@@ -545,9 +549,11 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
         draw: () => {},
         plate: () => {
           const anchor = asScreen(plaqueAt);
-          return { rank: RANK.plaque, slides: false, box: plaqueBox(ctx, forgeCrew, view.labels.forge, anchor), draw: (dy) => drawPlaque(ctx, forgeCrew, view.labels.forge, [anchor[0], anchor[1] + dy]) };
+          const title = titled(view.labels.forge, FORGE_CROWD);
+          return { rank: RANK.plaque, slides: false, box: plaqueBox(ctx, forgeCrew, title, anchor), draw: (dy) => drawPlaque(ctx, forgeCrew, title, [anchor[0], anchor[1] + dy]) };
         },
       });
+      plated.add(FORGE_CROWD);
     }
   }
   if (!lod) {
@@ -722,15 +728,26 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   }
 
   // Labels go on last, in screen pixels: one size at any zoom, and no post or roof can cover them.
-  const placeLabel = (text: string, at: Pt, below: number) => {
-    const [sx, sy] = asScreen(at);
-    if (sx > -100 && sx < size.width + 100 && sy > -30 && sy < size.height + 30) label(ctx, text, sx, sy + below, PLACE_LABEL.bg, PLACE_LABEL.fg, 11);
+  const caption = (text: string, at: Pt, rise: number) => {
+    const [sx, sy] = asScreen([at[0], at[1] + rise]);
+    if (sx > -100 && sx < size.width + 100 && sy > -30 && sy < size.height + 30) drawCaption(ctx, text, sx, sy);
   };
-  placeLabel(view.labels.square, iso(0, SQUARE_HALF + 0.2), 4);
-  placeLabel(view.labels.market, iso(MARKET.x, MARKET.y), 6);
-  placeLabel(view.labels.outskirts, iso(village.outskirts.x, village.outskirts.y + OUTSKIRTS_HALF + 0.3), 0);
-  const crowds = clusterPlates(plateSpots, zoom).flatMap((c) => (c.kind === "cluster" ? [c] : []));
-  for (const crowd of crowds) for (const id of crowd.ids) folded.add(id);
+  if (!lod) {
+    caption(view.labels.square, iso(SQUARE_HALF - 0.2, SQUARE_HALF - 0.2), 6);
+    caption(view.labels.market, iso(MARKET.x, MARKET.y), -30);
+    caption(view.labels.outskirts, iso(village.outskirts.x, village.outskirts.y + OUTSKIRTS_HALF + 0.3), 12);
+  }
+  // A crowd in a workshop's yard or at its scaffold already has that workshop's plate: it becomes a count on it.
+  const crowds = clusterPlates(plateSpots, zoom)
+    .flatMap((c) => (c.kind === "cluster" ? [c] : []))
+    .filter((crowd) => {
+      for (const id of crowd.ids) folded.add(id);
+      const project = /^(?:yard|scaffold):(.*)$/.exec(crowd.place)?.[1];
+      const key = crowd.place === "forge" || (project !== undefined && workshops.get(project)?.inForge) ? FORGE_CROWD : project;
+      if (key === undefined || !plated.has(key)) return true;
+      crowdAt.set(key, (crowdAt.get(key) ?? 0) + crowd.count);
+      return false;
+    });
   const plates: Plate[] = [];
   for (const item of items) {
     const plate = item.plate?.();

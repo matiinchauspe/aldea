@@ -13,7 +13,7 @@ describe("nameplate clusters", () => {
   test("below it, a crowd in one place becomes one labelled badge at the centroid", () => {
     const spots = [spot("a", "lake", { label: "Lake", x: 0, y: 10 }), spot("b", "lake", { label: "Lake", x: 10, y: 20 }), spot("c", "lake", { label: "Lake", x: 20, y: 30 }), spot("d", "lake", { label: "Lake", x: 30, y: 40 })];
     const [only] = clusterPlates(spots, 0.5);
-    expect(only).toMatchObject({ kind: "cluster", label: "Lake · 4", count: 4, x: 15, y: 25, ids: ["a", "b", "c", "d"] });
+    expect(only).toMatchObject({ kind: "cluster", place: "lake", label: "Lake · 4", count: 4, x: 15, y: 25, ids: ["a", "b", "c", "d"] });
   });
 
   test("a place with one apprentice keeps its own plate", () => {
