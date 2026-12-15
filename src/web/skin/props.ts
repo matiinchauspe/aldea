@@ -17,6 +17,27 @@ export interface Prop {
   foot?: { x0: number; y0: number; x1: number; y1: number };
 }
 
+/** A road segment and how far its stroke reaches from the centreline, in tiles. */
+export type Stroke = readonly [Pt, Pt, number];
+
+function segmentGap(foot: Foot, a: Pt, b: Pt): number {
+  const gapTo = (p: Pt) => Math.hypot(Math.max(foot.x0 - p[0], 0, p[0] - foot.x1), Math.max(foot.y0 - p[1], 0, p[1] - foot.y1));
+  const toSegment = (p: Pt) => {
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const len = dx * dx + dy * dy;
+    const t = len === 0 ? 0 : Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len));
+    return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
+  };
+  const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.1));
+  let best = Math.min(toSegment([foot.x0, foot.y0]), toSegment([foot.x1, foot.y0]), toSegment([foot.x0, foot.y1]), toSegment([foot.x1, foot.y1]));
+  for (let i = 0; i <= steps; i++) best = Math.min(best, gapTo([a[0] + ((b[0] - a[0]) * i) / steps, a[1] + ((b[1] - a[1]) * i) / steps]));
+  return best;
+}
+
+/** Yards sit where the ring bands leave room, but a lane can still graze one, so a prop that would stand on a stroke is dropped. */
+const offRoads = (props: Prop[], strokes: readonly Stroke[]) => props.filter((p) => !p.foot || strokes.every(([a, b, pad]) => segmentGap(p.foot!, a, b) >= pad));
+
 const casting = (x: number, y: number, reach: number, half: number): BlobCaster => ({ kind: "blob", x, y, reach, half });
 
 function barrel(ctx: Ctx, x: number, y: number) {
@@ -134,7 +155,11 @@ function stand(props: Prop[], foot: Foot, draw: (ctx: Ctx) => void, reach = 0.35
 const around = (x: number, y: number, rx: number, ry: number): Foot => ({ x0: x - rx, y0: y - ry, x1: x + rx, y1: y + ry });
 
 /** The front stays clear for the people standing there; a bigger tier and each style add their own props. */
-export function yardProps(workshop: Workshop): Prop[] {
+export function yardProps(workshop: Workshop, strokes: readonly Stroke[] = []): Prop[] {
+  return offRoads(yardAll(workshop), strokes);
+}
+
+function yardAll(workshop: Workshop): Prop[] {
   const f = footprintOf(workshop);
   const props: Prop[] = [];
   const put = (x: number, y: number, rx: number, ry: number, draw: (ctx: Ctx, x: number, y: number) => void, reach?: number, half?: number) =>
@@ -181,7 +206,11 @@ export function yardProps(workshop: Workshop): Prop[] {
   return props;
 }
 
-export function forgeProps(): Prop[] {
+export function forgeProps(strokes: readonly Stroke[] = []): Prop[] {
+  return offRoads(forgeAll(), strokes);
+}
+
+function forgeAll(): Prop[] {
   const { x, y, w, d } = FORGE_BODY;
   const props: Prop[] = [];
   const put = (px: number, py: number, rx: number, ry: number, draw: (ctx: Ctx, x: number, y: number) => void, reach?: number, half?: number) =>

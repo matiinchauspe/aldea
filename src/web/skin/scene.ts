@@ -19,7 +19,7 @@ import {
   islandBounds,
   islandRadius,
   keepClear,
-  lanterns,
+  styleFor,
   OUTSKIRTS_HALF,
   SQUARE_HALF,
   apprenticeSpots,
@@ -33,7 +33,9 @@ import { lookOf, phaseOf } from "./look";
 import { modeOf, poseOf, type Dir } from "./pose";
 import { drawCluster, drawTag, drawWorkshopPlate, NEEDS_YOU } from "./plates";
 import { campProps, drawClearing, forgeProps, sceneryPlan, sceneryProp, yardProps, type Prop, type Scenery } from "./props";
-import { roadsOf, type Spot } from "./roads";
+import { postsOf, roadsOf, type Spot } from "./roads";
+import { plazaProps } from "./plaza";
+import { chimneyMouth, drawSmoke } from "./smoke";
 import { drawShadows, type Caster } from "./shadows";
 import { drawSurface, type Viewport } from "./surface";
 import { paintGround } from "./terrain";
@@ -116,43 +118,6 @@ function label(ctx: Ctx, text: string, cx: number, top: number, bg: string, fg: 
 function drawFlatGround(ctx: Ctx, village: Village, at: Viewport, lod: boolean) {
   drawSurface(ctx, village, at, lod);
   drawClearing(ctx, village.outskirts, OUTSKIRTS_HALF);
-}
-
-function drawMarket(ctx: Ctx) {
-  const [mx, my] = iso(MARKET.x, MARKET.y);
-  ctx.beginPath();
-  ctx.ellipse(mx, my, 34, 15, 0, 0, Math.PI * 2);
-  ctx.fillStyle = "rgba(0,0,0,.2)";
-  ctx.fill();
-  ctx.fillStyle = "#7a5232";
-  for (const sx of [-24, 24]) ctx.fillRect(mx + sx - 2, my - 34, 4, 34);
-  ctx.fillStyle = "#a07a4b";
-  ctx.fillRect(mx - 24, my - 14, 48, 8);
-  const stripes = 6;
-  for (let i = 0; i < stripes; i++) {
-    ctx.fillStyle = i % 2 ? "#f3ead9" : "#c0392b";
-    ctx.beginPath();
-    ctx.moveTo(mx - 30 + (i * 60) / stripes, my - 44);
-    ctx.lineTo(mx - 30 + ((i + 1) * 60) / stripes, my - 44);
-    ctx.lineTo(mx - 27 + ((i + 1) * 54) / stripes, my - 32);
-    ctx.lineTo(mx - 27 + (i * 54) / stripes, my - 32);
-    ctx.closePath();
-    ctx.fill();
-  }
-}
-
-function drawFountain(ctx: Ctx) {
-  const [fx, fy] = iso(0, 0);
-  ctx.beginPath();
-  ctx.ellipse(fx, fy, 30, 15, 0, 0, Math.PI * 2);
-  ctx.fillStyle = "#8d8470";
-  ctx.fill();
-  ctx.beginPath();
-  ctx.ellipse(fx, fy - 2, 24, 11, 0, 0, Math.PI * 2);
-  ctx.fillStyle = "#6fb4d8";
-  ctx.fill();
-  ctx.fillStyle = "#cfeaf6";
-  ctx.fillRect(fx - 2, fy - 18, 4, 16);
 }
 
 function drawLantern(ctx: Ctx, at: { x: number; y: number }, lit: boolean) {
@@ -345,13 +310,11 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
 
   type Item = { depth: number; draw: () => void; plate?: () => void };
   const items: Item[] = [];
-  for (const post of lanterns(village)) {
+  for (const post of postsOf(village)) {
     if (!visible(iso(post.x, post.y))) continue;
     items.push({ depth: post.x + post.y, draw: () => drawLantern(ctx, post, lit) });
     if (!lod) casters.push({ kind: "blob", x: post.x, y: post.y, reach: 0.95, half: 1.6 });
   }
-  items.push({ depth: 0.3, draw: () => drawFountain(ctx) });
-  items.push({ depth: MARKET.x + MARKET.y, draw: () => drawMarket(ctx) });
   items.push({ depth: gate.x + gate.y, draw: () => drawSign(ctx, gate, view.labels, Math.min(3, Math.max(0.75, 1 / zoom))) });
 
   const buildings: BuildingHit[] = [];
@@ -387,14 +350,26 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   };
   for (const workshop of village.workshops) {
     const f = footprintOf(workshop);
-    if (!workshop.inForge && visible(iso(f.x + f.w / 2, f.y + f.d / 2))) yardProps(workshop).forEach(stand);
+    if (workshop.inForge || !visible(iso(f.x + f.w / 2, f.y + f.d / 2))) continue;
+    yardProps(workshop).forEach(stand);
+    if (lod || styleFor(workshop).kind === "hall") continue;
+    const crew = village.apprentices.filter((a) => a.place === "workshop" && a.project === workshop.project).length;
+    const mouth = chimneyMouth(f, f.x + f.w * 0.78, f.y + f.d * 0.3);
+    items.push({ depth: buildingDepth(workshop) + 0.5, draw: () => drawSmoke(ctx, mouth, now, f.x * 0.37 + f.y * 0.11, crew > 0 ? 6 : 3, false) });
   }
+  plazaProps(now).forEach(stand);
   if (forgeCrew.length > 0) {
     const open = Math.max(...forgeCrew.map((m) => state.open.get(m.project) ?? 0));
     const { x, y, w, d } = FORGE_BODY;
     const near = [iso(x, y), iso(x + w, y), iso(x, y + d), iso(x + w, y + d)];
     if (near.some(visible) || (near[0]![0] < view0.x0 && near[1]![0] > view0.x1)) {
       forgeProps().forEach(stand);
+      if (!lod) {
+        for (const cx of [x + 3, x + w - 3]) {
+          const mouth = chimneyMouth(FORGE_BODY, cx, y + d * 0.3);
+          items.push({ depth: forgeDepth + 0.5, draw: () => drawSmoke(ctx, mouth, now, cx * 0.21, 6, true) });
+        }
+      }
       casters.push({ kind: "box", x, y, w, d, reach: (FORGE_BODY.H + FORGE_BODY.rh * 0.7) / 40 });
       items.push({
         depth: forgeDepth,
@@ -501,7 +476,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   if (lit) {
     ctx.globalCompositeOperation = "screen";
     const spots: { at: Pt; radius: number }[] = [...glows];
-    for (const post of lanterns(village)) spots.push({ at: iso(post.x, post.y, 38), radius: 120 });
+    for (const post of postsOf(village)) spots.push({ at: iso(post.x, post.y, 38), radius: 120 });
     for (const { at, radius: r } of spots) {
       const [sx, sy] = asScreen(at);
       const rr = r * zoom;

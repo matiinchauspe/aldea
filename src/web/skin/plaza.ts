@@ -11,7 +11,8 @@ type Ctx = CanvasRenderingContext2D;
 
 export const FOUNTAIN_REACH = 0.85;
 export const WELL_AT = { x: -4.1, y: -1.1 };
-export const STALL = { x: MARKET.x - 0.8, y: MARKET.y - 0.6, w: 1.6, d: 1.0 };
+/** The only gap in the Square's surroundings clear of every lane, trail and plot is below its south edge, not at MARKET itself. */
+export const STALL = { x: -2.5, y: 2.6, w: 1.6, d: 1.0 };
 export const SELLER_AT = { x: STALL.x - 0.55, y: STALL.y + STALL.d * 0.8 };
 
 function cylinder(ctx: Ctx, px: number, py: number, rx: number, ry: number, h: number, top: string, side: string) {

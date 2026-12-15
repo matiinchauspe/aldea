@@ -238,3 +238,19 @@ export function postsOf(village: Village): Spot[] {
   }
   return posts;
 }
+
+const STROKE_REACH = { avenue: 0.7, lane: 0.38, footpath: 0.3, trail: 0.3 };
+
+/** Every road segment with the half-width props and posts must keep off it; the Square's own plaza is paved over them. */
+export function strokesOf(village: Village): [[number, number], [number, number], number][] {
+  const net = roadsOf(village);
+  const out: [[number, number], [number, number], number][] = [];
+  const line = (l: readonly Spot[], pad: number) => {
+    for (let i = 1; i < l.length; i++) out.push([[l[i - 1]!.x, l[i - 1]!.y], [l[i]!.x, l[i]!.y], pad]);
+  };
+  line(net.avenue, STROKE_REACH.avenue);
+  for (const l of net.lanes) line(l, STROKE_REACH.lane);
+  for (const [a, b] of net.footpaths) line([a, b], STROKE_REACH.footpath);
+  for (const [a, b] of net.trails) line([a, b], STROKE_REACH.trail);
+  return out;
+}
