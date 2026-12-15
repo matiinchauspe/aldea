@@ -1,8 +1,8 @@
 import { MARKET } from "../../model/pockets";
-import { ellipse, fp } from "./buildings";
+import { ellipse, fp, solid } from "./buildings";
 import { drawFigure } from "./figure";
 import { stall } from "./goods";
-import { iso } from "./iso";
+import { iso, type Pt } from "./iso";
 import { lookOf } from "./look";
 import { poseOf } from "./pose";
 import type { Prop } from "./props";
@@ -13,6 +13,8 @@ export const FOUNTAIN_REACH = 1.1;
 export const WELL_AT = { x: -4.1, y: -1.1 };
 /** The one spot near the Square clear of lanes, trails and plots, so it sits off the MARKET label. */
 export const STALL = { x: -2.5, y: 2.6, w: 1.6, d: 1.0 };
+/** Between the well and the stall, on the one stretch of Square ground clear of roads: the baker's oven. */
+export const OVEN = { x: -4.5, y: 0.5, w: 1.0, d: 0.8, H: 22 };
 export const SELLER_AT = { x: STALL.x - 0.55, y: STALL.y + STALL.d * 0.8 };
 
 function cylinder(ctx: Ctx, px: number, py: number, rx: number, ry: number, h: number, top: string, side: string) {
@@ -102,6 +104,37 @@ function drawStall(ctx: Ctx, now: number) {
   drawFigure(ctx, [sx, sy], { look: lookOf("market-seller"), color: "#c0392b", pose: poseOf({ kind: "stand" }, seconds, 0, 0.3), dir: "front", clock: seconds });
 }
 
+/** The flue's mouth in world pixels, where the oven's smoke starts. */
+export function ovenMouth(): Pt {
+  return iso(OVEN.x + OVEN.w * 0.72, OVEN.y + OVEN.d * 0.3, OVEN.H + 30);
+}
+
+function drawOven(ctx: Ctx) {
+  const { x, y, w, d, H } = OVEN;
+  const [gx, gy] = iso(x + w / 2, y + d / 2);
+  ellipse(ctx, gx + 3, gy + 3, w * 26, d * 14, "rgba(0,0,0,.24)");
+  solid(ctx, x, y, 0, w, d, H, "#a29a8c");
+  solid(ctx, x - 0.06, y - 0.06, H, w + 0.12, d + 0.12, 3, "#7d776b");
+  solid(ctx, x + w * 0.72 - 0.11, y + d * 0.3 - 0.11, H + 3, 0.22, 0.22, 27, "#8d8578");
+  const mouth = (u: number, v: number) => iso(x + w * u, y + d, v);
+  ctx.beginPath();
+  ctx.moveTo(...mouth(0.18, 0));
+  ctx.lineTo(...mouth(0.18, 10));
+  ctx.quadraticCurveTo(...mouth(0.18, 18), ...mouth(0.4, 18));
+  ctx.quadraticCurveTo(...mouth(0.62, 18), ...mouth(0.62, 10));
+  ctx.lineTo(...mouth(0.62, 0));
+  ctx.closePath();
+  ctx.fillStyle = "#1c120d";
+  ctx.fill();
+  const [mx, my] = mouth(0.4, 5);
+  ellipse(ctx, mx, my, 6, 3.4, "#e8742a");
+  ellipse(ctx, mx, my + 0.5, 3, 1.8, "#ffd27a");
+  ctx.fillStyle = "#6b4a2a";
+  ctx.fillRect(...mouth(0.72, 0), 7, 5);
+  ctx.fillStyle = "#c9a45c";
+  ctx.fillRect(...mouth(0.76, 0), 5, 3);
+}
+
 /** `foot` is the ground the prop covers, in tiles: the clearance test and the shadows read it. */
 export function plazaProps(now: number): Prop[] {
   const f = FOUNTAIN_REACH;
@@ -114,5 +147,6 @@ export function plazaProps(now: number): Prop[] {
       foot: { x0: STALL.x - 0.9, y0: STALL.y - 0.1, x1: STALL.x + STALL.w + 0.1, y1: STALL.y + STALL.d + 0.1 },
       cast: { kind: "blob", x: STALL.x + STALL.w / 2, y: STALL.y + STALL.d / 2, reach: 0.9, half: 20 },
     },
+    { depth: OVEN.x + OVEN.y + OVEN.d, draw: drawOven, foot: { x0: OVEN.x - 0.15, y0: OVEN.y - 0.15, x1: OVEN.x + OVEN.w + 0.15, y1: OVEN.y + OVEN.d + 0.15 }, cast: { kind: "blob", x: OVEN.x + OVEN.w / 2, y: OVEN.y + OVEN.d / 2, reach: 0.9, half: 18 } },
   ];
 }

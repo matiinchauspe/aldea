@@ -130,7 +130,7 @@ describe("yard props, posts and the Square", () => {
 
 /** The prototype gives every yard a barrel, a crate and a stock pile; a richer tier must never end up thinner. */
 const MIN_PER_YARD = { cabin: 4, house: 8, hall: 12 } as const;
-/** A pinched Hall yard in the inner rings may have no ground left for its last prop; that share is the most a city may lose. */
+/** Pinched inner-ring Hall yards may run out of ground, so a small share may go unplaced. */
 const LAST_RESORT = { cabin: 0, house: 0, hall: 0.02 } as const;
 
 describe("yard density", () => {

@@ -34,7 +34,7 @@ import { modeOf, poseOf, type Dir } from "./pose";
 import { drawCluster, drawTag, drawWorkshopPlate, NEEDS_YOU } from "./plates";
 import { campProps, drawClearing, forgeProps, sceneryPlan, sceneryProp, yardProps, type Foot, type Prop, type Scenery } from "./props";
 import { keepOffOf, postsOf, roadsOf, type Spot } from "./roads";
-import { plazaProps } from "./plaza";
+import { OVEN, ovenMouth, plazaProps } from "./plaza";
 import { chimneyMouth, drawSmoke } from "./smoke";
 import { drawShadows, type Caster } from "./shadows";
 import { drawSurface, type Viewport } from "./surface";
@@ -372,9 +372,14 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     if (lod || styleFor(workshop).kind === "hall") continue;
     const crew = village.apprentices.filter((a) => a.place === "workshop" && a.project === workshop.project).length;
     const mouth = chimneyMouth(f, f.x + f.w * 0.78, f.y + f.d * 0.3);
-    items.push({ depth: buildingDepth(workshop) + 0.5, draw: () => drawSmoke(ctx, mouth, now, f.x * 0.37 + f.y * 0.11, crew > 0 ? 6 : 3, false) });
+    items.push({ depth: buildingDepth(workshop) + 0.5, draw: () => drawSmoke(ctx, mouth, now, f.x * 0.37 + f.y * 0.11, crew > 0 ? 8 : 5, false, lit ? light.night : 0) });
   }
   plazaProps(now).forEach(stand);
+  if (!lod) {
+    const mouth = ovenMouth();
+    items.push({ depth: OVEN.x + OVEN.y + OVEN.d + 0.5, draw: () => drawSmoke(ctx, mouth, now, 0.43, 7, false, lit ? light.night : 0) });
+    if (lit) glows.push({ at: iso(OVEN.x + OVEN.w * 0.4, OVEN.y + OVEN.d, 5), radius: 46 });
+  }
   if (forgeCrew.length > 0) {
     const open = Math.max(...forgeCrew.map((m) => state.open.get(m.project) ?? 0));
     const { x, y, w, d } = FORGE_BODY;
@@ -384,7 +389,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
       if (!lod) {
         for (const cx of [x + 3, x + w - 3]) {
           const mouth = chimneyMouth(FORGE_BODY, cx, y + d * 0.3);
-          items.push({ depth: forgeDepth + 0.5, draw: () => drawSmoke(ctx, mouth, now, cx * 0.21, 6, true) });
+          items.push({ depth: forgeDepth + 0.5, draw: () => drawSmoke(ctx, mouth, now, cx * 0.21, 9, true, lit ? light.night : 0) });
         }
       }
       casters.push({ kind: "box", x, y, w, d, reach: (FORGE_BODY.H + FORGE_BODY.rh * 0.7) / 40 });
@@ -492,18 +497,27 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   }
   if (lit) {
     ctx.globalCompositeOperation = "screen";
-    const spots: { at: Pt; radius: number }[] = [...glows];
-    for (const post of postsOf(village)) spots.push({ at: iso(post.x, post.y, 38), radius: 120 });
-    for (const { at, radius: r } of spots) {
+    const n = light.night;
+    const spot = (at: Pt, r: number, alpha: number, rgb: string, squash = 1) => {
       const [sx, sy] = asScreen(at);
       const rr = r * zoom;
-      if (sx < -rr || sy < -rr || sx > size.width + rr || sy > size.height + rr) continue;
-      const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, rr);
-      g.addColorStop(0, `rgba(255,190,100,${0.34 * light.night})`);
-      g.addColorStop(1, "rgba(255,190,100,0)");
+      if (sx < -rr || sy < -rr * squash || sx > size.width + rr || sy > size.height + rr * squash) return;
+      const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rr);
+      g.addColorStop(0, `rgba(${rgb},${alpha})`);
+      g.addColorStop(1, `rgba(${rgb},0)`);
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.scale(1, squash);
       ctx.fillStyle = g;
-      ctx.fillRect(sx - rr, sy - rr, rr * 2, rr * 2);
+      ctx.fillRect(-rr, -rr, rr * 2, rr * 2);
+      ctx.restore();
+    };
+    for (const { at, radius: r } of glows) spot(at, r, 0.34 * n, "255,190,100");
+    for (const post of postsOf(village)) {
+      spot(iso(post.x, post.y), 40 + n * 62, 0.42 * n, "255,170,90", 0.6);
+      spot(iso(post.x, post.y, 38), 40 + n * 30, 0.55 * n, "255,190,110");
     }
+    spot(iso(0, 0, 18), 70, 0.22 * n, "255,190,110", 0.55);
     ctx.globalCompositeOperation = "source-over";
   }
 

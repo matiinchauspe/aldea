@@ -3,24 +3,40 @@ import type { Footprint } from "./layout";
 
 type Ctx = CanvasRenderingContext2D;
 
-const RISE = 54;
-const CYCLE_MS = 4600;
+const RISE = 96;
+const CYCLE_MS = 6200;
 
 /** A chimney's mouth in world pixels, matching where `chimney` stops drawing. */
 export function chimneyMouth(f: Footprint, cx: number, cy: number): Pt {
   return iso(cx, cy, f.H + f.rh * 0.6 + 19);
 }
 
-/** Puffs are a pure function of the clock, so a frame allocates nothing and a pause freezes them. */
-export function drawSmoke(ctx: Ctx, mouth: Pt, now: number, seed: number, puffs: number, dark: boolean) {
-  ctx.fillStyle = dark ? "#5c5650" : "#ece9e2";
+/**
+ * Puffs are a pure function of the clock, so a frame allocates nothing and a pause freezes them.
+ * `warm` is how much lantern light reaches the plume: at night a plume would otherwise vanish into the dark grass.
+ */
+export function drawSmoke(ctx: Ctx, mouth: Pt, now: number, seed: number, puffs: number, dark: boolean, warm = 0) {
+  const body = dark ? "#6a645d" : "#e4e1da";
+  const rim = dark ? "rgba(30,26,22,.55)" : "rgba(60,54,48,.55)";
   for (let i = 0; i < puffs; i++) {
     const k = (now / CYCLE_MS + seed + i / puffs) % 1;
-    const fade = Math.min(1, k / 0.12);
-    ctx.globalAlpha = (dark ? 0.6 : 0.5) * (1 - k) * fade;
+    const alpha = (dark ? 0.9 : 0.92) * (1 - k) * Math.min(1, k / 0.1);
+    const x = mouth[0] + k * 30 + Math.sin(k * 6 + seed * 9) * 4;
+    const y = mouth[1] - k * RISE;
+    const r = 3.5 + k * 13;
+    ctx.globalAlpha = alpha;
     ctx.beginPath();
-    ctx.arc(mouth[0] + k * 18 + Math.sin(k * 6 + seed * 9) * 3, mouth[1] - k * RISE, 2.5 + k * 8, 0, Math.PI * 2);
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fillStyle = body;
     ctx.fill();
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = rim;
+    ctx.stroke();
+    if (warm > 0) {
+      ctx.globalAlpha = alpha * warm * 0.55 * (1 - k);
+      ctx.fillStyle = "#ffb460";
+      ctx.fill();
+    }
   }
   ctx.globalAlpha = 1;
 }
