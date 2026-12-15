@@ -302,18 +302,16 @@ export function forgeProps(keep: Keep = NO_KEEP, taken: Foot[] = []): Prop[] {
 
 export function forgePlan(keep: Keep = NO_KEEP, taken: Foot[] = []): Plan {
   const { x, y, w, d } = FORGE_BODY;
-  const { plan, put } = placer({ x0: x - 3.2, y0: y - 1, x1: x + w + 3.2, y1: y + d + 3.4 }, keep, taken);
-  put(x - 1.1, y + 1, rel(0.5, 0.4), woodpile, 0.2, 5);
-  put(x - 1.1, y + 2.6, rel(0.3, 0.3), barrel);
-  put(x + w + 1.1, y + 1, rel(0.3, 0.3), barrel);
-  put(x + w + 1.1, y + 2.2, { x0: -0.25, y0: -0.2, x1: 0.25, y1: 0.5 }, (ctx, cx, cy) => {
+  const { plan, put } = placer({ x0: x - 2.4, y0: y - 1.6, x1: x + w, y1: y + d + 1.6 }, keep, taken);
+  put(x - 1, y + 1.1, rel(0.5, 0.4), woodpile, 0.2, 5);
+  put(x - 1, y + 2.5, rel(0.4, 0.4), chopBlock, 0.2, 6);
+  put(x + 2.45, y - 0.8, rel(0.3, 0.3), barrel);
+  put(x + 3.7, y - 0.8, { x0: -0.25, y0: -0.2, x1: 0.25, y1: 0.5 }, (ctx, cx, cy) => {
     crate(ctx, cx, cy);
     crate(ctx, cx, cy, 12);
   });
-  put(x + w + 1.2, y + d + 0.8, rel(0.75, 0.5), cart);
-  put(x - 1.2, y + d + 0.7, rel(0.55, 0.45), stonePile, 0.3, 7);
-  put(x - 2.2, y + 1.8, rel(0.4, 0.4), chopBlock, 0.2, 6);
-  put(x + w + 2.2, y + 3.4, rel(0.5, 0.35), sacks, 0.3, 9);
+  put(x + 1.2, y + d + 0.6, rel(0.55, 0.45), stonePile, 0.3, 7);
+  put(x + 3.7, y + d + 0.8, rel(0.5, 0.35), sacks, 0.3, 9);
   return plan;
 }
 

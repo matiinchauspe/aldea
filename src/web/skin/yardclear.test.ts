@@ -3,7 +3,8 @@ import type { Sheet } from "../../model/sheet";
 import { buildVillage, type Village } from "../../model/village";
 import { overflowFor, pocketsFor } from "../../model/pockets";
 import { ambientPlan } from "./ambient";
-import { FORGE_BODY, footprintOf, keepClear, standingSpot } from "./layout";
+import { forgeDepth } from "./forge";
+import { FORGE_BODY, FORGE_YARD, footprintOf, keepClear, standingSpot } from "./layout";
 import { plazaProps } from "./plaza";
 import { forgePlan, yardPlan, type Foot, type Prop } from "./props";
 import { keepOffOf, postsOf, strokesOf } from "./roads";
@@ -114,6 +115,18 @@ function offenders(v: Village): string[] {
     if (c.kind === "rabbit") continue;
     const home: Pt = [c.hx, c.hy];
     for (const { name, prop } of owned) if (prop.foot && inside(home, prop.foot, 0.1)) bad.push(`${c.kind} home under a ${name} prop`);
+  }
+  if (v.workshops.some((w) => w.inForge)) {
+    const front = { x0: FORGE_BODY.x + FORGE_BODY.w, y0: FORGE_YARD.y0, x1: FORGE_YARD.x1, y1: FORGE_YARD.y1 };
+    for (const { name, prop } of owned) {
+      const foot = prop.foot!;
+      if (name === "square" && overlap(foot, rectOf({ x: FORGE_YARD.x0, y: FORGE_YARD.y0, w: FORGE_YARD.x1 - FORGE_YARD.x0, d: FORGE_YARD.y1 - FORGE_YARD.y0 }), 0)) bad.push(`square prop in the Forge yard`);
+      if (name !== "forge yard") continue;
+      if (overlap(foot, front, 0)) bad.push(`forge prop ${JSON.stringify(foot)} on the cobbled front`);
+      // The Forge sorts on one depth key, so a prop behind its back wall must sort before it or it paints over the roof.
+      if (foot.x1 <= FORGE_BODY.x && (foot.x0 + foot.x1) / 2 + (foot.y0 + foot.y1) / 2 >= forgeDepth) bad.push(`forge prop ${JSON.stringify(foot)} paints over the roof`);
+      for (const p of pocketsFor(v.rings)) if (inside([p.at.x, p.at.y], foot, 0.9)) bad.push(`forge prop ${JSON.stringify(foot)} on pocket ${p.id}`);
+    }
   }
   for (const pier of ambient.piers) {
     for (const { name, prop } of owned) if (prop.foot && overlap(prop.foot, { x0: Math.min(pier.x0, pier.x1), x1: Math.max(pier.x0, pier.x1), y0: Math.min(pier.y0, pier.y1), y1: Math.max(pier.y0, pier.y1) }, 0)) bad.push(`pier under a ${name} prop`);

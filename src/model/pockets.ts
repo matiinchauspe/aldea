@@ -10,7 +10,7 @@ export interface Pocket {
   at: Plot;
 }
 
-export const MARKET: Plot = { x: -4.4, y: 2.4 };
+export const MARKET: Plot = { x: 2.4, y: -2.4 };
 
 /** Pockets and workshops measure reach from the door, not the plot centre. */
 const DOOR_OFFSET = 2.4;
