@@ -1,6 +1,7 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { board } from "../../model/fixtures";
 import { buildVillage } from "../../model/village";
+import * as ambient from "./ambient";
 import { skyAt } from "./daylight";
 import { GroundBake } from "./ground";
 import { drawVillage, type Labels } from "./scene";
@@ -106,4 +107,37 @@ describe("labels sit on the screen, not in the world", () => {
       for (const op of ops.slice(first)) expect(op.scale).toBeCloseTo(DPR);
     });
   }
+});
+
+describe("ambient life allocates nothing per frame", () => {
+  test("drawing at different times never asks for another canvas", () => {
+    let made = 0;
+    const bake = new GroundBake(() => {
+      made++;
+      return { width: 0, height: 0, getContext: () => null, addEventListener() {} } as unknown as HTMLCanvasElement;
+    });
+    for (const now of [0, 4000, 9000, 70000]) {
+      const { ctx } = recorder();
+      drawVillage(ctx, village, { open: new Map(), now }, { size: { width: 1440, height: 900 }, dpr: DPR, camera: { x: 0, y: 0, zoom: 1 }, light: skyAt(12), bake, labels });
+    }
+    expect(made).toBeLessThanOrEqual(1);
+  });
+});
+
+describe("ambient life thins out at far zoom", () => {
+  const calls = (zoom: number) => {
+    const spies = (["drawBirds", "critterProps", "pierProps"] as const).map((name) => spyOn(ambient, name));
+    draw(zoom);
+    const counts = spies.map((spy) => spy.mock.calls.length);
+    spies.forEach((spy) => spy.mockRestore());
+    return counts;
+  };
+
+  test("birds, critters and piers are skipped when zoomed out", () => {
+    expect(calls(0.2)).toEqual([0, 0, 0]);
+  });
+
+  test("they are all drawn when zoomed in", () => {
+    for (const count of calls(1.6)) expect(count).toBeGreaterThan(0);
+  });
 });
