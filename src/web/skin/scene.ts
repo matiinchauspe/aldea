@@ -3,9 +3,10 @@ import type { SessionState } from "../../model/sessionstate";
 import { contextBarOf, stateOf } from "../../model/states";
 import type { Plates } from "../usePlates";
 import type { Apprentice, Village, Workshop } from "../../model/village";
-import { ambientPlan, critterProps, drawBirds, drawCloudShadows, drawClouds, pierProps, type Ambient } from "./ambient";
+import { ambientPlan, critterProps, drawBirds, pierProps, type Ambient } from "./ambient";
 import { buildingDepth, colorOf, drawBuilding, outlineOf, windowGlows } from "./buildings";
 import { toScreen, type Camera, type Size } from "./camera";
+import { CloudLayer, drawCloudBodies, drawCloudShadows } from "./clouds";
 import { noise } from "./colors";
 import { lanternsLit, type Light } from "./daylight";
 import { drawForge, drawPlaque, FORGE_CHIMNEYS, forgeDepth, forgeGlows, forgeHits, plaqueAt, plaqueBox, plaqueDepth } from "./forge";
@@ -83,6 +84,7 @@ export interface View {
   camera: Camera;
   light: Light;
   bake: GroundBake;
+  clouds: CloudLayer;
   labels: Labels;
   /** How far in from each screen edge an arrow parks, so it clears the chrome laid over the canvas. */
   insets?: Insets;
@@ -338,7 +340,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   }
   drawFlatGround(ctx, village, view0, lod);
   const seconds = now / 1000;
-  drawCloudShadows(ctx, scenery.ambient, seconds, radius, light.night, lod, visible);
+  drawCloudShadows(ctx, scenery.ambient.clouds, seconds, radius, light, lod, visible);
 
   const lit = lanternsLit(light);
   const gate = entrance(village);
@@ -534,7 +536,6 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   drawShadows(ctx, light.sun, casters);
   items.sort((a, b) => a.depth - b.depth);
   for (const item of items) item.draw();
-  drawClouds(ctx, scenery.ambient, seconds, radius, light.night, lod, visible);
   if (!lod) drawBirds(ctx, scenery.ambient, seconds, radius, light.night, visible);
 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -544,6 +545,9 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     ctx.fillRect(0, 0, size.width, size.height);
     ctx.globalCompositeOperation = "source-over";
   }
+  // Clouds sit above the village's dusk haze, lit straight by the low sun: under the tint they turn to smoke.
+  const sky = { layer: view.clouds, width: size.width, height: size.height, world: [zoom, 0, 0, zoom, world.e / dpr, world.f / dpr] as const };
+  drawCloudBodies(ctx, sky, scenery.ambient.clouds, seconds, radius, light, zoom, visible);
   if (lit) {
     ctx.globalCompositeOperation = "screen";
     const n = light.night;
