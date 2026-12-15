@@ -31,7 +31,6 @@ export function badgesOf(facts: PlateFacts | undefined): Badge[] {
   return badges;
 }
 
-/** An artifacts folder reads as the path it lives at, the way it is found on disk. */
 export function sourceLine(source: string | undefined, none: string): string {
   if (source === undefined) return none;
   return source.startsWith("artifacts:") ? `.yun/artifacts/${source.slice("artifacts:".length)}` : source;
