@@ -1,7 +1,8 @@
 import { MARKET, overflowFor, pocketsFor } from "../../model/pockets";
 import { bandRadius, FORGE_BOX, polar, ringPlots } from "../../model/rings";
 import type { Village } from "../../model/village";
-import { entrance, footprintOf, lanterns } from "./layout";
+import { entrance, footprintOf, FORGE_BODY, lanterns, standingSpot } from "./layout";
+import type { Keep } from "./props";
 
 export interface Spot {
   x: number;
@@ -213,7 +214,28 @@ const AVENUE_POST_STEP = 7;
 const AVENUE_POST_OFFSET = 1.7;
 
 /** Every lantern post: the workshops' and the Square's own, plus a pair at intervals down the avenue, set off its kerb. */
+const postCache = new WeakMap<Village, Spot[]>();
+
+/** A post a lane grazes is dropped, so no lantern stands in the road. */
 export function postsOf(village: Village): Spot[] {
+  let posts = postCache.get(village);
+  if (!posts) {
+    const strokes = strokesOf(village);
+    posts = rawPosts(village).filter((p) => strokes.every(([a, b, pad]) => pointGap(p, a, b) >= pad - 0.15));
+    postCache.set(village, posts);
+  }
+  return posts;
+}
+
+function pointGap(p: Spot, a: readonly [number, number], b: readonly [number, number]): number {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const len = dx * dx + dy * dy;
+  const t = len === 0 ? 0 : Math.max(0, Math.min(1, ((p.x - a[0]) * dx + (p.y - a[1]) * dy) / len));
+  return Math.hypot(p.x - a[0] - t * dx, p.y - a[1] - t * dy);
+}
+
+function rawPosts(village: Village): Spot[] {
   const posts = lanterns(village);
   const line = roadsOf(village).avenue;
   const total = line.slice(1).reduce((sum, p, i) => sum + dist(line[i]!, p), 0);
@@ -253,4 +275,21 @@ export function strokesOf(village: Village): [[number, number], [number, number]
   for (const [a, b] of net.footpaths) line([a, b], STROKE_REACH.footpath);
   for (const [a, b] of net.trails) line([a, b], STROKE_REACH.trail);
   return out;
+}
+
+/** Strokes plus every standing spot as a zero-length stroke, and each building body, for yard props to keep off. */
+export function keepOffOf(village: Village): Keep {
+  const strokes = strokesOf(village);
+  const bodies = [];
+  for (const w of village.workshops) {
+    if (w.inForge) continue;
+    const f = footprintOf(w);
+    bodies.push({ x0: f.x, y0: f.y, x1: f.x + f.w, y1: f.y + f.d });
+    for (let i = 0; i < 6; i++) {
+      const s = standingSpot(w, i);
+      strokes.push([[s.x, s.y], [s.x, s.y], 0.35]);
+    }
+  }
+  if (village.workshops.some((w) => w.inForge)) bodies.push({ x0: FORGE_BODY.x, y0: FORGE_BODY.y, x1: FORGE_BODY.x + FORGE_BODY.w, y1: FORGE_BODY.y + FORGE_BODY.d });
+  return { strokes, bodies };
 }

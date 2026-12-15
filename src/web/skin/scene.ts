@@ -33,7 +33,7 @@ import { lookOf, phaseOf } from "./look";
 import { modeOf, poseOf, type Dir } from "./pose";
 import { drawCluster, drawTag, drawWorkshopPlate, NEEDS_YOU } from "./plates";
 import { campProps, drawClearing, forgeProps, sceneryPlan, sceneryProp, yardProps, type Prop, type Scenery } from "./props";
-import { postsOf, roadsOf, type Spot } from "./roads";
+import { keepOffOf, postsOf, roadsOf, type Spot } from "./roads";
 import { plazaProps } from "./plaza";
 import { chimneyMouth, drawSmoke } from "./smoke";
 import { drawShadows, type Caster } from "./shadows";
@@ -86,7 +86,9 @@ export interface Picks {
 
 const LOD_ZOOM = 0.3;
 
-let scenery: { key: string; plan: Scenery[]; ambient: Ambient } | undefined;
+const yardKeyOf = (w: Workshop) => `${w.project}|${w.plot.x}|${w.plot.y}|${w.tier}|${w.building}`;
+
+let scenery: { key: string; plan: Scenery[]; ambient: Ambient; keepOff: ReturnType<typeof keepOffOf>; yards: Map<string, Prop[]>; forge?: Prop[] } | undefined;
 
 const STARS = Array.from({ length: 170 }, (_, i) => [noise(i * 3.1 + 1), noise(i * 7.7 + 2), 0.5 + noise(i * 1.3) * 1.3] as const);
 
@@ -281,7 +283,17 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     const yards = village.workshops
       .filter((w) => !w.inForge)
       .map((w) => ({ ...footprintOf(w), hall: w.tier === "hall", grown: w.tier !== "cabin", key: w.plot.x * 1.7 + w.plot.y }));
+    const keepOff = keepOffOf(village);
+    const yardsByKey = new Map<string, Prop[]>();
+    const blocked = village.workshops
+      .filter((w) => !w.inForge)
+      .flatMap((w) => {
+        const props = yardProps(w, keepOff);
+        yardsByKey.set(yardKeyOf(w), props);
+        return props.flatMap((p) => (p.foot ? [p.foot] : []));
+      });
     const ambient = ambientPlan({
+      blocked,
       radius,
       roads,
       clear: keepClear(village),
@@ -290,7 +302,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
       ponds: pocketsFor(village.rings).filter((p) => p.kind === "pond"),
       overflowPond: overflowFor("pond", village.rings),
     });
-    scenery = { key, plan, ambient };
+    scenery = { key, plan, ambient, keepOff, yards: yardsByKey };
   }
   const surface = view.bake.ensure(key, (g) => paintGround(g, frame, radius, village));
   if (surface) {
@@ -351,7 +363,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   for (const workshop of village.workshops) {
     const f = footprintOf(workshop);
     if (workshop.inForge || !visible(iso(f.x + f.w / 2, f.y + f.d / 2))) continue;
-    yardProps(workshop).forEach(stand);
+    scenery.yards.get(yardKeyOf(workshop))?.forEach(stand);
     if (lod || styleFor(workshop).kind === "hall") continue;
     const crew = village.apprentices.filter((a) => a.place === "workshop" && a.project === workshop.project).length;
     const mouth = chimneyMouth(f, f.x + f.w * 0.78, f.y + f.d * 0.3);
@@ -363,7 +375,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     const { x, y, w, d } = FORGE_BODY;
     const near = [iso(x, y), iso(x + w, y), iso(x, y + d), iso(x + w, y + d)];
     if (near.some(visible) || (near[0]![0] < view0.x0 && near[1]![0] > view0.x1)) {
-      forgeProps().forEach(stand);
+      (scenery.forge ??= forgeProps(scenery.keepOff)).forEach(stand);
       if (!lod) {
         for (const cx of [x + 3, x + w - 3]) {
           const mouth = chimneyMouth(FORGE_BODY, cx, y + d * 0.3);

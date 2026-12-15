@@ -20,6 +20,14 @@ export interface Prop {
 /** A road segment and how far its stroke reaches from the centreline, in tiles. */
 export type Stroke = readonly [Pt, Pt, number];
 
+/** What a yard prop must keep off: road strokes and people, and every building body. */
+export interface Keep {
+  strokes: readonly Stroke[];
+  bodies: readonly { x0: number; y0: number; x1: number; y1: number }[];
+}
+
+const NO_KEEP: Keep = { strokes: [], bodies: [] };
+
 function segmentGap(foot: Foot, a: Pt, b: Pt): number {
   const gapTo = (p: Pt) => Math.hypot(Math.max(foot.x0 - p[0], 0, p[0] - foot.x1), Math.max(foot.y0 - p[1], 0, p[1] - foot.y1));
   const toSegment = (p: Pt) => {
@@ -36,7 +44,13 @@ function segmentGap(foot: Foot, a: Pt, b: Pt): number {
 }
 
 /** Yards sit where the ring bands leave room, but a lane can still graze one, so a prop that would stand on a stroke is dropped. */
-const offRoads = (props: Prop[], strokes: readonly Stroke[]) => props.filter((p) => !p.foot || strokes.every(([a, b, pad]) => segmentGap(p.foot!, a, b) >= pad));
+const offRoads = (props: Prop[], keep: Keep) =>
+  props.filter((p) => {
+    const foot = p.foot;
+    if (!foot) return true;
+    const clear = keep.bodies.every((b) => foot.x0 >= b.x1 + 0.05 || foot.x1 <= b.x0 - 0.05 || foot.y0 >= b.y1 + 0.05 || foot.y1 <= b.y0 - 0.05);
+    return clear && keep.strokes.every(([a, b, pad]) => segmentGap(foot, a, b) >= pad);
+  });
 
 const casting = (x: number, y: number, reach: number, half: number): BlobCaster => ({ kind: "blob", x, y, reach, half });
 
@@ -155,8 +169,8 @@ function stand(props: Prop[], foot: Foot, draw: (ctx: Ctx) => void, reach = 0.35
 const around = (x: number, y: number, rx: number, ry: number): Foot => ({ x0: x - rx, y0: y - ry, x1: x + rx, y1: y + ry });
 
 /** The front stays clear for the people standing there; a bigger tier and each style add their own props. */
-export function yardProps(workshop: Workshop, strokes: readonly Stroke[] = []): Prop[] {
-  return offRoads(yardAll(workshop), strokes);
+export function yardProps(workshop: Workshop, keep: Keep = NO_KEEP): Prop[] {
+  return offRoads(yardAll(workshop), keep);
 }
 
 function yardAll(workshop: Workshop): Prop[] {
@@ -206,8 +220,8 @@ function yardAll(workshop: Workshop): Prop[] {
   return props;
 }
 
-export function forgeProps(strokes: readonly Stroke[] = []): Prop[] {
-  return offRoads(forgeAll(), strokes);
+export function forgeProps(keep: Keep = NO_KEEP): Prop[] {
+  return offRoads(forgeAll(), keep);
 }
 
 function forgeAll(): Prop[] {

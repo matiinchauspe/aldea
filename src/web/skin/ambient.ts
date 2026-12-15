@@ -63,6 +63,8 @@ export interface AmbientInput {
   burrows: readonly Pt[];
   ponds: readonly Pocket[];
   overflowPond: Pocket;
+  /** Ground props cover, so a home never lands under a barrel or a cart. */
+  blocked?: readonly Box[];
 }
 
 function distToSegment(p: Pt, a: Pt, b: Pt): number {
@@ -129,7 +131,7 @@ export function ambientPlan(input: AmbientInput): Ambient {
   let dog = false;
   for (const yard of input.yards) {
     const home: Pt = [yard.x + yard.w + 1.9, yard.y + yard.d * 0.5];
-    if (nearRoad(home, roads, 0.6 + HOME_PAD * 0.7)) continue;
+    if (nearRoad(home, roads, 0.6 + HOME_PAD * 0.7) || input.blocked?.some((b) => inside(home, b))) continue;
     if (yard.grown && noise(yard.key * 1.3 + 4) < 0.55) {
       for (let i = 0; i < 2; i++) critters.push({ kind: "hen", hx: home[0], hy: home[1], reach: 0.6, seed: yard.key * 2 + i, color: HEN_COLORS[i]! });
     }

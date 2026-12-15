@@ -6,17 +6,11 @@ import { ambientPlan } from "./ambient";
 import { FORGE_BODY, footprintOf, keepClear, standingSpot } from "./layout";
 import { plazaProps } from "./plaza";
 import { forgeProps, yardProps, type Prop } from "./props";
-import { postsOf, roadsOf } from "./roads";
+import { keepOffOf, postsOf, strokesOf } from "./roads";
 
 type Rect = { x0: number; y0: number; x1: number; y1: number };
 type Pt = readonly [number, number];
 const pt = (p: { x: number; y: number }): Pt => [p.x, p.y];
-
-/** Half the stroke in tiles per road kind (avenue 36px, lane 17, path 9, trail 6) plus a margin. */
-const AVENUE = 0.7;
-const LANE = 0.38;
-const FOOTPATH = 0.3;
-const TRAIL = 0.3;
 
 function city(n: number, commits: number): Village {
   const sheet: Sheet = new Map();
@@ -64,29 +58,26 @@ function nearest(r: Rect, line: readonly Pt[]): number {
 }
 
 function offenders(v: Village): string[] {
-  const net = roadsOf(v);
-  const asLine = (l: readonly { x: number; y: number }[]): Pt[] => l.map((p) => [p.x, p.y]);
-  const strokes: [string, Pt[], number][] = [["avenue", asLine(net.avenue), AVENUE]];
-  net.lanes.forEach((l, i) => strokes.push([`lane ${i}`, asLine(l), LANE]));
-  net.footpaths.forEach(([a, b], i) => strokes.push([`footpath ${i}`, asLine([a, b]), FOOTPATH]));
-  net.trails.forEach((t, i) => strokes.push([`trail ${i}`, asLine(t), TRAIL]));
+  const strokes = strokesOf(v);
+  const keepOff = keepOffOf(v);
 
   const bodies = v.workshops.filter((w) => !w.inForge).map((w) => ({ name: w.project, rect: rectOf(footprintOf(w)) }));
   if (v.workshops.some((w) => w.inForge)) bodies.push({ name: "the Forge", rect: rectOf(FORGE_BODY) });
 
-  const owned: { name: string; prop: Prop; own?: string }[] = [];
-  for (const w of v.workshops) if (!w.inForge) for (const prop of yardProps(w)) owned.push({ name: `${w.project} yard`, prop, own: w.project });
-  if (v.workshops.some((w) => w.inForge)) for (const prop of forgeProps()) owned.push({ name: "forge yard", prop, own: "the Forge" });
-  for (const prop of plazaProps(0)) owned.push({ name: "square", prop });
+  const owned: { name: string; prop: Prop; own?: string; roadsOk?: boolean }[] = [];
+  for (const w of v.workshops) if (!w.inForge) for (const prop of yardProps(w, keepOff)) owned.push({ name: `${w.project} yard`, prop, own: w.project });
+  if (v.workshops.some((w) => w.inForge)) for (const prop of forgeProps(keepOff)) owned.push({ name: "forge yard", prop, own: "the Forge" });
+  // The avenue, two lanes and a trail run into the fountain by design, so only the well and the stall keep off roads.
+  plazaProps(0).forEach((prop, i) => owned.push({ name: "square", prop, roadsOk: i === 0 }));
 
   const bad: string[] = [];
-  owned.forEach(({ name, prop, own }, n) => {
+  owned.forEach(({ name, prop, own, roadsOk }, n) => {
     const foot = prop.foot;
     if (!foot) {
       bad.push(`${name} prop ${n} has no foot`);
       return;
     }
-    for (const [what, line, pad] of strokes) if (nearest(foot, line) < pad) bad.push(`${name} prop ${n} on ${what} d=${nearest(foot, line).toFixed(2)} foot=${JSON.stringify(foot)}`);
+    if (!roadsOk) strokes.forEach(([a, b, pad], i) => { const d = nearest(foot, [a, b]); if (d < pad) bad.push(`${name} prop ${n} on stroke ${i} d=${d.toFixed(2)} foot=${JSON.stringify(foot)}`); });
     for (const body of bodies) if (body.name !== own && overlap(foot, body.rect, 0.05)) bad.push(`${name} prop ${n} in ${body.name}`);
     for (const w of v.workshops) {
       if (w.inForge) continue;
@@ -96,17 +87,16 @@ function offenders(v: Village): string[] {
 
   for (const post of postsOf(v)) {
     const p: Pt = [post.x, post.y];
-    for (const [what, line, pad] of strokes) if (nearest({ x0: p[0], y0: p[1], x1: p[0], y1: p[1] }, line) < pad - 0.15) bad.push(`post ${p[0].toFixed(1)},${p[1].toFixed(1)} on ${what}`);
+    strokes.forEach(([a, b, pad], i) => { if (nearest({ x0: p[0], y0: p[1], x1: p[0], y1: p[1] }, [a, b]) < pad - 0.15) bad.push(`post ${p[0].toFixed(1)},${p[1].toFixed(1)} on stroke ${i}`); });
     for (const body of bodies) if (inside(p, body.rect, 0.1)) bad.push(`post ${p[0].toFixed(1)},${p[1].toFixed(1)} in ${body.name}`);
   }
 
-  const roads: [Pt, Pt][] = [];
-  for (const [, line] of strokes) for (let i = 1; i < line.length; i++) roads.push([line[i - 1]!, line[i]!]);
   const ambient = ambientPlan({
     radius: 20,
-    roads: roads.map(([a, b]) => [[a[0], a[1]], [b[0], b[1]]]),
+    roads: strokes.map(([a, b]) => [[a[0], a[1]], [b[0], b[1]]]),
     clear: keepClear(v),
     yards: v.workshops.filter((w) => !w.inForge).map((w) => ({ ...footprintOf(w), hall: w.tier === "hall", grown: w.tier !== "cabin", key: w.plot.x * 1.7 + w.plot.y })),
+    blocked: owned.flatMap(({ prop }) => (prop.foot ? [prop.foot] : [])),
     burrows: [],
     ponds: pocketsFor(v.rings).filter((p) => p.kind === "pond"),
     overflowPond: overflowFor("pond", v.rings),

@@ -185,7 +185,11 @@ export function entrance(village: Village): { x: number; y: number } {
 export function lanterns(village: Village): { x: number; y: number }[] {
   const posts: { x: number; y: number }[] = [];
   const c = SQUARE_HALF + 0.4;
-  for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) posts.push({ x: sx * c, y: sy * c });
+  for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
+    // The avenue runs the x = y diagonal, so the south corner steps off it instead of standing on the road.
+    const off = sx === 1 && sy === 1 ? 0.6 : 0;
+    posts.push({ x: sx * c + off, y: sy * c - off });
+  }
   const gate = entrance(village);
   for (const side of [-1, 1]) posts.push({ x: gate.x + side * 1.6, y: gate.y - side * 1.6 });
   for (const w of village.workshops) {
