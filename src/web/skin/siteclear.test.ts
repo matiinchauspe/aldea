@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { Sheet } from "../../model/sheet";
 import { buildVillage, type Village } from "../../model/village";
-import { FORGE_BODY, FORGE_YARD, footprintOf, SQUARE_HALF } from "./layout";
+import { entrance, FORGE_BODY, FORGE_YARD, footprintOf, SQUARE_HALF } from "./layout";
+import { forgePlan, yardPlan } from "./props";
 import { roadsOf, type Spot } from "./roads";
-import { allPockets, centreOf, inBlock, inWater, obstaclesOf, roomAt, segmentGap, sitesOf, spotAt, type Block, type Site } from "./sites";
+import { allPockets, centreOf, keepOffOf, workSpot, inBlock, inWater, obstaclesOf, roomAt, routeOf, segmentGap, sitesOf, spotAt, trailStart, type Block, type Site } from "./sites";
 
 function city(n: number, commits: number): Village {
   const sheet: Sheet = new Map();
@@ -73,6 +74,7 @@ function offenders(v: Village): string[] {
     }
     for (const [a, b, pad] of roads) if (segmentGap(site.at, a, b) < site.reach + pad) bad.push(`${name}: on a road`);
     for (const s of solids) if (boxGap(site.at, s.box) < site.reach) bad.push(`${name}: on ${s.name}`);
+    for (const other of sitesOf(v).values()) if (other !== site && Math.hypot(other.at.x - site.at.x, other.at.y - site.at.y) < site.reach + other.reach - 1e-6) bad.push(`${name}: on ${other.kind} ${other.pocket.id}`);
     for (let n = 0; n < (site.big ? 30 : 6); n++) {
       const { at } = spotAt(site, n);
       const onPier = site.kind === "lake" && site.piers.some((p) => at.x >= p.x0 && at.x <= p.x1 && at.y >= p.y0 && at.y <= p.y1);
@@ -93,6 +95,85 @@ describe("site clearance", () => {
       const lakes = [...sitesOf(v).values()].filter((s) => s.kind === "lake");
       expect(lakes.some((l) => l.piers.length > 0 && !l.big)).toBe(true);
       expect(lakes.find((l) => l.big)!.piers.filter((p) => p.long).length).toBeGreaterThanOrEqual(2);
+    }
+  });
+});
+
+const onPier = (site: Site, p: Spot) => site.kind === "lake" && site.piers.some((q) => p.x >= q.x0 - 0.05 && p.x <= q.x1 + 0.05 && p.y >= q.y0 - 0.05 && p.y <= q.y1 + 0.05);
+
+function wet(path: readonly Spot[], sites: Iterable<Site>): string[] {
+  const bad: string[] = [];
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1]!;
+    const b = path[i]!;
+    for (let k = 0; k <= 20; k++) {
+      const p = { x: a.x + ((b.x - a.x) * k) / 20, y: a.y + ((b.y - a.y) * k) / 20 };
+      for (const site of sites) {
+        if (Math.hypot(p.x - site.at.x, p.y - site.at.y) > site.reach) continue;
+        if (site.kind === "lake" && inWater(site, p) && !onPier(site, p)) bad.push(`${site.pocket.id}: through the water at ${p.x.toFixed(1)},${p.y.toFixed(1)}`);
+        if (blocksOf(site).some((r) => inBlock(r, p))) bad.push(`${site.pocket.id}: through the rock at ${p.x.toFixed(1)},${p.y.toFixed(1)}`);
+      }
+    }
+  }
+  return bad;
+}
+
+describe("working a site", () => {
+  test("an apprentice working a pond or outcrop stands at its site's spot", () => {
+    for (const v of CITIES) {
+      for (const site of sitesOf(v).values()) {
+        for (const n of [0, 3, 14]) {
+          const at = workSpot({ activity: site.kind === "lake" ? "web" : "run", site: site.pocket.id, n, at: site.pocket.at }, undefined, v);
+          expect(at).toEqual(spotAt(site, n).at);
+        }
+      }
+    }
+  });
+
+  test("the walk to and from a spot never crosses water or rock", () => {
+    for (const v of CITIES) {
+      const sites = [...sitesOf(v).values()];
+      const route = routeOf(v);
+      const bad: string[] = [];
+      for (const site of sites) {
+        for (let n = 0; n < (site.big ? 16 : 6); n++) {
+          const { at } = spotAt(site, n);
+          bad.push(...wet(route({ x: 0, y: 0 }, at), sites), ...wet(route(at, entrance(v)), sites));
+        }
+      }
+      expect(bad).toEqual([]);
+    }
+  });
+});
+
+describe("what keeps off a site", () => {
+  test("a trail stops at the edge of its site and crosses no other", () => {
+    for (const v of CITIES) {
+      const sites = sitesOf(v);
+      const bad: string[] = [];
+      for (const [a, b] of roadsOf(v).trails) {
+        const start = trailStart(a, b, sites);
+        if (!start) continue;
+        for (let k = 0; k <= 40; k++) {
+          const p = { x: start.x + ((b.x - start.x) * k) / 40, y: start.y + ((b.y - start.y) * k) / 40 };
+          for (const site of sites.values()) if (Math.hypot(p.x - site.at.x, p.y - site.at.y) < site.reach - 0.05) bad.push(`trail from ${a.x.toFixed(1)},${a.y.toFixed(1)} into ${site.pocket.id}`);
+        }
+      }
+      expect(bad).toEqual([]);
+    }
+  });
+
+  test("no yard prop stands on a lake or a quarry", () => {
+    for (const v of CITIES) {
+      const keepOff = keepOffOf(v);
+      const feet = v.workshops.filter((w) => !w.inForge).flatMap((w) => yardPlan(w, keepOff, []).props);
+      if (v.workshops.some((w) => w.inForge)) feet.push(...forgePlan(keepOff, []).props);
+      const bad: string[] = [];
+      for (const { foot } of feet) {
+        if (!foot) continue;
+        for (const site of sitesOf(v).values()) if (boxGap(site.at, foot) < site.reach) bad.push(`prop ${JSON.stringify(foot)} on ${site.pocket.id}`);
+      }
+      expect(bad).toEqual([]);
     }
   });
 });

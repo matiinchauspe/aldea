@@ -5,10 +5,10 @@ import { clampCamera, fitCamera, minZoom, openingCamera, panBy, zoomAt, type Cam
 import { hourOf, skyAt } from "./daylight";
 import { CloudLayer } from "./clouds";
 import { GroundBake } from "./ground";
-import { apprenticeSpots, destinationOf, entrance, footprintOf, islandBounds, islandRadius } from "./layout";
+import { apprenticeSpots, entrance, footprintOf, islandBounds, islandRadius } from "./layout";
 import { colorOf } from "./buildings";
 import { iso } from "./iso";
-import { roadsOf } from "./roads";
+import { destinationOf, routeOf } from "./sites";
 import { advanceWalks, pruneWalks, type Seen, type WalkState } from "./walks";
 import { pick, reselect } from "./pick";
 import { stateOf } from "../../model/states";
@@ -325,7 +325,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
         state.spots.set(apprentice.id, at);
         next.set(apprentice.id, { apprentice, at, dest: key, color: workshop ? colorOf(workshop) : "#8a8178" });
       }
-      state.walking = advanceWalks(state.walking, next, { x: 0, y: 0 }, entrance(village), now, roadsOf(village).route);
+      state.walking = advanceWalks(state.walking, next, { x: 0, y: 0 }, entrance(village), now, routeOf(village));
     }
     state.lang = lang;
     state.selected = selected;

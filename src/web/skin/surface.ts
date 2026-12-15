@@ -3,6 +3,7 @@ import { noise } from "./colors";
 import { iso, type Pt } from "./iso";
 import { FORGE_YARD, SQUARE_HALF } from "./layout";
 import { roadsOf, type Roads, type Spot } from "./roads";
+import { sitesOf, trailStart, type Site } from "./sites";
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -122,9 +123,12 @@ const boxOf = (pts: readonly Pt[], pad: number): Viewport => {
 
 const road = (kind: Class, pts: Pt[]): Road => ({ kind, pts, box: boxOf(pts, LOOK[kind].width + LOOK[kind].verge) });
 
-function build(roads: Roads): Net {
+function build(roads: Roads, sites: Map<string, Site>): Net {
   const lines: Road[] = [];
-  for (const [a, b] of roads.trails) lines.push(road("trail", [a, b].map((p) => iso(p.x, p.y))));
+  for (const [a, b] of roads.trails) {
+    const start = trailStart(a, b, sites);
+    if (start) lines.push(road("trail", [start, b].map((p) => iso(p.x, p.y))));
+  }
   for (const [a, b] of roads.footpaths) lines.push(road("path", [a, b].map((p) => iso(p.x, p.y))));
   for (const lane of roads.lanes) lines.push(road("lane", lane.map((p) => iso(p.x, p.y))));
   const avenue = road("avenue", roads.avenue.map((p) => iso(p.x, p.y)));
@@ -181,9 +185,9 @@ function build(roads: Roads): Net {
 
 const cache = new WeakMap<Roads, Net>();
 
-function netOf(roads: Roads): Net {
+function netOf(roads: Roads, sites: Map<string, Site>): Net {
   let net = cache.get(roads);
-  if (!net) cache.set(roads, (net = build(roads)));
+  if (!net) cache.set(roads, (net = build(roads, sites)));
   return net;
 }
 
@@ -307,7 +311,7 @@ function drawRoads(ctx: Ctx, net: Net, at: Viewport, lod: boolean) {
 
 /** Roads, the cobbled Square and the Forge's yard, drawn live so they stay sharp at any zoom. */
 export function drawSurface(ctx: Ctx, village: Village, at: Viewport, lod: boolean): void {
-  drawRoads(ctx, netOf(roadsOf(village)), at, lod);
+  drawRoads(ctx, netOf(roadsOf(village), sitesOf(village)), at, lod);
   const near = SQUARE_HALF + 0.25;
   fillPlot(ctx, -near, -near, near, near, "#7d7262");
   fillPlot(ctx, -SQUARE_HALF, -SQUARE_HALF, SQUARE_HALF, SQUARE_HALF, "#6a604f");

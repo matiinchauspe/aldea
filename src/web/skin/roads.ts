@@ -2,8 +2,7 @@ import { MARKET, overflowFor, pocketsFor, type Pocket, type Resource } from "../
 import { bandRadius, polar, ringPlots } from "../../model/rings";
 import type { Village } from "../../model/village";
 import { noise } from "./colors";
-import { entrance, footprintOf, FORGE_BODY, FORGE_DOOR, FORGE_YARD, lanterns, standingSpot } from "./layout";
-import type { Keep } from "./props";
+import { entrance, footprintOf, FORGE_DOOR, FORGE_YARD, lanterns } from "./layout";
 
 export interface Spot {
   x: number;
@@ -394,19 +393,3 @@ export function strokesOf(village: Village): [[number, number], [number, number]
   return out;
 }
 
-/** Strokes plus every standing spot as a zero-length stroke, and each building body, for yard props to keep off. */
-export function keepOffOf(village: Village): Keep {
-  const strokes = strokesOf(village);
-  const bodies = [];
-  for (const w of village.workshops) {
-    if (w.inForge) continue;
-    const f = footprintOf(w);
-    bodies.push({ x0: f.x, y0: f.y, x1: f.x + f.w, y1: f.y + f.d });
-    for (let i = 0; i < 6; i++) {
-      const s = standingSpot(w, i);
-      strokes.push([[s.x, s.y], [s.x, s.y], 0.35]);
-    }
-  }
-  if (village.workshops.some((w) => w.inForge)) bodies.push({ x0: FORGE_BODY.x, y0: FORGE_BODY.y, x1: FORGE_BODY.x + FORGE_BODY.w, y1: FORGE_BODY.y + FORGE_BODY.d });
-  return { strokes, bodies };
-}

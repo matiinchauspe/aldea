@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { board } from "../../model/fixtures";
 import { buildVillage, NO_SOURCES, type Workshop } from "../../model/village";
-import { destinationOf, entrance, footprintOf, scaffoldSpot, islandRadius, SQUARE_HALF, squareSpot, standingSpot, styleFor, STYLES } from "./layout";
+import { entrance, footprintOf, scaffoldSpot, islandRadius, SQUARE_HALF, squareSpot, standingSpot, styleFor, STYLES } from "./layout";
+import { destinationOf } from "./sites";
 
 const workshop = (over: Partial<Workshop>): Workshop => ({
   project: "yunque",

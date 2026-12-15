@@ -1,9 +1,13 @@
 import { overflowFor, pocketsFor, type Pocket } from "../../model/pockets";
-import type { Village } from "../../model/village";
+import type { Work } from "../../model/gathering";
+import { stateOf } from "../../model/states";
+import type { Apprentice, Village, Workshop } from "../../model/village";
 import type { Pier } from "./ambient";
 import { noise } from "./colors";
-import { footprintOf, FORGE_BODY, FORGE_YARD, islandRadius, keepClear, OUTSKIRTS_HALF, SQUARE_HALF } from "./layout";
-import { roadsOf, strokesOf, type Spot } from "./roads";
+import { footprintOf, FORGE_BODY, FORGE_YARD, islandRadius, keepClear, OUTSKIRTS_HALF, scaffoldSpot, SQUARE_HALF, standingSpot } from "./layout";
+import { plazaProps } from "./plaza";
+import { forgePlan, yardPlan, type Keep } from "./props";
+import { roadsOf, strokesOf, type Roads, type Spot } from "./roads";
 
 interface Box {
   x0: number;
@@ -12,14 +16,18 @@ interface Box {
   y1: number;
 }
 
-/** Trails are left out: each one ends at its own site, and is trimmed at the shore instead. */
-const ROAD_PAD = { avenue: 0.7, lane: 0.38, footpath: 0.3 };
+/** A site's own trail is left out: it is trimmed at the shore instead. */
+const ROAD_PAD = { avenue: 0.7, lane: 0.38, footpath: 0.3, trail: 0.3 };
 const BUILDING_PAD = 0.3;
+const YARD_PAD = 0.1;
 const SEARCH_STEP = 0.25;
-const SEARCH = { band: 1.5, overflow: 2 };
+const SEARCH = { band: 1.5, overflow: 2, cramped: 2.5 };
+/** Below this a band site looks further afield, since a pond any smaller reads as a puddle. */
+const CRAMPED = 0.8;
 
 export interface Obstacles {
-  segments: [Spot, Spot, number][];
+  /** The last element names the pocket whose own trail it is, so that site alone may sit on it. */
+  segments: [Spot, Spot, number, string?][];
   boxes: Box[];
   island: number;
   pockets: Pocket[];
@@ -27,13 +35,15 @@ export interface Obstacles {
 
 export function obstaclesOf(village: Village): Obstacles {
   const net = roadsOf(village);
-  const segments: [Spot, Spot, number][] = [];
+  const segments: [Spot, Spot, number, string?][] = [];
   const line = (l: readonly Spot[], pad: number) => {
     for (let i = 1; i < l.length; i++) segments.push([l[i - 1]!, l[i]!, pad]);
   };
   line(net.avenue, ROAD_PAD.avenue);
   for (const l of net.lanes) line(l, ROAD_PAD.lane);
   for (const [a, b] of net.footpaths) line([a, b], ROAD_PAD.footpath);
+  const pockets = allPockets(village);
+  for (const [a, b] of net.trails) segments.push([a, b, ROAD_PAD.trail, pockets.find((p) => p.at.x === a.x && p.at.y === a.y)?.id]);
   const boxes: Box[] = [{ x0: -SQUARE_HALF - 2, y0: -SQUARE_HALF - 2, x1: SQUARE_HALF + 2, y1: SQUARE_HALF + 2 }];
   for (const w of village.workshops) {
     if (w.inForge) continue;
@@ -46,7 +56,13 @@ export function obstaclesOf(village: Village): Obstacles {
     boxes.push({ x0: FORGE_BODY.x, y0: FORGE_BODY.y, x1: FORGE_BODY.x + FORGE_BODY.w, y1: FORGE_BODY.y + FORGE_BODY.d });
     boxes.push({ x0: FORGE_YARD.x0 - 1, y0: FORGE_YARD.y0 - 1, x1: FORGE_YARD.x1 + 1, y1: FORGE_YARD.y1 + 1 });
   }
-  return { segments, boxes, island: islandRadius(village), pockets: allPockets(village) };
+  // A site yields to the yards: their props are laid out as if no site were there, and the sites keep off them.
+  const keep = groundKeepOff(village);
+  const taken = plazaProps(0).flatMap((p) => (p.foot ? [p.foot] : []));
+  const yards = village.workshops.filter((w) => !w.inForge).flatMap((w) => yardPlan(w, keep, taken).props);
+  if (village.workshops.some((w) => w.inForge)) yards.push(...forgePlan(keep, taken).props);
+  for (const { foot } of yards) if (foot) boxes.push({ x0: foot.x0 - YARD_PAD, y0: foot.y0 - YARD_PAD, x1: foot.x1 + YARD_PAD, y1: foot.y1 + YARD_PAD });
+  return { segments, boxes, island: islandRadius(village), pockets };
 }
 
 export const allPockets = (village: Village): Pocket[] => [
@@ -79,7 +95,8 @@ export function roomAt(p: Spot, obstacles: Obstacles, self: Pocket): number {
   for (const q of obstacles.pockets) {
     if (q.id !== self.id) room = Math.min(room, Math.hypot(q.at.x - p.x, q.at.y - p.y) / 2);
   }
-  for (const [a, b, pad] of obstacles.segments) {
+  for (const [a, b, pad, owner] of obstacles.segments) {
+    if (owner === self.id) continue;
     if (Math.abs(a.x - p.x) > room + pad + 4 && Math.abs(b.x - p.x) > room + pad + 4 && Math.sign(a.x - p.x) === Math.sign(b.x - p.x)) continue;
     if (Math.abs(a.y - p.y) > room + pad + 4 && Math.abs(b.y - p.y) > room + pad + 4 && Math.sign(a.y - p.y) === Math.sign(b.y - p.y)) continue;
     room = Math.min(room, segmentGap(p, a, b) - pad);
@@ -89,7 +106,11 @@ export function roomAt(p: Spot, obstacles: Obstacles, self: Pocket): number {
 
 /** The roomiest point near the pocket, nearer winning a tie so a site never drifts for nothing. */
 export function centreOf(pocket: Pocket, obstacles: Obstacles): { at: Spot; room: number } {
-  const reach = pocket.id.startsWith("edge.") ? SEARCH.overflow : SEARCH.band;
+  const near = searchAround(pocket, obstacles, pocket.id.startsWith("edge.") ? SEARCH.overflow : SEARCH.band);
+  return near.room >= CRAMPED ? near : searchAround(pocket, obstacles, SEARCH.cramped);
+}
+
+function searchAround(pocket: Pocket, obstacles: Obstacles, reach: number): { at: Spot; room: number } {
   let best = { at: pocket.at, room: roomAt(pocket.at, obstacles, pocket) };
   const n = Math.round(reach / SEARCH_STEP);
   for (let i = -n; i <= n; i++) {
@@ -146,6 +167,7 @@ export interface Quarry extends SiteBase {
 export type Site = Lake | Quarry;
 
 export const SHORE_AMP = 0.15;
+const MIN_SITE = 0.15;
 const LAKE = { band: { target: 1.5, sand: 0.32 }, overflow: { target: 3, sand: 0.5 } };
 const QUARRY = { band: 2.2, overflow: 3.6 };
 const PIER_HALF = 0.25;
@@ -172,8 +194,8 @@ export const inBlock = (b: Block, p: Spot, pad = 0) => p.x > b.x - pad && p.x < 
 function lakeAt(pocket: Pocket, at: Spot, room: number, roads: readonly [Spot, Spot, number][], clear: readonly Box[]): Lake {
   const big = pocket.id.startsWith("edge.");
   const size = big ? LAKE.overflow : LAKE.band;
-  const sand = Math.min(size.sand, Math.max(0.1, room * 0.25));
-  const r = Math.max(0.3, Math.min(size.target, (room - sand) / (1 + SHORE_AMP)));
+  const sand = Math.min(size.sand, room * 0.25);
+  const r = Math.max(MIN_SITE, Math.min(size.target, (room - sand) / (1 + SHORE_AMP)));
   const lake: Lake = { kind: "lake", pocket, at, big, r, sand, reach: r * (1 + SHORE_AMP) + sand, spots: [], piers: [] };
   const pierSpots: WorkSpot[] = [];
   const pierAngles: number[] = [];
@@ -227,7 +249,7 @@ function lakeAt(pocket: Pocket, at: Spot, room: number, roads: readonly [Spot, S
 
 function quarryAt(pocket: Pocket, at: Spot, room: number): Quarry {
   const big = pocket.id.startsWith("edge.");
-  const r = Math.max(0.3, Math.min(big ? QUARRY.overflow : QUARRY.band, room - 0.05));
+  const r = Math.max(MIN_SITE, Math.min(big ? QUARRY.overflow : QUARRY.band, room - 0.05));
   const seed = seedOf(pocket);
   const local = (a: number, b: number): Spot => ({ x: at.x + (FAR.x * a + ALONG.x * b) * r, y: at.y + (FAR.y * a + ALONG.y * b) * r });
   const block = (c: Spot, w: number, d: number, h: number): Block => ({ x: c.x - w / 2, y: c.y - d / 2, w, d, h });
@@ -266,7 +288,9 @@ function quarryAt(pocket: Pocket, at: Spot, room: number): Quarry {
     const stand = { at: { x: at.x + Math.cos(angle) * r * 0.72, y: at.y + Math.sin(angle) * r * 0.72 }, look: local(0.5, 0.2) };
     if (clear(stand)) spots.push(stand);
   }
-  return { kind: "quarry", pocket, at, big, r, reach: r, chunks, boulders, mine, spots };
+  const quarry: Quarry = { kind: "quarry", pocket, at, big, r, reach: r, chunks, boulders, mine, spots };
+  quarry.spots = spots.filter((w) => doorTo(quarry, w.at, r + 0.1) !== undefined);
+  return quarry;
 }
 
 /** Pulls a block in toward the centre, shrinking it a little each step, until every corner is on the floor. */
@@ -299,21 +323,159 @@ export function spotAt(site: Site, n: number): WorkSpot {
 }
 
 const cache = new WeakMap<Village, Map<string, Site>>();
+let last: { key: string; sites: Map<string, Site> } | undefined;
+
+/** The server sends a fresh village on every update, and laying out the sites costs a few hundred milliseconds, so an unchanged layout reuses them. */
+const layoutKey = (v: Village) => `${v.rings}|${v.workshops.map((w) => `${w.project},${w.plot.x},${w.plot.y},${w.tier},${w.inForge}`).join(";")}|${v.outskirts.x},${v.outskirts.y}`;
 
 export function sitesOf(village: Village): Map<string, Site> {
   let sites = cache.get(village);
   if (sites) return sites;
+  const key = layoutKey(village);
+  if (last?.key === key) {
+    cache.set(village, last.sites);
+    return last.sites;
+  }
   sites = new Map();
   const ob = obstaclesOf(village);
   const roads = strokesOf(village).map(([a, b, pad]): [Spot, Spot, number] => [{ x: a[0], y: a[1] }, { x: b[0], y: b[1] }, pad]);
   const clear = keepClear(village);
-  for (const pocket of ob.pockets) {
-    if (pocket.kind === "grove") continue;
-    const { at, room } = centreOf(pocket, ob);
-    sites.set(pocket.id, pocket.kind === "pond" ? lakeAt(pocket, at, room, roads, clear) : quarryAt(pocket, at, room));
+  const centres = ob.pockets.filter((p) => p.kind !== "grove").map((pocket) => ({ pocket, ...centreOf(pocket, ob) }));
+  for (const { pocket, at, room } of centres) {
+    // Centres drift apart from their pockets, so two neighbours can each claim the same ground until they share it again.
+    const shared = Math.min(room, ...centres.filter((c) => c.pocket !== pocket).map((c) => Math.hypot(c.at.x - at.x, c.at.y - at.y) / 2));
+    sites.set(pocket.id, pocket.kind === "pond" ? lakeAt(pocket, at, shared, roads, clear) : quarryAt(pocket, at, shared));
   }
   cache.set(village, sites);
+  last = { key, sites };
   return sites;
 }
 
 export const piersOf = (village: Village): Pier[] => [...sitesOf(village).values()].flatMap((s) => (s.kind === "lake" ? s.piers : []));
+
+/** Where a trail from `a` toward `b` leaves its site's reach; undefined when it never does. */
+export function trailStart(a: Spot, b: Spot, sites: Map<string, Site>): Spot | undefined {
+  const site = [...sites.values()].find((s) => s.pocket.at.x === a.x && s.pocket.at.y === a.y);
+  if (!site) return a;
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const fx = a.x - site.at.x;
+  const fy = a.y - site.at.y;
+  const qa = dx * dx + dy * dy;
+  const qb = 2 * (fx * dx + fy * dy);
+  const qc = fx * fx + fy * fy - site.reach * site.reach;
+  const disc = qb * qb - 4 * qa * qc;
+  if (qa === 0 || disc < 0) return qc > 0 ? a : undefined;
+  const t = (-qb + Math.sqrt(disc)) / (2 * qa);
+  if (t <= 0) return a;
+  if (t >= 1) return undefined;
+  return { x: a.x + dx * t, y: a.y + dy * t };
+}
+
+const ARC_STEP = 0.4;
+
+const onPier = (lake: Lake, p: Spot) => lake.piers.some((q) => p.x >= q.x0 && p.x <= q.x1 && p.y >= q.y0 && p.y <= q.y1);
+
+/** Whether a straight walk from `a` to `b` would wade through the site's water or climb its rock. */
+function blocks(site: Site, a: Spot, b: Spot): boolean {
+  for (let k = 0; k <= 24; k++) {
+    const p = { x: a.x + ((b.x - a.x) * k) / 24, y: a.y + ((b.y - a.y) * k) / 24 };
+    if (site.kind === "lake" ? inWater(site, p) && !onPier(site, p) : [site.mine, ...site.chunks, ...site.boulders].some((r) => inBlock(r, p, 0.05))) return true;
+  }
+  return false;
+}
+
+/** The rim angle a straight line in to `p` can come from without touching water or rock, nearest its own bearing first. */
+function doorTo(site: Site, p: Spot, rim: number): number | undefined {
+  const own = Math.atan2(p.y - site.at.y, p.x - site.at.x);
+  if (Math.hypot(p.x - site.at.x, p.y - site.at.y) >= rim) return own;
+  for (let k = 0; k <= 10; k++) {
+    for (const angle of k === 0 ? [own] : [own + k * 0.3, own - k * 0.3]) {
+      const door = { x: site.at.x + Math.cos(angle) * rim, y: site.at.y + Math.sin(angle) * rim };
+      if (!blocks(site, door, p)) return angle;
+    }
+  }
+  return undefined;
+}
+
+/** Out to the rim, round it the short way, and back in, so the hop skirts the site. */
+function skirt(site: Site, a: Spot, b: Spot): Spot[] {
+  const rim = site.reach + 0.1;
+  const from = doorTo(site, a, rim) ?? Math.atan2(a.y - site.at.y, a.x - site.at.x);
+  const to = doorTo(site, b, rim) ?? Math.atan2(b.y - site.at.y, b.x - site.at.x);
+  const turn = Math.atan2(Math.sin(to - from), Math.cos(to - from));
+  const steps = Math.max(1, Math.ceil((Math.abs(turn) * rim) / ARC_STEP));
+  return Array.from({ length: steps + 1 }, (_, i) => {
+    const angle = from + (turn * i) / steps;
+    return { x: site.at.x + Math.cos(angle) * rim, y: site.at.y + Math.sin(angle) * rim };
+  });
+}
+
+const routes = new WeakMap<Village, Roads["route"]>();
+
+/** The road route with each pocket's own node dropped, since it sits in the water or the rock, and every hop that would cross a site sent round its rim. */
+export function routeOf(village: Village): Roads["route"] {
+  let route = routes.get(village);
+  if (route) return route;
+  const sites = [...sitesOf(village).values()];
+  const road = roadsOf(village).route;
+  route = (from, to) => {
+    const raw = road(from, to);
+    const path = raw.filter((p, i) => i === 0 || i === raw.length - 1 || !sites.some((s) => s.pocket.at.x === p.x && s.pocket.at.y === p.y));
+    const out: Spot[] = [path[0]!];
+    for (let i = 1; i < path.length; i++) {
+      const a = out[out.length - 1]!;
+      const b = path[i]!;
+      const site = sites.find((s) => segmentGap(s.at, a, b) < s.reach && blocks(s, a, b));
+      if (site) out.push(...skirt(site, a, b));
+      out.push(b);
+    }
+    return out;
+  };
+  routes.set(village, route);
+  return route;
+}
+
+export function workSpot(work: Work, workshop: Workshop | undefined, village: Village): { x: number; y: number } | undefined {
+  const site = sitesOf(village).get(work.site);
+  if (site) return spotAt(site, work.n).at;
+  if (work.at) return work.at;
+  return workshop ? scaffoldSpot(workshop, work.n) : undefined;
+}
+
+/** Tenaza's state wins over the tool: only a working apprentice is at its work. */
+export function destinationOf(
+  village: Village,
+  apprentice: Apprentice,
+  standing: { x: number; y: number },
+  now: Date,
+  workshops: ReadonlyMap<string, Workshop>,
+): { at: { x: number; y: number }; key: string } {
+  const work = apprentice.work && stateOf(apprentice, village, now) === "working" ? apprentice.work : undefined;
+  const at = work && workSpot(work, workshops.get(apprentice.project), village);
+  return at ? { at, key: `${work!.site}#${work!.n}` } : { at: standing, key: "stand" };
+}
+
+/** Strokes plus every standing spot and site as a zero-length stroke, and each building body, for yard props to keep off. */
+export function keepOffOf(village: Village): Keep {
+  const { strokes: ground, bodies } = groundKeepOff(village);
+  const strokes = [...ground];
+  for (const site of sitesOf(village).values()) strokes.push([[site.at.x, site.at.y], [site.at.x, site.at.y], site.reach]);
+  return { strokes, bodies };
+}
+
+function groundKeepOff(village: Village): Keep {
+  const strokes = strokesOf(village);
+  const bodies = [];
+  for (const w of village.workshops) {
+    if (w.inForge) continue;
+    const f = footprintOf(w);
+    bodies.push({ x0: f.x, y0: f.y, x1: f.x + f.w, y1: f.y + f.d });
+    for (let i = 0; i < 6; i++) {
+      const s = standingSpot(w, i);
+      strokes.push([[s.x, s.y], [s.x, s.y], 0.35]);
+    }
+  }
+  if (village.workshops.some((w) => w.inForge)) bodies.push({ x0: FORGE_BODY.x, y0: FORGE_BODY.y, x1: FORGE_BODY.x + FORGE_BODY.w, y1: FORGE_BODY.y + FORGE_BODY.d });
+  return { strokes, bodies };
+}

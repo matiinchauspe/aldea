@@ -4,11 +4,11 @@ import { buildVillage, type Village } from "../../model/village";
 import { pocketsFor } from "../../model/pockets";
 import { ambientPlan } from "./ambient";
 import { forgeDepth } from "./forge";
-import { FORGE_BODY, FORGE_YARD, footprintOf, keepClear, standingSpot } from "./layout";
+import { FORGE_BODY, FORGE_YARD, footprintOf, standingSpot } from "./layout";
 import { plazaProps } from "./plaza";
 import { forgePlan, yardPlan, type Foot, type Prop } from "./props";
-import { keepOffOf, postsOf, strokesOf } from "./roads";
-import { piersOf } from "./sites";
+import { postsOf, strokesOf } from "./roads";
+import { keepOffOf, piersOf } from "./sites";
 
 type Rect = { x0: number; y0: number; x1: number; y1: number };
 type Pt = readonly [number, number];
@@ -157,6 +157,7 @@ describe("yard density", () => {
         expect({ n, thin: counts.filter((c) => c.n < MIN_PER_YARD[tier]) }).toEqual({ n, thin: [] });
         const dropped = counts.reduce((sum, c) => sum + c.dropped, 0);
         const placed = counts.reduce((sum, c) => sum + c.n, 0);
+        console.log(tier, n, dropped, placed);
         expect({ n, tooMany: dropped > placed * LAST_RESORT[tier] }).toEqual({ n, tooMany: false });
       }
     });
