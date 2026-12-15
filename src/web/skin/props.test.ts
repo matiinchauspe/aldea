@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { buildVillage } from "../../model/village";
 import { board } from "../../model/fixtures";
 import type { Pt } from "./iso";
-import { islandRadius, keepClear } from "./layout";
+import { footprintOf, islandRadius, keepClear } from "./layout";
 import { sceneryPlan, yardProps } from "./props";
 import { roadsOf } from "./roads";
 import { MARKET, overflowFor, pocketsFor } from "../../model/pockets";
@@ -63,6 +63,20 @@ describe("what a workshop keeps around it", () => {
   test("a Hall keeps more than a Cabin", () => {
     expect(yardProps({ ...base, tier: "hall" }).length).toBeGreaterThan(yardProps({ ...base, tier: "cabin" }).length);
     expect(yardProps({ ...base, tier: "house" }).length).toBeGreaterThan(yardProps({ ...base, tier: "cabin" }).length);
+  });
+
+  test("only a Hall is hedged along its west wall and fenced in a picket corner behind its east side", () => {
+    const hedged = (tier: "cabin" | "house" | "hall") => {
+      const w = { ...base, tier };
+      const f = footprintOf(w);
+      const feet = yardProps(w).flatMap((p) => (p.foot ? [p.foot] : []));
+      const hedge = feet.some((t) => t.x1 <= f.x && t.x1 > f.x - 0.5 && t.y1 - t.y0 >= f.d * 0.8);
+      const picket = feet.some((t) => t.x1 > f.x + f.w + 2.5 && t.y0 < f.y && t.y1 - t.y0 >= 1.5);
+      return { hedge, picket };
+    };
+    expect(hedged("hall")).toEqual({ hedge: true, picket: true });
+    expect(hedged("house")).toEqual({ hedge: false, picket: false });
+    expect(hedged("cabin")).toEqual({ hedge: false, picket: false });
   });
 
   test("a Cabin still has its woodpile and crates", () => {

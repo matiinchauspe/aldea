@@ -172,6 +172,24 @@ function fence(ctx: Ctx, a: Pt, b: Pt) {
   ctx.stroke();
 }
 
+function hedge(ctx: Ctx, x: number, y: number, d: number) {
+  solid(ctx, x, y, 0, 0.36, d, 9, "#35662b");
+  const [tx, ty] = iso(x + 0.18, y + 0.15, 9);
+  ctx.fillStyle = "rgba(200,240,150,.18)";
+  ctx.fillRect(tx - 2, ty - 1, 4, 1.2);
+}
+
+function picket(ctx: Ctx, a: Pt, b: Pt) {
+  const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.5);
+  for (let i = 0; i <= n; i++) solid(ctx, lerp(a[0], b[0], i / n) - 0.03, lerp(a[1], b[1], i / n) - 0.03, 0, 0.06, 0.06, 10, "#e9e2d0");
+  ctx.strokeStyle = "#ddd5c0";
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  seg(ctx, iso(a[0], a[1], 4.5), iso(b[0], b[1], 4.5));
+  seg(ctx, iso(a[0], a[1], 8.5), iso(b[0], b[1], 8.5));
+  ctx.stroke();
+}
+
 export interface Foot {
   x0: number;
   y0: number;
@@ -213,21 +231,36 @@ function placer(bounds: Foot, keep: Keep, taken: Foot[]) {
   };
   const near = taken.filter((t) => overlaps(bounds, t, 0));
   const plan: Plan = { props: [], dropped: 0 };
+  const free = (foot: Foot) =>
+    foot.x0 >= bounds.x0 && foot.y0 >= bounds.y0 && foot.x1 <= bounds.x1 && foot.y1 <= bounds.y1 && clearOf(foot, local) && !near.some((t) => overlaps(foot, t, 0.05));
+  const claim = (foot: Foot, draw: (ctx: Ctx) => void, reach?: number, half?: number) => {
+    near.push(foot);
+    taken.push(foot);
+    stand(plan.props, foot, draw, reach, half);
+  };
   const put = (x: number, y: number, size: Foot, draw: (ctx: Ctx, x: number, y: number) => void, reach?: number, half?: number) => {
     for (const [dx, dy] of RELOCATIONS) {
       const ax = x + dx;
       const ay = y + dy;
       const foot = { x0: ax + size.x0, y0: ay + size.y0, x1: ax + size.x1, y1: ay + size.y1 };
-      if (foot.x0 < bounds.x0 || foot.y0 < bounds.y0 || foot.x1 > bounds.x1 || foot.y1 > bounds.y1) continue;
-      if (!clearOf(foot, local) || near.some((t) => overlaps(foot, t, 0.05))) continue;
-      near.push(foot);
-      taken.push(foot);
-      stand(plan.props, foot, (ctx) => draw(ctx, ax, ay), reach, half);
+      if (!free(foot)) continue;
+      claim(foot, (ctx) => draw(ctx, ax, ay), reach, half);
       return;
     }
     plan.dropped++;
   };
-  return { plan, put };
+  /** All or nothing, moved as one and never far: a hedge slid off its wall, or half a fence, would read as litter. */
+  const fix = (parts: { foot: Foot; draw: (ctx: Ctx, dx: number, dy: number) => void; reach?: number; half?: number }[], slack = 0) => {
+    for (const [dx, dy] of RELOCATIONS) {
+      if (Math.hypot(dx, dy) > slack) continue;
+      const feet = parts.map(({ foot }) => ({ x0: foot.x0 + dx, y0: foot.y0 + dy, x1: foot.x1 + dx, y1: foot.y1 + dy }));
+      if (!feet.every(free)) continue;
+      parts.forEach((p, i) => claim(feet[i]!, (ctx) => p.draw(ctx, dx, dy), p.reach, p.half));
+      return;
+    }
+    plan.dropped += parts.length;
+  };
+  return { plan, put, fix };
 }
 
 /** The front stays clear for the people standing there; a bigger tier and each style add their own props. */
@@ -238,7 +271,7 @@ export function yardProps(workshop: Workshop, keep: Keep = NO_KEEP, taken: Foot[
 export function yardPlan(workshop: Workshop, keep: Keep = NO_KEEP, taken: Foot[] = []): Plan {
   const f = footprintOf(workshop);
   const { x: px, y: py } = workshop.plot;
-  const { plan, put } = placer({ x0: px - 6.5, y0: py - 5, x1: px + 6.5, y1: py + 6.5 }, keep, taken);
+  const { plan, put, fix } = placer({ x0: px - 6.5, y0: py - 5, x1: px + 6.5, y1: py + 6.5 }, keep, taken);
   const kind = styleFor(workshop).kind;
   const right = f.x + f.w + 0.7;
   const left = f.x - 0.9;
@@ -247,6 +280,16 @@ export function yardPlan(workshop: Workshop, keep: Keep = NO_KEEP, taken: Foot[]
   const bush = (s: number, berries: boolean) => (ctx: Ctx, x: number, y: number) => drawBush(ctx, x, y, s, berries);
   // The big pieces go first: small ones fit leftover ground, a cart or a stall only fits what is still whole.
   if (hall) {
+    fix([{ foot: { x0: f.x - 0.62, y0: f.y + 0.15, x1: f.x - 0.26, y1: f.y + f.d + 0.05 }, draw: (ctx) => hedge(ctx, f.x - 0.62, f.y + 0.15, f.d - 0.1), reach: 0.3, half: 6 }]);
+    const [cx, cy] = [f.x + f.w + 3.25, f.y - 0.5];
+    const rail = (a: Pt, b: Pt) => (ctx: Ctx, dx: number, dy: number) => picket(ctx, [a[0] + dx, a[1] + dy], [b[0] + dx, b[1] + dy]);
+    fix(
+      [
+        { foot: { x0: cx - 1.5, y0: cy - 0.05, x1: cx + 0.05, y1: cy + 0.05 }, draw: rail([cx - 1.45, cy], [cx, cy]), reach: 0.2, half: 3 },
+        { foot: { x0: cx - 0.05, y0: cy + 0.1, x1: cx + 0.05, y1: cy + 1.9 }, draw: rail([cx, cy + 0.15], [cx, cy + 1.9]), reach: 0.2, half: 3 },
+      ],
+      2.5,
+    );
     put(f.x + f.w + 2, f.y + f.d * 0.95, rel(0.75, 0.5), cart);
     if (kind === "house" || kind === "hall") {
       put(f.x + f.w * 0.1, f.y - 1.6, { x0: 0, y0: -0.1, x1: 1.7, y1: 1.1 }, (ctx, x, y) => stall(ctx, x, y, 1.6, 1, "#3f7d6b", true), 0.5, 18);
