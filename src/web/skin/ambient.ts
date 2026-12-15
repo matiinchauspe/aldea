@@ -48,11 +48,18 @@ export interface Pier {
   long: boolean;
 }
 
+export interface Firefly {
+  hx: number;
+  hy: number;
+  phase: number;
+}
+
 export interface Ambient {
   clouds: Cloud[];
   flocks: Flock[];
   critters: Critter[];
   piers: Pier[];
+  fireflies: Firefly[];
 }
 
 export interface AmbientInput {
@@ -63,6 +70,9 @@ export interface AmbientInput {
   burrows: readonly Pt[];
   ponds: readonly Pocket[];
   overflowPond: Pocket;
+  /** Where fireflies swarm: the resource pockets, and the wilder overflow sites, which get a larger swarm. */
+  pockets: readonly Pt[];
+  overflows: readonly Pt[];
   /** Ground props cover, so a home never lands under a barrel or a cart. */
   blocked?: readonly Box[];
 }
@@ -154,7 +164,26 @@ export function ambientPlan(input: AmbientInput): Ambient {
   const far = pierFor(input.overflowPond, true, roads, clear);
   if (far) piers.push(far);
 
-  return { clouds, flocks, critters, piers };
+  const fireflies: Firefly[] = [];
+  const swarm = ([x, y]: Pt, count: number, spread: number) => {
+    for (let i = 0; i < count; i++) {
+      const seed = fireflies.length * 1.37 + x * 0.71 + y * 0.29;
+      fireflies.push({ hx: x + (noise(seed + 11) - 0.5) * spread, hy: y + (noise(seed + 23) - 0.5) * spread, phase: noise(seed + 37) * 9 });
+    }
+  };
+  for (const at of input.pockets) swarm(at, 5, 4);
+  for (const at of input.overflows) swarm(at, 6, 5);
+
+  return { clouds, flocks, critters, piers, fireflies };
+}
+
+export function fireflyAt(f: Firefly, t: number): { x: number; y: number; z: number; k: number } {
+  return {
+    x: f.hx + Math.sin(t * 0.4 + f.phase) * 0.8,
+    y: f.hy + Math.cos(t * 0.33 + f.phase) * 0.8,
+    z: 8 + Math.sin(t + f.phase) * 5,
+    k: 0.5 + 0.5 * Math.sin(t * 2.3 + f.phase * 3),
+  };
 }
 
 const wrap = (v: number, lo: number, hi: number) => lo + ((((v - lo) % (hi - lo)) + (hi - lo)) % (hi - lo));

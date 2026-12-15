@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { clockTime, hourOf, lanternsLit, phaseAt, skyAt, timeOfHour, type Phase } from "./daylight";
+import { clockTime, hourOf, lanternsLit, nightFinish, phaseAt, skyAt, timeOfHour, type Phase } from "./daylight";
 
 describe("daylight", () => {
   test("noon is plain daylight and midnight is full night", () => {
@@ -58,6 +58,29 @@ describe("daylight", () => {
     expect(timeOfHour(7 + 5 / 60)).toBe("07:05");
     expect(timeOfHour(22.5)).toBe("22:30");
     expect(timeOfHour(24)).toBe("00:00");
+  });
+});
+
+describe("nightFinish", () => {
+  const alphaOf = (rgba: string) => Number(rgba.slice(rgba.lastIndexOf(",") + 1, -1));
+
+  test("leaves the day untouched, so the day finish stays free for its own grade", () => {
+    expect(nightFinish(skyAt(12).night)).toBeUndefined();
+    expect(nightFinish(skyAt(16).night)).toBeUndefined();
+  });
+
+  test("at night, cools the sky's top, deepens the ground below it, hazes the glows and darkens the rim", () => {
+    const finish = nightFinish(skyAt(22.5).night)!;
+    expect(alphaOf(finish.top)).toBeCloseTo(0.06);
+    expect(alphaOf(finish.bottom)).toBeCloseTo(0.1);
+    expect(finish.halo).toBeCloseTo(0.22);
+    expect(finish.vignette).toBeGreaterThan(0);
+  });
+
+  test("fades in with the dusk rather than switching on", () => {
+    const strengths = [18, 19, 19.6, 20, 20.5].map((h) => nightFinish(skyAt(h).night)?.halo ?? 0);
+    expect(strengths).toEqual([...strengths].sort((a, b) => a - b));
+    for (let i = 1; i < strengths.length; i++) expect(strengths[i]! - strengths[i - 1]!).toBeLessThan(0.1);
   });
 });
 
