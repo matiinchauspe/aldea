@@ -5,6 +5,8 @@ import { projectName, type Apprentice, type Village } from "./village";
 /** Undefined `tickets` means the source could not say. */
 export interface PlateFacts {
   tickets?: number;
+  /** One entry per open ticket, true where it is AFK. */
+  board?: boolean[];
   pulls: { number: number; checks: ChecksState }[];
 }
 
