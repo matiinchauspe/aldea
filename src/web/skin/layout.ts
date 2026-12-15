@@ -170,9 +170,40 @@ export function islandBounds(radius: number): Rect {
   return { minX: left[0], maxX: right[0], minY: iso(-radius, -radius)[1], maxY: iso(radius, radius)[1] + SOIL_DEPTH };
 }
 
+/** The gate stands on the avenue near the island's south corner, the corner nearest the camera. */
 export function entrance(village: Village): { x: number; y: number } {
   const radius = islandRadius(village) - 5;
-  return { x: radius * Math.SQRT1_2, y: radius * Math.SQRT1_2 };
+  return { x: radius, y: radius };
+}
+
+/** Where the avenue meets the rim, beyond the gate: arrivals start here and leavers end here. */
+export function rimPoint(village: Village): { x: number; y: number } {
+  const radius = islandRadius(village) - 2.5;
+  return { x: radius, y: radius };
+}
+
+type Spot = { x: number; y: number };
+
+export interface Gate {
+  g: Spot;
+  posts: [Spot, Spot];
+  walls: [[Spot, Spot], [Spot, Spot]];
+  lamps: [Spot, Spot];
+}
+
+/** Everything is placed along the line across the avenue, so the gate faces the camera square on. */
+export function gateOf(village: Village): Gate {
+  const g = entrance(village);
+  const at = (k: number) => ({ x: g.x + Math.SQRT1_2 * k, y: g.y - Math.SQRT1_2 * k });
+  return {
+    g,
+    posts: [at(-1.5), at(1.5)],
+    walls: [
+      [at(-1.85), at(-3.6)],
+      [at(1.85), at(3.6)],
+    ],
+    lamps: [at(-4), at(4)],
+  };
 }
 
 export function lanterns(village: Village): { x: number; y: number }[] {
@@ -183,8 +214,7 @@ export function lanterns(village: Village): { x: number; y: number }[] {
     const off = sx === 1 && sy === 1 ? 0.6 : 0;
     posts.push({ x: sx * c + off, y: sy * c - off });
   }
-  const gate = entrance(village);
-  for (const side of [-1, 1]) posts.push({ x: gate.x + side * 1.6, y: gate.y - side * 1.6 });
+  posts.push(...gateOf(village).lamps);
   for (const w of village.workshops) {
     if (w.inForge) continue;
     const f = footprintOf(w);
@@ -204,5 +234,7 @@ export function keepClear(village: Village): { x0: number; y0: number; x1: numbe
   if (village.workshops.some((w) => w.inForge)) {
     boxes.push({ x0: FORGE_YARD.x0 - 1, y0: FORGE_YARD.y0 - 1, x1: FORGE_YARD.x1 + 1, y1: FORGE_YARD.y1 + 1 });
   }
+  const g = entrance(village);
+  boxes.push({ x0: g.x - 4, y0: g.y - 4, x1: g.x + 4, y1: g.y + 4 });
   return boxes;
 }

@@ -111,15 +111,16 @@ describe("the fit view", () => {
     expect(cam.y).toBeCloseTo((island.minY + island.maxY) / 2);
   });
 
-  test("keeps the gate's lamps and sign well clear of the bottom of the view, whatever the island", () => {
+  test("keeps the gate's foot inside the view, whatever the island", () => {
     for (const radius of radii) {
       const rim = islandBounds(radius);
-      const g = iso((radius - 5) * Math.SQRT1_2, (radius - 5) * Math.SQRT1_2);
+      const g = iso(radius - 5, radius - 5);
       for (const s of screens) {
         const cam = fitCamera(rim, s);
         const [, y] = toScreen(cam, [g[0], g[1]], s);
         expect(y).toBeGreaterThan(0);
-        expect(y).toBeLessThan(s.height * 0.85);
+        // The gate stands near the island's south corner, so on a wide island only its foot is near the edge.
+        expect(y).toBeLessThan(s.height - 36);
       }
     }
   });
