@@ -449,7 +449,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
       });
       const leanTo = leanToAt(forgeCrew.length);
       const smithing = forgeCrew.some((m) => working.has(m.project));
-      items.push({ depth: leanToDepth(leanTo), draw: () => drawLeanTo(ctx, leanTo, smithing, flame) });
+      items.push({ depth: leanToDepth(leanTo), draw: () => drawLeanTo(ctx, leanTo, smithing, flame, open) });
       items.push({
         depth: plaqueDepth,
         draw: () => {},

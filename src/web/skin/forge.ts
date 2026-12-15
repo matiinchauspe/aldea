@@ -278,11 +278,13 @@ export function stationGlows(members: readonly Workshop[], working: ReadonlySet<
 
 export const leanToDepth = (at: { x: number; y: number }) => at.x + at.y;
 
-/** Hung off the front wall at the prototype's height, so it stays put while the roof lifts. */
-export function drawLeanTo(ctx: Ctx, at: { x: number; y: number }, hot: boolean, t: number) {
+/** Its roof fades as the Forge opens, or it would hide the plaques of the bays behind it. */
+export function drawLeanTo(ctx: Ctx, at: { x: number; y: number }, hot: boolean, t: number, open: number) {
   const { x: ax, y: ay } = at;
   const wallX = FORGE_BODY.x + FORGE_BODY.w;
   anvil(ctx, ax, ay, hot, t);
+  ctx.save();
+  ctx.globalAlpha = 1 - open * 0.75;
   for (const py of [ay - 0.85, ay + 0.75]) solid(ctx, ax + 0.55, py, 0, 0.08, 0.08, 46, "#5a3b24");
   const eave = [iso(ax + 0.7, ay - 0.95, 46), iso(ax + 0.7, ay + 0.95, 46)] as const;
   const ridge = [iso(wallX, ay - 0.95, 56), iso(wallX, ay + 0.95, 56)] as const;
@@ -293,6 +295,7 @@ export function drawLeanTo(ctx: Ctx, at: { x: number; y: number }, hot: boolean,
   for (let k = 1; k < 5; k++) seg(ctx, iso(wallX, ay - 0.95 + k * 0.38, 56), iso(ax + 0.7, ay - 0.95 + k * 0.38, 46));
   ctx.stroke();
   fp(ctx, [eave[0], eave[1], iso(ax + 0.7, ay + 0.95, 42), iso(ax + 0.7, ay - 0.95, 42)], "#4a3020");
+  ctx.restore();
 }
 
 export function drawForge(ctx: Ctx, members: readonly Workshop[], look: ForgeLook) {
