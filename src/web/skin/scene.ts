@@ -25,7 +25,7 @@ import {
   apprenticeSpots,
 } from "./layout";
 import type { BuildingHit, PersonHit } from "./pick";
-import { MARKET, overflowFor, pocketsFor } from "../../model/pockets";
+import { MARKET, overflowFor, reachedPockets } from "../../model/pockets";
 import { centerOf } from "../../model/gathering";
 import { clusterPlates, placeOf, type PlateSpot } from "./clusters";
 import { drawFarFigure, drawFigure } from "./figure";
@@ -297,7 +297,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     for (const line of [network.avenue, ...network.lanes]) {
       for (let i = 1; i < line.length; i++) roads.push([[line[i - 1]!.x, line[i - 1]!.y], [line[i]!.x, line[i]!.y]]);
     }
-    const sites: Pt[] = [...pocketsFor(village.rings), overflowFor("grove", village.rings), overflowFor("outcrop", village.rings), overflowFor("pond", village.rings)].map((p) => [p.at.x, p.at.y]);
+    const sites: Pt[] = [...reachedPockets(village.rings, village.workshops.map((w) => w.plot)), overflowFor("grove", village.rings), overflowFor("outcrop", village.rings), overflowFor("pond", village.rings)].map((p) => [p.at.x, p.at.y]);
     sites.push([MARKET.x, MARKET.y]);
     const plan = sceneryPlan(radius, keepClear(village), roads, sites, village.workshops.length);
     const yards = village.workshops
@@ -313,7 +313,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
         clear: keepClear(village),
         yards,
         burrows: plan.filter((s) => s.kind === "bush").map((s): Pt => [s.x, s.y]),
-        ponds: pocketsFor(village.rings).filter((p) => p.kind === "pond"),
+        ponds: reachedPockets(village.rings, village.workshops.map((w) => w.plot)).filter((p) => p.kind === "pond"),
         overflowPond: overflowFor("pond", village.rings),
       });
     // Piers do not depend on the props, so planning them first lets the yards keep off them.

@@ -1,4 +1,4 @@
-import { overflowFor, pocketsFor, type Pocket } from "../../model/pockets";
+import { overflowFor, reachedPockets, type Pocket } from "../../model/pockets";
 import type { Village } from "../../model/village";
 import { noise } from "./colors";
 import type { GroundFrame } from "./ground";
@@ -169,7 +169,7 @@ function paintForest(ctx: Ctx, R: number, village: Village) {
   const roads: [Pt, Pt][] = [];
   for (const line of [net.avenue, ...net.lanes]) for (let i = 1; i < line.length; i++) roads.push([[line[i - 1]!.x, line[i - 1]!.y], [line[i]!.x, line[i]!.y]]);
   for (const [a, b] of [...net.footpaths, ...net.trails]) roads.push([[a.x, a.y], [b.x, b.y]]);
-  const pockets = pocketsFor(village.rings);
+  const pockets = reachedPockets(village.rings, village.workshops.map((w) => w.plot));
   const trees: { x: number; y: number; size: number; kind: number }[] = [];
   const step = 1.7;
   for (let gx = -R + 1; gx < R - 0.5; gx += step) {

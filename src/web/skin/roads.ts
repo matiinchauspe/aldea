@@ -1,4 +1,4 @@
-import { MARKET, overflowFor, pocketsFor, type Pocket } from "../../model/pockets";
+import { MARKET, overflowFor, pocketsFor, reachedPockets, type Pocket } from "../../model/pockets";
 import { bandRadius, FIRST_RING, polar, RING_STEP, ringPlots } from "../../model/rings";
 import type { Village } from "../../model/village";
 import { noise } from "./colors";
@@ -321,7 +321,7 @@ function build(village: Village): Roads {
     footpaths.push([door, graph.nodes[target]!]);
   }
 
-  const sites = [...pocketsFor(village.rings), overflowFor("grove", village.rings), overflowFor("outcrop", village.rings), overflowFor("pond", village.rings)];
+  const sites = [...reachedPockets(village.rings, village.workshops.map((w) => w.plot)), overflowFor("grove", village.rings), overflowFor("outcrop", village.rings), overflowFor("pond", village.rings)];
   for (const site of sites) {
     const id = add(site.at);
     const target = nearest(graph, site.at, laneNodes);
