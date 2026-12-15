@@ -21,6 +21,21 @@ export interface Worker {
 
 const MARKET_SITE = "market";
 
+/**
+ * Hand-placed rather than rung around MARKET: rings put people on the Market label, which sits just
+ * below that point on screen. Few, so a busy hour does not bury the Square in carts.
+ */
+export const MARKET_SPOTS: Plot[] = (
+  [
+    [4.8, -1.0],
+    [3.5, -1.0],
+    [6.1, -1.0],
+    [4.15, -2.7],
+    [5.45, -2.7],
+    [6.75, -2.7],
+  ] as const
+).map(([across, up]) => ({ x: MARKET.x + (across - 4.8 + up) / 2, y: MARKET.y + (up - across + 4.8) / 2 }));
+
 function siteFits(site: string, worker: Worker, rings: number): boolean {
   switch (worker.activity) {
     case "edit":
@@ -66,6 +81,7 @@ export function assignWork(workers: Worker[], book: SpotBook, rings: number): Ma
     const kept = Object.hasOwn(book, worker.id) ? book[worker.id]! : undefined;
     // The overflow is for lack of room, so it is re-judged: a pocket that has freed up is taken back.
     if (!kept || kept.site.startsWith("edge.") || taken.get(kept.site)?.has(kept.n) || !siteFits(kept.site, worker, rings)) continue;
+    if (kept.site === MARKET_SITE && kept.n >= MARKET_SPOTS.length) continue;
     claim(kept.site, kept.n);
     assigned.set(worker.id, kept);
   }
@@ -74,7 +90,8 @@ export function assignWork(workers: Worker[], book: SpotBook, rings: number): Ma
     if (assigned.has(worker.id)) continue;
     let site: string;
     if (worker.activity === "edit") site = `scaffold:${worker.project}`;
-    else if (worker.activity === "git") site = MARKET_SITE;
+    // A git worker at its scaffold never fits there, so it is re-judged each time and takes a freed market spot back.
+    else if (worker.activity === "git") site = lowestFree(MARKET_SITE) < MARKET_SPOTS.length ? MARKET_SITE : `scaffold:${worker.project}`;
     else {
       const kind = RESOURCE_OF[worker.activity]!;
       const near = pocketsFor(rings)
@@ -83,7 +100,8 @@ export function assignWork(workers: Worker[], book: SpotBook, rings: number): Ma
       site = near.find((p) => lowestFree(p.id) < POCKET_SPOTS)?.id ?? `edge.${kind}`;
     }
     const before = Object.hasOwn(book, worker.id) ? book[worker.id]! : undefined;
-    const n = before?.site === site && !taken.get(site)?.has(before.n) ? before.n : lowestFree(site);
+    const keepsN = before?.site === site && !taken.get(site)?.has(before.n) && (site !== MARKET_SITE || before.n < MARKET_SPOTS.length);
+    const n = keepsN ? before.n : lowestFree(site);
     claim(site, n);
     assigned.set(worker.id, { site, n });
   }
@@ -92,7 +110,8 @@ export function assignWork(workers: Worker[], book: SpotBook, rings: number): Ma
   for (const worker of sorted) {
     const { site, n } = assigned.get(worker.id)!;
     const center = centerOf(site, rings);
-    work.set(worker.id, { activity: worker.activity, site, n, ...(center ? { at: spotAround(center, n) } : {}) });
+    const at = site === MARKET_SITE ? MARKET_SPOTS[n] : center && spotAround(center, n);
+    work.set(worker.id, { activity: worker.activity, site, n, ...(at ? { at } : {}) });
   }
   return work;
 }

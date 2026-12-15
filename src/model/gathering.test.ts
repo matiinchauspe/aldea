@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { activityOf } from "./activity";
 import { parseBoard } from "./board";
-import { assignWork, type Worker } from "./gathering";
+import { assignWork, MARKET_SPOTS, type Worker } from "./gathering";
 import { doorOf, MARKET, POCKET_SPOTS, pocketsFor, REACH } from "./pockets";
 import { ringPlots } from "./rings";
 import { parseSheet } from "./sheet";
@@ -161,6 +161,48 @@ describe("work spots", () => {
     const next = assignWork([{ ...readers(1)[0]!, activity: "git" }], book, 3).get("r00")!;
     expect(next.site).toBe("market");
     expect(dist(next.at!, MARKET)).toBeLessThan(3);
+  });
+});
+
+describe("the market", () => {
+  const door = doorOf(ringPlots(1)[0]!);
+  const traders = (n: number): Worker[] => Array.from({ length: n }, (_, i) => ({ id: `g${String(i).padStart(2, "0")}`, project: `p${i}`, activity: "git" as const, door }));
+  const bookOf = (work: Map<string, { site: string; n: number }>) => Object.fromEntries([...work].map(([id, w]) => [id, { site: w.site, n: w.n }]));
+
+  test("holds at most its spots; the other git workers work at their own scaffold", () => {
+    const work = assignWork(traders(24), {}, 3);
+    const atMarket = [...work.values()].filter((w) => w.site === "market");
+    expect(atMarket).toHaveLength(MARKET_SPOTS.length);
+    expect(new Set(atMarket.map((w) => w.n)).size).toBe(MARKET_SPOTS.length);
+    expect(work.get("g23")!.site).toBe("scaffold:p23");
+    expect(work.get("g23")!.at).toBeUndefined();
+  });
+
+  test("a git worker sent to its scaffold takes a market spot back once one frees", () => {
+    const crowd = traders(MARKET_SPOTS.length + 1);
+    const book = bookOf(assignWork(crowd, {}, 3));
+    const last = crowd.at(-1)!.id;
+    expect(book[last]!.site).toMatch(/^scaffold:/);
+    expect(assignWork(crowd.slice(1), book, 3).get(last)!.site).toBe("market");
+  });
+
+  test("a kept market spot past the cap is given up", () => {
+    const next = assignWork(traders(1), { g00: { site: "market", n: MARKET_SPOTS.length + 4 } }, 3).get("g00")!;
+    expect(next.site).toBe("market");
+    expect(next.n).toBeLessThan(MARKET_SPOTS.length);
+  });
+
+  test("every spot stands behind the Market label, apart from the others and off the Square's well", () => {
+    for (const spot of MARKET_SPOTS) expect(spot.x + spot.y).toBeLessThan(MARKET.x + MARKET.y - 0.8);
+    for (let i = 0; i < MARKET_SPOTS.length; i++) {
+      for (let j = i + 1; j < MARKET_SPOTS.length; j++) expect(Math.hypot(MARKET_SPOTS[i]!.x - MARKET_SPOTS[j]!.x, MARKET_SPOTS[i]!.y - MARKET_SPOTS[j]!.y)).toBeGreaterThan(0.7);
+    }
+    for (const spot of MARKET_SPOTS) expect(spot.x).toBeGreaterThan(0);
+  });
+
+  test("the spots are handed out from the label outward", () => {
+    const work = assignWork(traders(MARKET_SPOTS.length), {}, 3);
+    for (const w of work.values()) expect(w.at).toEqual(MARKET_SPOTS[w.n]!);
   });
 });
 
