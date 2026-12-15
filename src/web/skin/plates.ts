@@ -1,12 +1,25 @@
 import type { Badge, BadgeTone, Tag } from "../../model/plates";
 import type { ContextTrack } from "../../model/contextbar";
+import type { Arrow } from "./edge";
+import type { Box } from "./declutter";
 
 type Ctx = CanvasRenderingContext2D;
 
 /** The same "needs you" red Tenaza's context bar uses past the threshold. */
 export const NEEDS_YOU = "#e5484d";
 
+/** Behind white text: `NEEDS_YOU` itself is too light for it. */
+export const NEEDS_YOU_FILL = "#c4262d";
+
 const FONT = "system-ui, sans-serif";
+const CARD = "rgba(24,17,12,.88)";
+const CLUSTER_CARD = "rgba(30,22,15,.95)";
+const TAG_INK = { ticket: "#fff8ea", project: "#cdb99a", tokens: "#6fb46f", flagged: "#ff7b7f", bang: "#ffffff" };
+const NAME_INK = "#f7ecd6";
+const CLUSTER_INK = "#fff4dc";
+/** The ground and sky behind a place label change with the hour, so it is judged over the lightest thing it can sit on. */
+export const PLACE_LABEL = { bg: "rgba(23,17,13,.72)", fg: "#f3ead9" };
+
 const BADGE_COLORS: Record<BadgeTone, [string, string]> = {
   tickets: ["#e9dcc0", "#3a2a1b"],
   pass: ["#1f4d2f", "#9ff0bf"],
@@ -16,6 +29,19 @@ const BADGE_COLORS: Record<BadgeTone, [string, string]> = {
   more: ["#4a3a2c", "#e9dcc0"],
 };
 
+/** Every text colour a label draws and the colour it sits on, so one test can hold them all to WCAG AA. */
+export const LABEL_PAIRS: { name: string; fg: string; bg: string; translucent?: boolean }[] = [
+  { name: "tag ticket", fg: TAG_INK.ticket, bg: CARD, translucent: true },
+  { name: "tag project", fg: TAG_INK.project, bg: CARD, translucent: true },
+  { name: "tag tokens", fg: TAG_INK.tokens, bg: CARD, translucent: true },
+  { name: "tag tokens flagged", fg: TAG_INK.flagged, bg: CARD, translucent: true },
+  { name: "waiting mark", fg: TAG_INK.bang, bg: NEEDS_YOU_FILL },
+  { name: "workshop name", fg: NAME_INK, bg: CARD, translucent: true },
+  { name: "cluster", fg: CLUSTER_INK, bg: CLUSTER_CARD, translucent: true },
+  { name: "place label", fg: PLACE_LABEL.fg, bg: PLACE_LABEL.bg, translucent: true },
+  ...Object.entries(BADGE_COLORS).map(([tone, [bg, fg]]) => ({ name: `badge ${tone}`, fg, bg })),
+];
+
 function card(ctx: Ctx, left: number, top: number, w: number, h: number, stripe: string) {
   ctx.beginPath();
   ctx.roundRect(left + 1, top + 1.5, w, h, 5);
@@ -23,7 +49,7 @@ function card(ctx: Ctx, left: number, top: number, w: number, h: number, stripe:
   ctx.fill();
   ctx.beginPath();
   ctx.roundRect(left, top, w, h, 5);
-  ctx.fillStyle = "rgba(24,17,12,.88)";
+  ctx.fillStyle = CARD;
   ctx.fill();
   ctx.save();
   ctx.clip();
@@ -32,13 +58,28 @@ function card(ctx: Ctx, left: number, top: number, w: number, h: number, stripe:
   ctx.restore();
 }
 
-export function drawWorkshopPlate(ctx: Ctx, name: string, color: string, badges: Badge[], cx: number, bottom: number) {
-  const h = 26;
+interface Measured {
+  w: number;
+  h: number;
+  parts: number[];
+}
+
+function measureWorkshop(ctx: Ctx, name: string, badges: Badge[]): Measured {
   ctx.font = `700 13px ${FONT}`;
   const nameW = ctx.measureText(name).width;
   ctx.font = `650 10.5px ${FONT}`;
   const pills = badges.map((b) => ctx.measureText(b.text).width + 12);
-  const w = 24 + nameW + pills.reduce((sum, p) => sum + p + 5, 0) + (badges.length ? 0 : 4);
+  return { w: 24 + nameW + pills.reduce((sum, p) => sum + p + 5, 0) + (badges.length ? 0 : 4), h: 26, parts: [nameW, ...pills] };
+}
+
+export function workshopBox(ctx: Ctx, name: string, badges: Badge[], cx: number, bottom: number): Box {
+  const { w, h } = measureWorkshop(ctx, name, badges);
+  return { left: cx - w / 2, top: bottom - h, width: w, height: h };
+}
+
+export function drawWorkshopPlate(ctx: Ctx, name: string, color: string, badges: Badge[], cx: number, bottom: number) {
+  const { w, h, parts } = measureWorkshop(ctx, name, badges);
+  const [nameW = 0, ...pills] = parts;
   const left = cx - w / 2;
   const top = bottom - h;
   card(ctx, left, top, w, h, color);
@@ -49,7 +90,7 @@ export function drawWorkshopPlate(ctx: Ctx, name: string, color: string, badges:
   ctx.fillStyle = color;
   ctx.fill();
   ctx.font = `700 13px ${FONT}`;
-  ctx.fillStyle = "#f7ecd6";
+  ctx.fillStyle = NAME_INK;
   ctx.fillText(name, left + 24, top + h / 2 + 0.5);
   let x = left + 24 + nameW + 8;
   ctx.font = `650 10.5px ${FONT}`;
@@ -66,8 +107,10 @@ export function drawWorkshopPlate(ctx: Ctx, name: string, color: string, badges:
 }
 
 const BAR_PAD = 9.5;
+/** The waiting mark hangs off the tag's right edge: its centre 11px out, 8px wide either side. */
+const BANG_REACH = 19;
 
-export function drawTag(ctx: Ctx, tag: Tag, track: ContextTrack | undefined, color: string, waiting: boolean, cx: number, bottom: number) {
+function measureTag(ctx: Ctx, tag: Tag, track: ContextTrack | undefined) {
   const h = track ? 24 : 17;
   ctx.font = `700 10.5px ${FONT}`;
   const ticketW = ctx.measureText(tag.ticket).width;
@@ -76,7 +119,16 @@ export function drawTag(ctx: Ctx, tag: Tag, track: ContextTrack | undefined, col
   const projectW = ctx.measureText(projectText).width;
   ctx.font = `700 9.5px ${FONT}`;
   const tokensW = tag.tokens === undefined ? 0 : ctx.measureText(tag.tokens).width + 8;
-  const w = BAR_PAD + ticketW + projectW + tokensW + 6;
+  return { h, ticketW, projectText, w: BAR_PAD + ticketW + projectW + tokensW + 6 };
+}
+
+export function tagBox(ctx: Ctx, tag: Tag, track: ContextTrack | undefined, waiting: boolean, cx: number, bottom: number): Box {
+  const { w, h } = measureTag(ctx, tag, track);
+  return { left: cx - w / 2, top: bottom - h, width: w + (waiting ? BANG_REACH : 0), height: h };
+}
+
+export function drawTag(ctx: Ctx, tag: Tag, track: ContextTrack | undefined, color: string, waiting: boolean, cx: number, bottom: number) {
+  const { w, h, ticketW, projectText } = measureTag(ctx, tag, track);
   const left = cx - w / 2;
   const top = bottom - h;
   card(ctx, left, top, w, h, color);
@@ -84,15 +136,15 @@ export function drawTag(ctx: Ctx, tag: Tag, track: ContextTrack | undefined, col
   ctx.textBaseline = "middle";
   ctx.textAlign = "left";
   ctx.font = `700 10.5px ${FONT}`;
-  ctx.fillStyle = "#fff8ea";
+  ctx.fillStyle = TAG_INK.ticket;
   ctx.fillText(tag.ticket, left + BAR_PAD, top + 8);
   ctx.font = `500 10.5px ${FONT}`;
-  ctx.fillStyle = "#cdb99a";
+  ctx.fillStyle = TAG_INK.project;
   ctx.fillText(projectText, left + BAR_PAD + ticketW, top + 8);
   if (tag.tokens !== undefined) {
     ctx.font = `700 9.5px ${FONT}`;
     ctx.textAlign = "right";
-    ctx.fillStyle = tag.flagged ? NEEDS_YOU : "#6fb46f";
+    ctx.fillStyle = tag.flagged ? TAG_INK.flagged : TAG_INK.tokens;
     ctx.fillText(tag.tokens, left + w - 6, top + 8);
     ctx.textAlign = "left";
   }
@@ -116,21 +168,28 @@ export function drawTag(ctx: Ctx, tag: Tag, track: ContextTrack | undefined, col
     const y = top + 9;
     ctx.beginPath();
     ctx.arc(x, y, 8, 0, Math.PI * 2);
-    ctx.fillStyle = NEEDS_YOU;
+    ctx.fillStyle = NEEDS_YOU_FILL;
     ctx.fill();
-    ctx.fillStyle = "#fff";
+    ctx.fillStyle = TAG_INK.bang;
     ctx.font = `800 12px ${FONT}`;
     ctx.textAlign = "center";
     ctx.fillText("!", x, y + 0.5);
   }
 }
 
-export function drawCluster(ctx: Ctx, text: string, colors: readonly string[], cx: number, bottom: number) {
-  const h = 22;
+function measureCluster(ctx: Ctx, text: string, colors: readonly string[]) {
   ctx.font = `700 11px ${FONT}`;
   const textW = ctx.measureText(text).width;
-  const dots = colors.length * 8.5 + 3;
-  const w = 16 + dots + textW + 6;
+  return { w: 16 + colors.length * 8.5 + 3 + textW + 6, h: 22 };
+}
+
+export function clusterBox(ctx: Ctx, text: string, colors: readonly string[], cx: number, bottom: number): Box {
+  const { w, h } = measureCluster(ctx, text, colors);
+  return { left: cx - w / 2, top: bottom - h, width: w, height: h };
+}
+
+export function drawCluster(ctx: Ctx, text: string, colors: readonly string[], cx: number, bottom: number) {
+  const { w, h } = measureCluster(ctx, text, colors);
   const left = cx - w / 2;
   const top = bottom - h;
   ctx.beginPath();
@@ -139,7 +198,7 @@ export function drawCluster(ctx: Ctx, text: string, colors: readonly string[], c
   ctx.fill();
   ctx.beginPath();
   ctx.roundRect(left, top, w, h, 11);
-  ctx.fillStyle = "rgba(30,22,15,.95)";
+  ctx.fillStyle = CLUSTER_CARD;
   ctx.fill();
   ctx.strokeStyle = "rgba(245,196,94,.6)";
   ctx.lineWidth = 1.3;
@@ -155,8 +214,41 @@ export function drawCluster(ctx: Ctx, text: string, colors: readonly string[], c
     ctx.stroke();
     x += 8.5;
   });
-  ctx.fillStyle = "#fff4dc";
+  ctx.fillStyle = CLUSTER_INK;
   ctx.textBaseline = "middle";
   ctx.textAlign = "left";
   ctx.fillText(text, x + 3, top + h / 2 + 0.5);
+}
+
+export const ARROW_R = 14;
+const ARROW_PULSE_MS = 1400;
+
+/** Parked on the screen's edge, pointing at an apprentice that waits on you off-screen. `still` freezes the pulse. */
+export function drawArrow(ctx: Ctx, arrow: Arrow, now: number, still: boolean) {
+  const pulse = still ? 0.4 : (now % ARROW_PULSE_MS) / ARROW_PULSE_MS;
+  ctx.save();
+  ctx.translate(arrow.x, arrow.y);
+  ctx.beginPath();
+  ctx.arc(0, 0, ARROW_R + pulse * 12, 0, Math.PI * 2);
+  ctx.strokeStyle = NEEDS_YOU;
+  ctx.globalAlpha = 1 - pulse;
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+  ctx.beginPath();
+  ctx.arc(0, 0, ARROW_R, 0, Math.PI * 2);
+  ctx.fillStyle = NEEDS_YOU_FILL;
+  ctx.fill();
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+  ctx.rotate(arrow.angle);
+  ctx.beginPath();
+  ctx.moveTo(7, 0);
+  ctx.lineTo(-4, -6.5);
+  ctx.lineTo(-4, 6.5);
+  ctx.closePath();
+  ctx.fillStyle = "#ffffff";
+  ctx.fill();
+  ctx.restore();
 }

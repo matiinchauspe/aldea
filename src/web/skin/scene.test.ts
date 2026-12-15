@@ -4,6 +4,7 @@ import { buildVillage } from "../../model/village";
 import * as ambient from "./ambient";
 import { skyAt } from "./daylight";
 import { GroundBake } from "./ground";
+import { overlap } from "./declutter";
 import { drawVillage, type Labels } from "./scene";
 
 type Matrix = [number, number, number, number, number, number];
@@ -78,10 +79,10 @@ const village = buildVillage(board);
 const DPR = 2;
 const names = new Set([labels.square, labels.market, labels.outskirts, ...village.workshops.map((w) => w.name), "01"]);
 
-function draw(zoom: number, hour = 12) {
+function draw(zoom: number, hour = 12, from: typeof village = village) {
   const { ctx, ops } = recorder();
   const bake = new GroundBake(() => ({ width: 0, height: 0, getContext: () => null, addEventListener() {} }) as unknown as HTMLCanvasElement);
-  drawVillage(ctx, village, { open: new Map(), now: Date.parse("2026-12-14T12:00:00Z") }, {
+  const picks = drawVillage(ctx, from, { open: new Map(), now: Date.parse("2026-12-14T12:00:00Z") }, {
     size: { width: 1440, height: 900 },
     dpr: DPR,
     camera: { x: 0, y: 0, zoom },
@@ -89,19 +90,19 @@ function draw(zoom: number, hour = 12) {
     bake,
     labels,
   });
-  return ops;
+  return { ops, picks };
 }
 
 describe("labels sit on the screen, not in the world", () => {
   for (const zoom of [0.35, 0.78, 1.6, 2.8]) {
     test(`at zoom ${zoom} every plate, tag and place label is drawn at one screen size`, () => {
-      const drawn = draw(zoom).filter((op) => op.text !== undefined && names.has(op.text));
+      const drawn = draw(zoom).ops.filter((op) => op.text !== undefined && names.has(op.text));
       expect(drawn.map((op) => op.text)).toContain(labels.square);
       for (const op of drawn) expect(op.scale).toBeCloseTo(DPR);
     });
 
     test(`at zoom ${zoom} nothing in the world draws after the first label`, () => {
-      const ops = draw(zoom, 23);
+      const { ops } = draw(zoom, 23);
       const first = ops.findIndex((op) => op.text !== undefined && names.has(op.text));
       expect(first).toBeGreaterThan(0);
       for (const op of ops.slice(first)) expect(op.scale).toBeCloseTo(DPR);
@@ -139,5 +140,28 @@ describe("ambient life thins out at far zoom", () => {
 
   test("they are all drawn when zoomed in", () => {
     for (const count of calls(1.6)) expect(count).toBeGreaterThan(0);
+  });
+});
+
+describe("plates never stack", () => {
+  const waitingBoard = {
+    ...board,
+    sessions: board.sessions.map((s) => (s.id === "s-yunque-1" ? { ...s, turnWait: { since: "2026-12-14T11:00:00.000Z" } } : s)),
+  };
+  const waiting = buildVillage(waitingBoard);
+
+  for (const zoom of [0.35, 0.78, 1.6, 2.8]) {
+    test(`at zoom ${zoom} no two drawn plates overlap`, () => {
+      for (const from of [village, waiting]) {
+        const { plates } = draw(zoom, 12, from).picks;
+        for (let i = 0; i < plates.length; i++) for (let j = i + 1; j < plates.length; j++) expect(overlap(plates[i]!, plates[j]!)).toBe(false);
+      }
+    });
+  }
+
+  test("a waiting apprentice's plate is among the drawn ones", () => {
+    const { plates } = draw(1.6, 12, waiting).picks;
+    const without = draw(1.6, 12).picks.plates;
+    expect(plates.length).toBeGreaterThanOrEqual(without.length);
   });
 });

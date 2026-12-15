@@ -1,6 +1,7 @@
 import type { Workshop } from "../../model/village";
 import { backWalls, boxOutline, chimney, colorOf, drawShell, ellipse, faceX, faceY, floor, fp, roof, solid, windowOn, type Face } from "./buildings";
 import { rgba } from "./colors";
+import type { Box } from "./declutter";
 import { iso, type Pt } from "./iso";
 import { forgeBay, FORGE_BODY, STYLES, type Style } from "./layout";
 
@@ -142,16 +143,27 @@ export function drawForge(ctx: Ctx, members: readonly Workshop[], look: ForgeLoo
 
 const SIGN_FONT = "system-ui, -apple-system, sans-serif";
 
-/** Clicks pass through it, like any tool plaque. */
-export function drawPlaque(ctx: Ctx, members: readonly Workshop[], title: string, anchor: Pt) {
-  ctx.save();
-  ctx.translate(anchor[0], anchor[1]);
+export const PLAQUE_INK = { title: "#f7ecd6", names: "#c2ae8e", boardTop: "#4c3524", boardBottom: "#32231a" };
+
+function plaqueSize(ctx: Ctx, members: readonly Workshop[], title: string) {
   ctx.font = `11px ${SIGN_FONT}`;
   const names = members.map((m) => ({ name: m.name, color: colorOf(m), width: ctx.measureText(m.name).width + 18 }));
   const row = names.reduce((sum, n) => sum + n.width, 0) - 8;
   ctx.font = `700 13px ${SIGN_FONT}`;
-  const w = Math.max(row, ctx.measureText(title).width) + 22;
-  const h = 44;
+  return { names, w: Math.max(row, ctx.measureText(title).width) + 22, h: 44 };
+}
+
+/** The board and its hangers, in the same screen pixels `drawPlaque` paints them. */
+export function plaqueBox(ctx: Ctx, members: readonly Workshop[], title: string, anchor: Pt): Box {
+  const { w, h } = plaqueSize(ctx, members, title);
+  return { left: anchor[0] - w / 2, top: anchor[1] - 2, width: w + 2, height: h + 8 + 3 };
+}
+
+/** Clicks pass through it, like any tool plaque. */
+export function drawPlaque(ctx: Ctx, members: readonly Workshop[], title: string, anchor: Pt) {
+  ctx.save();
+  ctx.translate(anchor[0], anchor[1]);
+  const { names, w, h } = plaqueSize(ctx, members, title);
   const bx = -w / 2;
   const by = 6;
   ctx.strokeStyle = "#3a2617";
@@ -167,8 +179,8 @@ export function drawPlaque(ctx: Ctx, members: readonly Workshop[], title: string
   ctx.roundRect(bx + 2, by + 3, w, h, 7);
   ctx.fill();
   const grad = ctx.createLinearGradient(0, by, 0, by + h);
-  grad.addColorStop(0, "#4c3524");
-  grad.addColorStop(1, "#32231a");
+  grad.addColorStop(0, PLAQUE_INK.boardTop);
+  grad.addColorStop(1, PLAQUE_INK.boardBottom);
   ctx.fillStyle = grad;
   ctx.beginPath();
   ctx.roundRect(bx, by, w, h, 7);
@@ -178,7 +190,7 @@ export function drawPlaque(ctx: Ctx, members: readonly Workshop[], title: string
   ctx.stroke();
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
-  ctx.fillStyle = "#f7ecd6";
+  ctx.fillStyle = PLAQUE_INK.title;
   ctx.fillText(title, bx + 11, by + 15);
   ctx.font = `11px ${SIGN_FONT}`;
   let at = bx + 11;
@@ -187,7 +199,7 @@ export function drawPlaque(ctx: Ctx, members: readonly Workshop[], title: string
     ctx.arc(at + 3, by + 33, 3, 0, Math.PI * 2);
     ctx.fillStyle = n.color;
     ctx.fill();
-    ctx.fillStyle = "#c2ae8e";
+    ctx.fillStyle = PLAQUE_INK.names;
     ctx.fillText(n.name, at + 10, by + 33);
     at += n.width;
   }
