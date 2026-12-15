@@ -39,6 +39,11 @@ const WHEEL_STEP = 1.0015;
 const ZOOM_STEP = 1.25;
 const OPENING_AT: [number, number] = [60, -10];
 
+function gateAt(village: Village): [number, number] {
+  const gate = entrance(village);
+  return iso(gate.x, gate.y);
+}
+
 interface Props {
   village: Village | undefined;
   plates?: Plates;
@@ -105,7 +110,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, selecte
 
   const settle = (camera: Camera) => {
     const state = live.current;
-    return clampCamera(camera, islandTop(islandRadius(state.village)), state.size);
+    return clampCamera(camera, islandTop(islandRadius(state.village)), state.size, gateAt(state.village));
   };
   // Under reduced motion a flight is a jump: the same destination, with nothing in between.
   const flyTo = (x: number, y: number) => {
@@ -161,7 +166,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, selecte
 
       const { village: current } = state;
       if (!state.camera || (state.hasVillage && !state.fitted)) {
-        state.camera = openingCamera(OPENING_AT, islandTop(islandRadius(current)), size);
+        state.camera = openingCamera(OPENING_AT, islandTop(islandRadius(current)), size, gateAt(current));
         state.fitted = state.hasVillage;
       }
       const now = Date.now();

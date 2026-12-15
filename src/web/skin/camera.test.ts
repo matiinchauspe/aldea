@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   clampCamera,
   fitCamera,
+  GATE_APRON,
   floorZoom,
   MAX_ZOOM,
   OPENING_ZOOM,
@@ -121,5 +122,48 @@ describe("the opening framing", () => {
     const cam = openingCamera([0, 0], small, size);
     expect(cam.zoom).toBeCloseTo(floorZoom(small, size));
     expect(reach(cam, small, size)).toBeLessThanOrEqual(1 + 1e-9);
+  });
+});
+
+describe("the gate stays reachable", () => {
+  const gate: [number, number] = [0, 0.58 * island.halfH];
+  const bottomOf = (cam: Camera, s: Size) => toWorld(cam, [0, s.height], s)[1];
+
+  test("at any zoom and screen size, panning down brings the gate and its apron into view", () => {
+    const random = seeded(11);
+    for (let i = 0; i < 1000; i++) {
+      const s = { width: 320 + random() * 2400, height: 240 + random() * 1400 };
+      const zoom = floorZoom(island, s) + random() * (MAX_ZOOM - floorZoom(island, s));
+      const down = clampCamera({ x: 0, y: 99999, zoom }, island, s, gate);
+      expect(bottomOf(down, s)).toBeGreaterThanOrEqual(gate[1] + GATE_APRON / zoom - 1e-6);
+    }
+  });
+
+  test("without the gate the same pan stops short of it", () => {
+    const down = clampCamera({ x: 0, y: 99999, zoom: 0.5 }, island, size);
+    expect(bottomOf(down, size)).toBeLessThan(gate[1] + GATE_APRON);
+  });
+
+  test("the top corners keep the island's edge off screen", () => {
+    const random = seeded(5);
+    for (let i = 0; i < 2000; i++) {
+      const s = { width: 320 + random() * 2400, height: 240 + random() * 1400 };
+      const wild = { x: (random() * 2 - 1) * 6000, y: (random() * 2 - 1) * 3000, zoom: 0.01 + random() * 4 };
+      const cam = clampCamera(wild, island, s, gate);
+      for (const corner of [[0, 0], [s.width, 0]] as const) {
+        const [x, y] = toWorld(cam, [corner[0], corner[1]], s);
+        if (y > island.cy) continue;
+        expect(Math.abs(x - island.cx) / island.halfW + Math.abs(y - island.cy) / island.halfH).toBeLessThanOrEqual(1 + 1e-9);
+      }
+    }
+  });
+
+  test("a camera already inside the room is left where it is", () => {
+    const cam = { x: 100, y: 50, zoom: 1.2 };
+    expect(clampCamera(cam, island, size, gate)).toEqual(cam);
+  });
+
+  test("an opening on the gate's side of the island keeps its zoom", () => {
+    expect(openingCamera([60, -10], island, size, gate).zoom).toBe(OPENING_ZOOM);
   });
 });
