@@ -16,12 +16,13 @@ import {
   type Size,
 } from "./camera";
 import { iso } from "./iso";
-import { entrance, islandBounds } from "./layout";
+import { entrance, islandBounds, islandRadius } from "./layout";
 
 const size = { width: 1000, height: 600 };
-const island = islandBounds(28);
+const empty = { workshops: [], outskirts: { x: 0, y: 0 } } as never;
+const island = islandBounds(islandRadius(empty));
 const gate = (() => {
-  const g = entrance({ workshops: [], outskirts: { x: 0, y: 0 } } as never);
+  const g = entrance(empty);
   return iso(g.x, g.y);
 })();
 
@@ -75,7 +76,7 @@ const screens = [
   { width: 390, height: 780 },
   { width: 2560, height: 1300 },
 ];
-const radii = [28, 40, 70];
+const radii = [22, 28, 40, 70];
 
 /** The screen rectangle the camera shows, in world pixels. */
 function view(cam: Camera, s: Size) {

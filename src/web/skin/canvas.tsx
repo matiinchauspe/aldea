@@ -5,7 +5,7 @@ import { clampCamera, fitCamera, minZoom, openingCamera, panBy, zoomAt, type Cam
 import { hourOf, lanternsLit, skyAt } from "./daylight";
 import { CloudLayer } from "./clouds";
 import { GroundBake } from "./ground";
-import { apprenticeSpots, destinationOf, footprintOf, islandBounds, islandRadius, rimPoint } from "./layout";
+import { apprenticeSpots, destinationOf, footprintOf, grownRadius, islandBounds, islandRadius, rimPoint } from "./layout";
 import { colorOf } from "./buildings";
 import { iso } from "./iso";
 import { roadsOf } from "./roads";
@@ -80,6 +80,8 @@ interface Live {
   spots: Map<string, { x: number; y: number }>;
   flight: Flight | undefined;
   reduced: boolean;
+  /** The island radius last drawn, and when, so a growing island eases out over real time. */
+  shown: { radius: number; at: number } | undefined;
 }
 
 /** Keys typed into the terminal, a field or anything editable must never reach the map's shortcuts. */
@@ -112,6 +114,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
     spots: new Map(),
     flight: undefined,
     reduced: false,
+    shown: undefined,
   });
   const bake = useRef<GroundBake>(undefined);
   const clouds = useRef<CloudLayer>(undefined);
@@ -193,6 +196,10 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
       // A resize or a growing island changes what the view may show, so the camera is re-settled every frame.
       state.camera = settle(state.camera);
 
+      const target = islandRadius(current);
+      const shown = state.reduced ? target : grownRadius(state.shown?.radius, target, state.shown ? (now - state.shown.at) / 1000 : 0);
+      state.shown = { radius: shown, at: now };
+
       const dt = state.eased === undefined ? 0 : (now - state.eased) / 1000;
       let easing = false;
       const cause = { roofsOff: state.roofsOff, hover: state.hover, selected: state.selected, terminal: state.selectedApprentice };
@@ -203,7 +210,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
         if (next !== target) easing = true;
       }
       state.eased = easing ? now : undefined;
-      const moving = easing || state.flight !== undefined;
+      const moving = easing || state.flight !== undefined || shown < target;
 
       state.walking = { ...state.walking, walks: state.reduced ? new Map() : pruneWalks(state.walking.walks, now) };
       // A worker at its site, a sleeper and a waiter all move in place, so each one needs the next frame.
@@ -232,6 +239,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
           light,
           bake: bake.current!,
           clouds: clouds.current!,
+          shown,
           insets: insetsFor(size, chromeOver(canvas)),
           labels: {
             square: t(state.lang, "townSquare"),

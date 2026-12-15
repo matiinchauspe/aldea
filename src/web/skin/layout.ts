@@ -1,5 +1,7 @@
 import type { Apprentice, Tier, Village, Workshop } from "../../model/village";
 import type { Work } from "../../model/gathering";
+import { overflowFor } from "../../model/pockets";
+import { bandRadius } from "../../model/rings";
 import { stateOf } from "../../model/states";
 import { hash } from "./colors";
 import { iso, type Rect } from "./iso";
@@ -153,15 +155,32 @@ export function forgeStandingSpot(index: number, count: number, person: number):
 
 export const OUTSKIRTS_HALF = 4;
 
-const ISLAND_MARGIN = 12;
-const MIN_ISLAND = 28;
+const ISLAND_MARGIN = 10;
+const MIN_ISLAND = 22;
+const PLOT_HALF = 3;
 const SOIL_DEPTH = 34;
+const GATE_IN = 5;
+const RIM_IN = 2.5;
+const GATE_BEYOND_LANE = 2;
 
+const chebyshev = (p: { x: number; y: number }) => Math.max(Math.abs(p.x), Math.abs(p.y));
+
+/** A smaller island is shown at once: the ground is painted only to the new size. */
+export function grownRadius(shown: number | undefined, target: number, seconds: number): number {
+  if (shown === undefined || shown >= target) return target;
+  const next = shown + (target - shown) * Math.min(1, seconds * 2.2);
+  return target - next < 0.05 ? target : next;
+}
+
+/** Just big enough for what the village uses, so a small one is a clearing in the forest, not a meadow. */
 export function islandRadius(village: Village): number {
-  let reach = 0;
-  for (const w of village.workshops) reach = Math.max(reach, Math.abs(w.plot.x), Math.abs(w.plot.y));
-  reach = Math.max(reach, Math.abs(village.outskirts.x) + OUTSKIRTS_HALF, Math.abs(village.outskirts.y) + OUTSKIRTS_HALF);
-  return Math.max(MIN_ISLAND, Math.ceil(reach + ISLAND_MARGIN));
+  const rings = village.rings ?? 0;
+  let reach = chebyshev(village.outskirts) + OUTSKIRTS_HALF;
+  for (const w of village.workshops) reach = Math.max(reach, chebyshev(w.plot) + PLOT_HALF);
+  for (const kind of ["grove", "outcrop", "pond"] as const) reach = Math.max(reach, chebyshev(overflowFor(kind, rings).at));
+  // The gate sits on the diagonal, √2 further out than its corner offset.
+  const gate = (bandRadius(rings) + GATE_BEYOND_LANE) * Math.SQRT1_2 + GATE_IN;
+  return Math.max(MIN_ISLAND, Math.ceil(reach + ISLAND_MARGIN), Math.ceil(gate));
 }
 
 export function islandBounds(radius: number): Rect {
@@ -172,13 +191,13 @@ export function islandBounds(radius: number): Rect {
 
 /** The gate stands on the avenue near the island's south corner, the corner nearest the camera. */
 export function entrance(village: Village): { x: number; y: number } {
-  const radius = islandRadius(village) - 5;
+  const radius = islandRadius(village) - GATE_IN;
   return { x: radius, y: radius };
 }
 
 /** Where the avenue meets the rim, beyond the gate: arrivals start here and leavers end here. */
 export function rimPoint(village: Village): { x: number; y: number } {
-  const radius = islandRadius(village) - 2.5;
+  const radius = islandRadius(village) - RIM_IN;
   return { x: radius, y: radius };
 }
 

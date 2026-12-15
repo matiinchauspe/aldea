@@ -356,6 +356,10 @@ type Box = { x0: number; y0: number; x1: number; y1: number };
 const SPAN: Record<SceneryKind, number> = { field: 3.2, stump: 0.5, boulder: 0.6, bush: 0.6 };
 
 const POCKET_CLEAR = 4.5;
+const FIELD_REACH = 6;
+const SCENERY_INSET = 3;
+/** A field is fenced, so it only has to keep off the spots gatherers stand on around a pocket. */
+const FIELD_POCKET_CLEAR = 2;
 
 function distToSegment(p: Pt, a: Pt, b: Pt): number {
   const dx = b[0] - a[0];
@@ -363,6 +367,22 @@ function distToSegment(p: Pt, a: Pt, b: Pt): number {
   const len = dx * dx + dy * dy;
   const t = len === 0 ? 0 : Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len));
   return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
+}
+
+function around(seed: number, reach: number): Pt {
+  const angle = noise(seed * 2.17 + 1) * Math.PI * 2;
+  const dist = 11 + noise(seed * 5.31 + 2) * Math.max(1, reach - 11);
+  return [Math.cos(angle) * dist, Math.sin(angle) * dist];
+}
+
+/** A field is tended from the road, so it sits just off one rather than out in the forest. */
+function besideRoad(roads: readonly (readonly [Pt, Pt])[], seed: number, span: number): Pt {
+  if (roads.length === 0) return [0, 0];
+  const [a, b] = roads[Math.floor(noise(seed * 2.17 + 1) * roads.length)]!;
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+  const t = noise(seed * 5.31 + 2);
+  const off = (span + 1.3 + noise(seed * 3.7 + 4) * FIELD_REACH) * (noise(seed * 1.9 + 6) < 0.5 ? -1 : 1);
+  return [a[0] + (b[0] - a[0]) * t - ((b[1] - a[1]) / len) * off, a[1] + (b[1] - a[1]) * t + ((b[0] - a[0]) / len) * off];
 }
 
 export function sceneryPlan(radius: number, clear: readonly Box[], roads: readonly (readonly [Pt, Pt])[], sites: readonly Pt[], plotCount: number): Scenery[] {
@@ -376,16 +396,14 @@ export function sceneryPlan(radius: number, clear: readonly Box[], roads: readon
   let seed = 0;
   for (const [kind, count] of want) {
     let made = 0;
-    for (let tries = 0; made < count && tries < 80; tries++, seed++) {
+    for (let tries = 0; made < count && tries < (kind === "field" ? 400 : 80); tries++, seed++) {
       const span = SPAN[kind];
-      const reach = radius - 8;
-      const angle = noise(seed * 2.17 + 1) * Math.PI * 2;
-      const dist = 11 + noise(seed * 5.31 + 2) * Math.max(1, reach - 11);
-      const x = Math.cos(angle) * dist;
-      const y = Math.sin(angle) * dist;
+      const reach = radius - SCENERY_INSET;
+      const [x, y] = kind === "field" ? besideRoad(roads, seed, span) : around(seed, reach);
+      if (kind === "field" && Math.max(Math.abs(x), Math.abs(y)) > reach) continue;
       if (clear.some((b) => x + span > b.x0 && x - span < b.x1 && y + span > b.y0 && y - span < b.y1)) continue;
       if (roads.some(([a, b]) => distToSegment([x, y], a, b) < span + 1.2)) continue;
-      if (sites.some((site) => Math.hypot(site[0] - x, site[1] - y) < span + POCKET_CLEAR)) continue;
+      if (sites.some((site) => Math.hypot(site[0] - x, site[1] - y) < span + (kind === "field" ? FIELD_POCKET_CLEAR : POCKET_CLEAR))) continue;
       if (placed.some((o) => Math.hypot(o.x - x, o.y - y) < SPAN[o.kind] + span + 1)) continue;
       placed.push({ kind, x, y });
       made++;

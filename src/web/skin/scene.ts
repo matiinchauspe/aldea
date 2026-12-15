@@ -3,7 +3,7 @@ import type { SessionState } from "../../model/sessionstate";
 import { contextBarOf, stateOf } from "../../model/states";
 import type { Plates } from "../usePlates";
 import type { Apprentice, Village, Workshop } from "../../model/village";
-import { ambientPlan, critterProps, drawBirds, fireflyAt, pierProps, type Ambient } from "./ambient";
+import { ambientPlan, butterfliesOf, critterProps, drawBirds, drawButterflies, fireflyAt, pierProps, type Ambient } from "./ambient";
 import { buildingDepth, buildingHit, colorOf, drawBuilding, fp, solid, windowGlows } from "./buildings";
 import { toScreen, type Camera, type Size } from "./camera";
 import { CloudLayer, drawCloudBodies, drawCloudShadows } from "./clouds";
@@ -11,7 +11,7 @@ import { noise } from "./colors";
 import { lanternsLit, nightFinish, type Light } from "./daylight";
 import { drawForge, drawPlaque, FORGE_CHIMNEYS, forgeDepth, forgeGlows, forgeHits, plaqueAt, plaqueBox, plaqueDepth } from "./forge";
 import { groundFrame, type GroundBake } from "./ground";
-import { iso, type Pt } from "./iso";
+import { iso, TH, TW, type Pt } from "./iso";
 import { HALO, lamplight } from "./lamplight";
 import {
   footprintOf,
@@ -28,7 +28,7 @@ import {
   apprenticeSpots,
 } from "./layout";
 import type { BuildingHit, PersonHit } from "./pick";
-import { MARKET, overflowFor, pocketsFor } from "../../model/pockets";
+import { MARKET, overflowFor, reachedPockets } from "../../model/pockets";
 import { centerOf } from "../../model/gathering";
 import { clusterPlates, placeOf, type PlateSpot } from "./clusters";
 import { drawFarFigure, drawFigure } from "./figure";
@@ -38,13 +38,13 @@ import { arrange, RANK, type Box, type Plate } from "./declutter";
 import { edgeArrows, type Arrow, type Insets, type Target } from "./edge";
 import { clusterBox, drawArrow, drawCaption, drawCluster, drawTag, drawWorkshopPlate, NEEDS_YOU, tagBox, workshopBox, type WorkshopSign } from "./plates";
 import { campProps, drawClearing, forgeProps, sceneryPlan, sceneryProp, yardProps, type Foot, type Prop, type Scenery } from "./props";
-import { keepOffOf, postsOf, roadsOf, type Spot } from "./roads";
+import { groundFeatures, keepOffOf, postsOf, signpostsOf, type Spot } from "./roads";
 import { OVEN, ovenMouth, plazaProps } from "./plaza";
 import { chimneyMouth, drawSmoke } from "./smoke";
 import { drawShadows, type Caster } from "./shadows";
 import { drawOwnerLine, drawOwnerYard, ownerOf } from "./owner";
 import { drawSurface, type Viewport } from "./surface";
-import { paintGround } from "./terrain";
+import { paintGround, paintSoil } from "./terrain";
 import { gaitAt, walkAt, walkHeading, type Walk } from "./walks";
 
 type Ctx = CanvasRenderingContext2D;
@@ -90,6 +90,8 @@ export interface View {
   bake: GroundBake;
   clouds: CloudLayer;
   labels: Labels;
+  /** The island radius drawn while it grows toward the village's own. */
+  shown?: number;
   /** How far in from each screen edge an arrow parks, so it clears the chrome laid over the canvas. */
   insets?: Insets;
 }
@@ -111,6 +113,8 @@ const FORGE_CROWD = "\u0000forge";
 
 const yardKeyOf = (w: Workshop) => `${w.project}|${w.plot.x}|${w.plot.y}|${w.tier}|${w.building}`;
 
+const butterflies = new WeakMap<Village, ReturnType<typeof butterfliesOf>>();
+
 let scenery: { key: string; plan: Scenery[]; ambient: Ambient; keepOff: ReturnType<typeof keepOffOf>; yards: Map<string, Prop[]>; taken: Foot[]; forge?: Prop[] } | undefined;
 
 const STARS = Array.from({ length: 170 }, (_, i) => [noise(i * 3.1 + 1), noise(i * 7.7 + 2), 0.5 + noise(i * 1.3) * 1.3] as const);
@@ -129,6 +133,33 @@ function polygon(ctx: Ctx, pts: Pt[], fill: string, stroke = "rgba(0,0,0,.28)", 
 function drawFlatGround(ctx: Ctx, village: Village, at: Viewport, lod: boolean) {
   drawSurface(ctx, village, at, lod);
   drawClearing(ctx, village.outskirts, OUTSKIRTS_HALF);
+}
+
+function drawSignpost(ctx: Ctx, at: { x: number; y: number }) {
+  const [px, py] = iso(at.x, at.y);
+  ctx.beginPath();
+  ctx.ellipse(px + 1, py, 5, 2, 0, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(0,0,0,.3)";
+  ctx.fill();
+  ctx.fillStyle = "#5a3b24";
+  ctx.fillRect(px - 1.3, py - 34, 2.6, 34);
+  for (const [dy, dir, color] of [
+    [-30, 1, "#8a6440"],
+    [-23, -1, "#7a5636"],
+  ] as const) {
+    ctx.beginPath();
+    ctx.moveTo(px, py + dy - 3);
+    ctx.lineTo(px + dir * 13, py + dy - 3);
+    ctx.lineTo(px + dir * 16, py + dy);
+    ctx.lineTo(px + dir * 13, py + dy + 3);
+    ctx.lineTo(px, py + dy + 3);
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.strokeStyle = "rgba(40,25,10,.5)";
+    ctx.lineWidth = 0.7;
+    ctx.stroke();
+  }
 }
 
 function drawLantern(ctx: Ctx, at: { x: number; y: number }, lit: boolean) {
@@ -384,13 +415,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   const frame = groundFrame(bounds);
   const key = `${radius}|${village.rings}|${village.workshops.map((w) => `${w.plot.x.toFixed(2)},${w.plot.y.toFixed(2)},${w.tier}`).join(";")}|${village.outskirts.x.toFixed(2)}`;
   if (scenery?.key !== key) {
-    const network = roadsOf(village);
-    const roads: [Pt, Pt][] = [...network.footpaths, ...network.trails].map(([a, b]) => [[a.x, a.y], [b.x, b.y]]);
-    for (const line of [network.avenue, ...network.lanes]) {
-      for (let i = 1; i < line.length; i++) roads.push([[line[i - 1]!.x, line[i - 1]!.y], [line[i]!.x, line[i]!.y]]);
-    }
-    const sites: Pt[] = [...pocketsFor(village.rings), overflowFor("grove", village.rings), overflowFor("outcrop", village.rings), overflowFor("pond", village.rings)].map((p) => [p.at.x, p.at.y]);
-    sites.push([MARKET.x, MARKET.y]);
+    const { roads, sites } = groundFeatures(village);
     const plan = sceneryPlan(radius, keepClear(village), roads, sites, village.workshops.length);
     const yards = village.workshops
       .filter((w) => !w.inForge)
@@ -405,9 +430,9 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
         clear: keepClear(village),
         yards,
         burrows: plan.filter((s) => s.kind === "bush").map((s): Pt => [s.x, s.y]),
-        ponds: pocketsFor(village.rings).filter((p) => p.kind === "pond"),
+        ponds: reachedPockets(village.rings, village.workshops.map((w) => w.plot)).filter((p) => p.kind === "pond"),
         overflowPond: overflowFor("pond", village.rings),
-        pockets: pocketsFor(village.rings).map((p): Pt => [p.at.x, p.at.y]),
+        pockets: reachedPockets(village.rings, village.workshops.map((w) => w.plot)).map((p): Pt => [p.at.x, p.at.y]),
         overflows: (["grove", "outcrop", "pond"] as const).map((kind): Pt => [overflowFor(kind, village.rings).at.x, overflowFor(kind, village.rings).at.y]),
       });
     // Piers do not depend on the props, so planning them first lets the yards keep off them.
@@ -423,14 +448,30 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     const ambient = ambientOf(blocked);
     scenery = { key, plan, ambient, keepOff, yards: yardsByKey, taken };
   }
-  const surface = view.bake.ensure(key, (g) => paintGround(g, frame, radius, village));
+  const surface = view.bake.ensure(key, (g) => paintGround(g, frame, radius, village, scenery!.plan.filter((s) => s.kind === "field")));
+  const drawn = Math.min(radius, view.shown ?? radius);
   if (surface) {
     ctx.imageSmoothingQuality = "high";
+    if (drawn < radius) {
+      paintSoil(ctx, drawn);
+      ctx.save();
+      ctx.beginPath();
+      [iso(-drawn, -drawn), iso(drawn, -drawn), iso(drawn, drawn), iso(-drawn, drawn)].forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+      ctx.closePath();
+      ctx.clip();
+    }
     ctx.drawImage(surface, frame.x, frame.y, frame.width, frame.height);
   } else {
     polygon(ctx, [iso(-radius, -radius), iso(radius, -radius), iso(radius, radius), iso(-radius, radius)], "#6f9f48", "#4c7a2c", 3);
   }
   drawFlatGround(ctx, village, view0, lod);
+  if (surface && drawn < radius) ctx.restore();
+  // What stands on the ground not yet grown in would float over the dark; a field's fence reaches 1.5 past its middle.
+  const onGrown = (p: Pt) => {
+    const [a, b] = [(p[0] * 2) / TW, (p[1] * 2) / TH];
+    return drawn >= radius || Math.max(Math.abs(a + b), Math.abs(b - a)) / 2 <= drawn - 1.5;
+  };
+  const grounded = (p: Pt) => visible(p) && onGrown(p);
   const seconds = now / 1000;
   drawCloudShadows(ctx, scenery.ambient.clouds, seconds, radius, light, lod, visible);
 
@@ -442,11 +483,14 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   type Item = { depth: number; draw: () => void; plate?: () => Plate | undefined };
   const items: Item[] = [];
   for (const post of postsOf(village)) {
-    if (!visible(iso(post.x, post.y))) continue;
+    if (!grounded(iso(post.x, post.y))) continue;
     items.push({ depth: post.x + post.y, draw: () => drawLantern(ctx, post, lit) });
     if (!lod) casters.push({ kind: "blob", x: post.x, y: post.y, reach: 0.95, half: 1.6 });
   }
-  if (visible(iso(gate.g.x, gate.g.y))) items.push({ depth: gate.g.x + gate.g.y + 0.4, draw: () => drawGate(ctx, gate) });
+  if (!lod) for (const sign of signpostsOf(village)) if (grounded(iso(sign.x, sign.y))) items.push({ depth: sign.x + sign.y, draw: () => drawSignpost(ctx, sign) });
+  // The lamps are the gate's outermost parts and are lanterns too, so the gate stands up together with them.
+  const gateUp = gate.lamps.every((lamp) => onGrown(iso(lamp.x, lamp.y)));
+  if (gateUp && visible(iso(gate.g.x, gate.g.y))) items.push({ depth: gate.g.x + gate.g.y + 0.4, draw: () => drawGate(ctx, gate) });
 
   const buildings: BuildingHit[] = [];
   const forgeCrew = forgeMembers(village.workshops);
@@ -557,13 +601,13 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     }
   }
   if (!lod) {
-    critterProps(scenery.ambient, seconds, visible).forEach(stand);
-    pierProps(scenery.ambient, visible).forEach(stand);
+    critterProps(scenery.ambient, seconds, grounded).forEach(stand);
+    pierProps(scenery.ambient, grounded).forEach(stand);
   }
   scenery.plan.forEach((item, i) => {
-    if (visible(iso(item.x, item.y))) stand(sceneryProp(item, i));
+    if (grounded(iso(item.x, item.y))) stand(sceneryProp(item, i));
   });
-  if (visible(iso(village.outskirts.x, village.outskirts.y))) campProps(village.outskirts, still ? 0 : now).forEach(stand);
+  if (grounded(iso(village.outskirts.x, village.outskirts.y))) campProps(village.outskirts, still ? 0 : now).forEach(stand);
   const clock = new Date(now);
   const spots = apprenticeSpots(village);
   const names = { square: view.labels.square, forge: view.labels.forge, outskirts: view.labels.outskirts, market: view.labels.market, grove: view.labels.grove, quarry: view.labels.quarry, lake: view.labels.lake, road: view.labels.road };
@@ -646,6 +690,10 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   items.sort((a, b) => a.depth - b.depth);
   for (const item of items) item.draw();
   if (!lod) drawBirds(ctx, scenery.ambient, seconds, radius, light.night, visible);
+  if (!lod) {
+    if (!butterflies.has(village)) butterflies.set(village, butterfliesOf(village));
+    drawButterflies(ctx, butterflies.get(village)!, seconds, light.night, visible);
+  }
 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (light.tint !== "#ffffff") {
@@ -723,7 +771,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
 
   const board = asScreen(iso(gate.g.x, gate.g.y, BOARD_Z));
   let entrance: Box | undefined;
-  if (board[0] > -200 && board[0] < size.width + 200 && board[1] > -200 && board[1] < size.height + 60) {
+  if (gateUp && board[0] > -200 && board[0] < size.width + 200 && board[1] > -200 && board[1] < size.height + 60) {
     entrance = drawWelcomeBoard(ctx, board, view.labels, Math.min(3, Math.max(0.75, 1 / zoom)) * zoom, state.hoverEntrance ?? false);
   }
 

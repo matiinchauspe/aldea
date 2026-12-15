@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Sheet } from "../../model/sheet";
 import { MARKET, overflowFor, pocketsFor } from "../../model/pockets";
 import { buildVillage, type Village } from "../../model/village";
-import { ambientPlan, critterAt, fireflyAt, flockAt, nearRoad, type Ambient } from "./ambient";
+import { ambientPlan, butterfliesOf, drawButterflies, critterAt, fireflyAt, flockAt, nearRoad, type Ambient } from "./ambient";
 import type { Pt } from "./iso";
 import { footprintOf, islandRadius, keepClear } from "./layout";
 import { sceneryPlan } from "./props";
@@ -172,5 +172,29 @@ describe("the piers", () => {
       const { input, plan } = planOf(village);
       expect(offenders(plan, village, input.roads)).toEqual([]);
     }
+  });
+});
+
+describe("butterflies", () => {
+  test("two drift at the door of each workshop grown past a cabin, none at a cabin", () => {
+    expect(butterfliesOf(city(6, 0))).toHaveLength(0);
+    const v = city(6, 500);
+    const bugs = butterfliesOf(v);
+    expect(bugs).toHaveLength(12);
+    for (const w of v.workshops) {
+      const f = footprintOf(w);
+      const mine = bugs.filter((b) => Math.abs(b.x - w.plot.x) <= 1 && Math.abs(b.y - (f.y + f.d + 0.6)) < 1e-9);
+      expect(mine).toHaveLength(2);
+    }
+  });
+
+  test("they fly by day only", () => {
+    const bugs = butterfliesOf(city(3, 500));
+    let calls = 0;
+    const ctx = new Proxy({}, { get: (_, key) => (typeof key === "string" && /^[a-z]/.test(key) && !["fillStyle"].includes(key) ? () => calls++ : undefined), set: () => true }) as unknown as CanvasRenderingContext2D;
+    drawButterflies(ctx, bugs, 10, 0.8, () => true);
+    expect(calls).toBe(0);
+    drawButterflies(ctx, bugs, 10, 0, () => true);
+    expect(calls).toBeGreaterThan(0);
   });
 });
