@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { buildVillage, forgePlot, NO_SOURCES, ringPlot, slotPlot, type SlotBook, type Village, type Workshop } from "../../model/village";
-import { forgeHits } from "./forge";
+import { forgeHits, instrumentOf } from "./forge";
 import { iso } from "./iso";
-import { apprenticeSpots, FORGE_BODY, FORGE_YARD, forgeBay, forgeMembers, footprintOf, SQUARE_HALF } from "./layout";
+import { apprenticeSpots, FORGE_BODY, FORGE_DOOR, FORGE_YARD, forgeBay, forgeMembers, forgeStandingSpot, footprintOf, leanToAt, SQUARE_HALF } from "./layout";
 import { pick } from "./pick";
 
 const tool = (project: string, index: number): Workshop => ({
@@ -161,5 +161,27 @@ describe("a slot book written while the Forge stood north-east", () => {
   test("puts no workshop under the moved Forge or its yard", () => {
     for (const w of village.workshops) if (!w.inForge) expect({ project: w.project, clear: clear(w) }).toEqual({ project: w.project, clear: true });
     for (let i = 0; i < 80; i++) expect({ i, clear: clear({ ...village.workshops[0]!, inForge: false, plot: ringPlot(i) }) }).toEqual({ i, clear: true });
+  });
+});
+
+describe("furnishing the Forge", () => {
+  test("each tool works at its own instrument, and any other tool at the anvil", () => {
+    expect(TOOLS.map((w) => instrumentOf(w))).toEqual(["anvil", "vise", "crucible", "engraver", "anvil"]);
+  });
+
+  test("the lean-to stands in the yard, clear of the door and of every bay's apprentices", () => {
+    for (let count = 1; count <= 6; count++) {
+      const at = leanToAt(count);
+      expect(at.x).toBeGreaterThan(front + 1);
+      expect(at.x + 0.7).toBeLessThan(FORGE_YARD.x1);
+      expect(Math.abs(at.y - FORGE_DOOR.y)).toBeGreaterThan(2.5);
+      for (let i = 0; i < count; i++) {
+        for (const person of [0, 1]) expect(Math.abs(forgeStandingSpot(i, count, person).y - at.y)).toBeGreaterThan(0.55);
+      }
+    }
+  });
+
+  test("four tools keep the prototype's lean-to spot", () => {
+    expect(leanToAt(4)).toEqual({ x: front + 1.35, y: FORGE_BODY.y + 2.6 });
   });
 });

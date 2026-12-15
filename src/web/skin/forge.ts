@@ -1,5 +1,5 @@
 import type { Workshop } from "../../model/village";
-import { backWalls, buildingHit, chimney, colorOf, drawShell, ellipse, faceX, faceY, floor, fp, roof, solid, windowOn, type Face } from "./buildings";
+import { backWalls, buildingHit, chimney, colorOf, drawShell, ellipse, faceX, faceY, floor, fp, roof, seg, solid, windowOn, type Face } from "./buildings";
 import { rgba } from "./colors";
 import type { Box } from "./declutter";
 import { iso, type Pt } from "./iso";
@@ -21,6 +21,8 @@ export interface ForgeLook {
   open: number;
   lit: boolean;
   lod: boolean;
+  working: ReadonlySet<string>;
+  seconds: number;
   hover?: string;
   selected?: string;
 }
@@ -104,18 +106,129 @@ function decorate(ctx: Ctx, members: readonly Workshop[], look: ForgeLook) {
   for (const u of [1.2, 3.2]) windowOn(ctx, gable, u, 0.6, 24, 40, look.lit);
 }
 
-function station(ctx: Ctx, cx: number, cy: number, color: string) {
-  fp(ctx, [iso(cx - 0.5, cy - 0.9), iso(cx + 0.5, cy - 0.9), iso(cx + 0.5, cy + 0.9), iso(cx - 0.5, cy + 0.9)], rgba(color, 0.45), "rgba(240,200,120,.4)", 1.5);
-  solid(ctx, cx - 0.15, cy - 0.2, 0, 0.3, 0.4, 8, "#3a3a40");
-  solid(ctx, cx - 0.2, cy - 0.3, 8, 0.4, 0.6, 4, "#55555c");
-  const ember = iso(cx, cy + 0.55, 3);
-  ellipse(ctx, ember[0], ember[1], 4, 2, "#ff8a1f");
+export type Instrument = "anvil" | "vise" | "crucible" | "engraver";
+
+const INSTRUMENTS: Record<string, Instrument> = { yunque: "anvil", tenaza: "vise", crisol: "crucible", buril: "engraver" };
+
+export const instrumentOf = (member: Workshop): Instrument => INSTRUMENTS[member.name.toLowerCase()] ?? INSTRUMENTS[member.project.toLowerCase()] ?? "anvil";
+
+const flicker = (t: number, rate: number, a: string, b: string) => (Math.sin(t * rate) > 0 ? a : b);
+
+function anvil(ctx: Ctx, ax: number, ay: number, hot: boolean, t: number) {
+  solid(ctx, ax - 0.28, ay - 0.28, 0, 0.56, 0.56, 9, "#6b4a2b");
+  solid(ctx, ax - 0.12, ay - 0.1, 9, 0.24, 0.2, 4, "#2e2e33");
+  solid(ctx, ax - 0.42, ay - 0.17, 13, 0.84, 0.34, 5, "#45454c");
+  fp(ctx, [iso(ax + 0.42, ay - 0.1, 18), iso(ax + 0.42, ay + 0.1, 18), iso(ax + 0.62, ay, 16)], "#3a3a40");
+  if (hot) fp(ctx, [iso(ax - 0.15, ay - 0.06, 18.2), iso(ax + 0.2, ay - 0.06, 18.2), iso(ax + 0.2, ay + 0.06, 18.2), iso(ax - 0.15, ay + 0.06, 18.2)], flicker(t, 10, "#ffb02e", "#ff7a1a"));
 }
 
-function interior(ctx: Ctx, members: readonly Workshop[], lod: boolean) {
+function crucible(ctx: Ctx, ax: number, ay: number, hot: boolean, t: number) {
+  solid(ctx, ax - 0.42, ay - 0.42, 0, 0.84, 0.84, 9, "#45454c");
+  const [cx, cy] = iso(ax, ay, 9);
+  ellipse(ctx, cx, cy, 18, 9, hot ? "#ff7a1a" : "#5a2a1a");
+  const pot = (fill: string, x0: number) => {
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    ctx.moveTo(cx + x0 * 11, cy - 2);
+    ctx.lineTo(cx + x0 * 8, cy - 17);
+    ctx.lineTo(cx + 8, cy - 17);
+    ctx.lineTo(cx + 11, cy - 2);
+    ctx.closePath();
+    ctx.fill();
+  };
+  pot("#6a5c50", -1);
+  pot("rgba(0,0,0,.2)", 0);
+  ellipse(ctx, cx, cy - 17, 8, 3.8, hot ? flicker(t, 6, "#ffc23a", "#ff9a2a") : "#7a3a1a");
+}
+
+function vise(ctx: Ctx, ax: number, ay: number) {
+  solid(ctx, ax - 0.5, ay - 0.36, 0, 1.0, 0.72, 13, "#7a5232");
+  solid(ctx, ax + 0.15, ay - 0.15, 13, 0.3, 0.18, 6, "#5c6066");
+  solid(ctx, ax + 0.18, ay - 0.14, 19, 0.24, 0.16, 3, "#4a4e54");
+  const p = iso(ax - 0.2, ay + 0.1, 13);
+  ctx.strokeStyle = "#2e2e33";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  seg(ctx, p, [p[0] + 14, p[1] - 5]);
+  seg(ctx, [p[0] + 2, p[1] + 1], [p[0] + 15, p[1] - 2]);
+  ctx.stroke();
+}
+
+function engraver(ctx: Ctx, ax: number, ay: number) {
+  solid(ctx, ax - 0.42, ay - 0.3, 0, 0.84, 0.6, 12, "#6e4a2e");
+  fp(ctx, [iso(ax - 0.25, ay - 0.2, 12.1), iso(ax + 0.15, ay - 0.2, 12.1), iso(ax + 0.15, ay + 0.2, 12.1), iso(ax - 0.25, ay + 0.2, 12.1)], "#c9ccd2", "rgba(0,0,0,.3)");
+  ctx.strokeStyle = "rgba(60,60,70,.6)";
+  ctx.lineWidth = 0.8;
+  ctx.beginPath();
+  for (let i = 0; i < 3; i++) seg(ctx, iso(ax - 0.2, ay - 0.12 + i * 0.1, 12.2), iso(ax + 0.1, ay - 0.12 + i * 0.1, 12.2));
+  ctx.stroke();
+  solid(ctx, ax + 0.25, ay + 0.1, 12, 0.08, 0.08, 9, "#f1e6c8");
+  const flame = iso(ax + 0.29, ay + 0.14, 23);
+  ellipse(ctx, flame[0], flame[1], 1.8, 3, "#ffcf5a");
+}
+
+function instrument(ctx: Ctx, kind: Instrument, ax: number, ay: number, hot: boolean, t: number) {
+  if (kind === "vise") vise(ctx, ax, ay);
+  else if (kind === "crucible") crucible(ctx, ax, ay, hot, t);
+  else if (kind === "engraver") engraver(ctx, ax, ay);
+  else anvil(ctx, ax, ay, hot, t);
+}
+
+function toolRack(ctx: Ctx, v: number) {
+  const wall = faceX(FORGE_BODY.x + 0.03, v - 0.55);
+  fp(ctx, [wall(0, 26), wall(1.1, 26), wall(1.1, 42), wall(0, 42)], "#6b4a2b", "rgba(0,0,0,.3)");
+  ctx.strokeStyle = "#2e2e33";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (let k = 0; k < 4; k++) seg(ctx, wall(0.15 + k * 0.27, 40), wall(0.15 + k * 0.27, 30));
+  ctx.stroke();
+  ctx.fillStyle = "#45454c";
+  for (let k = 0; k < 4; k++) {
+    const head = wall(0.15 + k * 0.27, 30);
+    ctx.fillRect(head[0] - 3, head[1] - 1, 6, 3);
+  }
+}
+
+function divider(ctx: Ctx, y: number) {
+  const { x, w } = FORGE_BODY;
+  ctx.strokeStyle = "rgba(50,35,20,.45)";
+  ctx.lineWidth = 2;
+  ctx.setLineDash([4, 4]);
+  ctx.beginPath();
+  seg(ctx, iso(x + 0.2, y), iso(x + w - 0.2, y));
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+function workGlow(ctx: Ctx, ax: number, ay: number) {
+  const [cx, cy] = iso(ax, ay, 4);
+  const glow = ctx.createRadialGradient(cx, cy, 2, cx, cy, 46);
+  glow.addColorStop(0, "rgba(255,150,50,.45)");
+  glow.addColorStop(1, "rgba(255,150,50,0)");
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, 46, 26, 0, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+const STATION_X = FORGE_BODY.x + 1.45;
+
+function interior(ctx: Ctx, members: readonly Workshop[], look: ForgeLook) {
   floor(ctx, FORGE_BODY, STYLE);
-  backWalls(ctx, FORGE_BODY, STYLE, lod);
-  members.forEach((member, i) => station(ctx, FORGE_BODY.x + 1.45, bayMiddle(i, members.length), colorOf(member)));
+  backWalls(ctx, FORGE_BODY, STYLE, look.lod);
+  members.forEach((member, i) => {
+    const { y0 } = forgeBay(i, members.length);
+    const v = bayMiddle(i, members.length);
+    if (!look.lod) toolRack(ctx, v);
+    if (i > 0) divider(ctx, y0);
+    fp(ctx, [iso(STATION_X - 0.6, v - 0.9), iso(STATION_X + 0.6, v - 0.9), iso(STATION_X + 0.6, v + 0.9), iso(STATION_X - 0.6, v + 0.9)], rgba(colorOf(member), 0.3), "rgba(240,200,120,.3)", 1);
+  });
+  members.forEach((member, i) => {
+    const v = bayMiddle(i, members.length);
+    const hot = look.working.has(member.project);
+    if (hot) workGlow(ctx, STATION_X, v);
+    instrument(ctx, instrumentOf(member), STATION_X, v, hot, look.seconds);
+  });
 }
 
 function crown(ctx: Ctx, members: readonly Workshop[], lod: boolean) {
@@ -125,12 +238,70 @@ function crown(ctx: Ctx, members: readonly Workshop[], lod: boolean) {
   members.forEach((member, i) => pennant(ctx, iso(x + w / 2, bayMiddle(i, members.length), H + rh), colorOf(member)));
 }
 
+function stationPlaque(ctx: Ctx, member: Workshop, v: number, alpha: number) {
+  const [px, py] = iso(FORGE_BODY.x + 4.05, v);
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.font = `700 11px ${SIGN_FONT}`;
+  const w = ctx.measureText(member.name).width + 24;
+  const h = 18;
+  ctx.fillStyle = "rgba(0,0,0,.35)";
+  ctx.beginPath();
+  ctx.roundRect(px - w / 2 + 1.5, py - h / 2 + 2.5, w, h, 5);
+  ctx.fill();
+  const board = ctx.createLinearGradient(0, py - h / 2, 0, py + h / 2);
+  board.addColorStop(0, "#e9c56d");
+  board.addColorStop(1, "#b68a34");
+  ctx.fillStyle = board;
+  ctx.beginPath();
+  ctx.roundRect(px - w / 2, py - h / 2, w, h, 5);
+  ctx.fill();
+  ctx.strokeStyle = "#6b4a16";
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  ctx.fillStyle = colorOf(member);
+  ctx.beginPath();
+  ctx.arc(px - w / 2 + 8, py, 2.8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#3a2408";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(member.name, px + 4, py + 0.5);
+  ctx.restore();
+}
+
+export function stationGlows(members: readonly Workshop[], working: ReadonlySet<string>): Pt[] {
+  return members.flatMap((member, i) => (working.has(member.project) ? [iso(STATION_X, bayMiddle(i, members.length), 16)] : []));
+}
+
+export const leanToDepth = (at: { x: number; y: number }) => at.x + at.y;
+
+/** Its roof fades as the Forge opens, or it would hide the plaques of the bays behind it. */
+export function drawLeanTo(ctx: Ctx, at: { x: number; y: number }, hot: boolean, t: number, open: number) {
+  const { x: ax, y: ay } = at;
+  const wallX = FORGE_BODY.x + FORGE_BODY.w;
+  anvil(ctx, ax, ay, hot, t);
+  ctx.save();
+  ctx.globalAlpha = 1 - open * 0.75;
+  for (const py of [ay - 0.85, ay + 0.75]) solid(ctx, ax + 0.55, py, 0, 0.08, 0.08, 46, "#5a3b24");
+  const eave = [iso(ax + 0.7, ay - 0.95, 46), iso(ax + 0.7, ay + 0.95, 46)] as const;
+  const ridge = [iso(wallX, ay - 0.95, 56), iso(wallX, ay + 0.95, 56)] as const;
+  fp(ctx, [ridge[1], eave[1], eave[0], ridge[0]], "#6e4a32", "rgba(0,0,0,.3)");
+  ctx.strokeStyle = "rgba(0,0,0,.18)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let k = 1; k < 5; k++) seg(ctx, iso(wallX, ay - 0.95 + k * 0.38, 56), iso(ax + 0.7, ay - 0.95 + k * 0.38, 46));
+  ctx.stroke();
+  fp(ctx, [eave[0], eave[1], iso(ax + 0.7, ay + 0.95, 42), iso(ax + 0.7, ay - 0.95, 42)], "#4a3020");
+  ctx.restore();
+}
+
 export function drawForge(ctx: Ctx, members: readonly Workshop[], look: ForgeLook) {
   const { x, w } = FORGE_BODY;
   const marked = members.findIndex((m) => m.project === look.selected);
   const hovered = members.findIndex((m) => m.project === look.hover);
   drawShell(ctx, FORGE_BODY, STYLE, { open: look.open, lit: look.lit, lod: look.lod, highlight: "none", occupants: 0 }, {
-    interior: () => interior(ctx, members, look.lod),
+    interior: () => interior(ctx, members, look),
     decorate: () => decorate(ctx, members, look),
     crown: () => crown(ctx, members, look.lod),
   });
@@ -140,6 +311,8 @@ export function drawForge(ctx: Ctx, members: readonly Workshop[], look: ForgeLoo
     const wallH = FORGE_BODY.H * (1 - look.open) + 9 * look.open;
     fp(ctx, [iso(x + w, y0, 0), iso(x + w, y1, 0), iso(x + w, y1, wallH), iso(x + w, y0, wallH)], null, stroke, width);
   }
+  const plaques = Math.min(1, (look.open - 0.5) * 2);
+  if (plaques > 0 && !look.lod) members.forEach((member, i) => stationPlaque(ctx, member, bayMiddle(i, members.length), plaques));
 }
 
 const SIGN_FONT = "system-ui, -apple-system, sans-serif";

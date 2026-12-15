@@ -9,7 +9,7 @@ import { toScreen, type Camera, type Size } from "./camera";
 import { CloudLayer, drawCloudBodies, drawCloudShadows } from "./clouds";
 import { noise } from "./colors";
 import { lanternsLit, nightFinish, type Light } from "./daylight";
-import { drawForge, drawPlaque, FORGE_CHIMNEYS, forgeDepth, forgeGlows, forgeHits, plaqueAt, plaqueBox, plaqueDepth } from "./forge";
+import { drawForge, drawLeanTo, drawPlaque, FORGE_CHIMNEYS, forgeDepth, forgeGlows, forgeHits, leanToDepth, plaqueAt, plaqueBox, plaqueDepth, stationGlows } from "./forge";
 import { groundFrame, type GroundBake } from "./ground";
 import { iso, TH, TW, type Pt } from "./iso";
 import { HALO, lamplight } from "./lamplight";
@@ -22,6 +22,7 @@ import {
   islandBounds,
   islandRadius,
   keepClear,
+  leanToAt,
   styleFor,
   OUTSKIRTS_HALF,
   SQUARE_HALF,
@@ -580,14 +581,21 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
         }
       }
       casters.push({ kind: "box", x, y, w, d, reach: (FORGE_BODY.H + FORGE_BODY.rh * 0.7) / 40 });
+      const today = new Date(now);
+      const working = new Set(village.apprentices.filter((a) => a.place === "workshop" && stateOf(a, village, today) === "working").map((a) => a.project));
+      const flame = still ? 0 : seconds;
       items.push({
         depth: forgeDepth,
         draw: () => {
-          drawForge(ctx, forgeCrew, { open, lit, lod, hover: state.hover, selected: state.selected });
+          drawForge(ctx, forgeCrew, { open, lit, lod, working, seconds: flame, hover: state.hover, selected: state.selected });
           for (const hit of forgeHits(forgeCrew, open)) buildings.push({ ...hit, outline: hit.outline.map(asScreen), reach: hit.reach.map(asScreen) });
           if (lit) for (const at of forgeGlows(forgeCrew)) glows.push({ at, radius: 40 });
+          if (lit && open > 0.5) for (const at of stationGlows(forgeCrew, working)) glows.push({ at, radius: 60 });
         },
       });
+      const leanTo = leanToAt(forgeCrew.length);
+      const smithing = forgeCrew.some((m) => working.has(m.project));
+      items.push({ depth: leanToDepth(leanTo), draw: () => drawLeanTo(ctx, leanTo, smithing, flame, open) });
       items.push({
         depth: plaqueDepth,
         draw: () => {},
