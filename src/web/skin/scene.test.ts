@@ -2,6 +2,8 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { board } from "../../model/fixtures";
 import { buildVillage } from "../../model/village";
 import * as ambient from "./ambient";
+import * as buildings from "./buildings";
+import * as clouds from "./clouds";
 import { skyAt } from "./daylight";
 import { GroundBake } from "./ground";
 import { overlap } from "./declutter";
@@ -92,6 +94,29 @@ function draw(zoom: number, hour = 12, from: typeof village = village) {
   });
   return { ops, picks };
 }
+
+describe("cloud bodies sit above the world, under the labels", () => {
+  test("every building and person is painted before them, and every label and plate after", () => {
+    const order: string[] = [];
+    const real = buildings.drawBuilding;
+    const bodies = spyOn(clouds, "drawCloudBodies").mockImplementation((ctx) => (order.push("clouds"), ctx.fillText("CLOUDS", 0, 0)));
+    const building = spyOn(buildings, "drawBuilding").mockImplementation((...args: Parameters<typeof real>) => (order.push("building"), real(...args)));
+    let ops: Op[];
+    try {
+      ops = draw(0.78).ops;
+    } finally {
+      bodies.mockRestore();
+      building.mockRestore();
+    }
+    expect(order).toContain("building");
+    expect(order.at(-1)).toBe("clouds");
+    const veil = ops.findIndex((op) => op.text === "CLOUDS");
+    const firstLabel = ops.findIndex((op) => op.text !== undefined && names.has(op.text));
+    expect(veil).toBeGreaterThan(0);
+    expect(firstLabel).toBeGreaterThan(veil);
+    for (const op of ops.slice(veil + 1)) expect(op.scale).toBeCloseTo(DPR);
+  });
+});
 
 describe("labels sit on the screen, not in the world", () => {
   for (const zoom of [0.35, 0.78, 1.6, 2.8]) {
