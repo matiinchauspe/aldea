@@ -97,11 +97,11 @@ export function outskirtsSpot(at: { x: number; y: number }, index: number): { x:
   return { x: at.x - 1.5 + index * 0.6 + side, y: at.y - 1.5 + index * 0.6 - side };
 }
 
-/** Rows of six, so a crowd waiting for labels stays inside the Square's flagstones. */
+/** Rows of six south of the fountain, so a crowd waiting for labels stays on the flagstones and off the basin. */
 export function squareSpot(index: number): { x: number; y: number } {
   const col = index % 6;
   const row = Math.floor(index / 6);
-  return { x: -1.8 + col * 0.7, y: -0.9 + row * 0.8 + (col % 2) * 0.4 };
+  return { x: -1.8 + col * 0.7, y: 1 + row * 0.65 + (col % 2) * 0.3 };
 }
 
 /** The scene and the camera both read this, so they never disagree. */

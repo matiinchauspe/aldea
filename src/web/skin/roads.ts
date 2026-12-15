@@ -1,7 +1,7 @@
 import { MARKET, overflowFor, pocketsFor } from "../../model/pockets";
 import { bandRadius, FORGE_BOX, polar, ringPlots } from "../../model/rings";
 import type { Village } from "../../model/village";
-import { entrance, footprintOf } from "./layout";
+import { entrance, footprintOf, lanterns } from "./layout";
 
 export interface Spot {
   x: number;
@@ -207,4 +207,34 @@ function build(village: Village): Roads {
       return [from, ...mid, to];
     },
   };
+}
+
+const AVENUE_POST_STEP = 7;
+const AVENUE_POST_OFFSET = 1.7;
+
+/** Every lantern post: the workshops' and the Square's own, plus a pair at intervals down the avenue, set off its kerb. */
+export function postsOf(village: Village): Spot[] {
+  const posts = lanterns(village);
+  const line = roadsOf(village).avenue;
+  const total = line.slice(1).reduce((sum, p, i) => sum + dist(line[i]!, p), 0);
+  for (let at = AVENUE_POST_STEP + 2; at < total - AVENUE_POST_STEP; at += AVENUE_POST_STEP) {
+    let walked = 0;
+    for (let i = 1; i < line.length; i++) {
+      const a = line[i - 1]!;
+      const b = line[i]!;
+      const len = dist(a, b);
+      if (walked + len < at) {
+        walked += len;
+        continue;
+      }
+      const t = (at - walked) / len;
+      const nx = -(b.y - a.y) / len;
+      const ny = (b.x - a.x) / len;
+      const x = a.x + (b.x - a.x) * t;
+      const y = a.y + (b.y - a.y) * t;
+      for (const side of [-1, 1]) posts.push({ x: x + nx * side * AVENUE_POST_OFFSET, y: y + ny * side * AVENUE_POST_OFFSET });
+      break;
+    }
+  }
+  return posts;
 }
