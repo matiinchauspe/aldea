@@ -75,10 +75,11 @@ describe("a workshop's tooltip", () => {
     expect(tipOf({ kind: "workshop", project: "tenaza" }, village([], SHEET, { "o/tenaza": 1 }), "en", NOW)!.lines[0]!.text).toBe("Station in The Forge · 1 commit");
   });
 
-  test("the Outskirts camp gets its own line", () => {
+  test("the Outskirts camp says a click opens it, and gets its own line", () => {
     const tip = tipOf({ kind: "camp" }, village([]), "es", NOW)!;
-    expect(tip.title).toBe("Afueras");
+    expect(tip.title).toBe("Abrir Afueras");
     expect(tip.lines[0]!.text).toBe("Campamento fuera de la aldea");
+    expect(tipOf({ kind: "camp" }, village([]), "en", NOW)!.title).toBe("Open Outskirts");
   });
 });
 
@@ -96,6 +97,11 @@ describe("a cluster's tooltip", () => {
     expect(tip.lines[1]!.color).toBe("#3366cc");
     expect(tip.lines[6]!.color).toBeUndefined();
     expect(tipOf({ kind: "cluster", label: "Arboleda · 9", ids }, v, "es", NOW)!.lines.at(-1)!.text).toBe("+3 más");
+  });
+
+  test("says a click zooms in", () => {
+    expect(tipOf({ kind: "cluster", label: "Grove · 9", ids }, v, "en", NOW)!.hint).toBe("Click to zoom in");
+    expect(tipOf({ kind: "cluster", label: "Arboleda · 9", ids }, v, "es", NOW)!.hint).toBe("Click para acercar");
   });
 
   test("six or fewer members show no count", () => {

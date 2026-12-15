@@ -100,7 +100,7 @@ function clusterTip(label: string, ids: readonly string[], village: Village, lan
     return { text: `${a.ticket ?? t(lang, "noLabelYet")} · ${placeName(a, workshop, lang)}`, color: workshop ? colorOf(workshop) : CAMP_GREY };
   });
   if (members.length > SHOWN_MEMBERS) lines.push({ text: t(lang, "tipMore", { count: members.length - SHOWN_MEMBERS }) });
-  return { title: label, lines };
+  return { title: label, lines, hint: t(lang, "tipZoomIn") };
 }
 
 /** Undefined when what was hovered has gone from the village since. */
@@ -117,7 +117,7 @@ export function tipOf(hovered: Hovered, village: Village, lang: Lang, now: Date)
     case "cluster":
       return clusterTip(hovered.label, hovered.ids, village, lang);
     case "camp":
-      return { swatch: CAMP_GREY, title: t(lang, "outskirts"), lines: [{ text: t(lang, "placeCamp") }] };
+      return { swatch: CAMP_GREY, title: t(lang, "tipOpen", { name: t(lang, "outskirts") }), lines: [{ text: t(lang, "placeCamp") }] };
   }
 }
 
