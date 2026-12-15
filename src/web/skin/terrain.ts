@@ -172,6 +172,8 @@ export interface Tree {
 
 const FOREST_NEAR = 2.5;
 const FOREST_FAR = 4.5;
+/** Close enough that the far ground reads as one canopy, as the prototype packs it. */
+const FOREST_STEP = 1.05;
 
 /** Distance in tiles from each cell to the nearest road, site, kept-clear box or field, by a two-pass chamfer. */
 function reachGrid(R: number, clear: readonly { x0: number; y0: number; x1: number; y1: number }[], roads: readonly [Pt, Pt][], points: readonly Pt[]) {
@@ -212,14 +214,14 @@ export function forestPlan(R: number, village: Village, fields: readonly { x: nu
   const { roads, sites } = groundFeatures(village);
   const reach = reachGrid(R, clear, roads, [...sites, ...fields.map((f): Pt => [f.x, f.y])]);
   const trees: Tree[] = [];
-  const step = 1.7;
+  const step = FOREST_STEP;
   for (let gx = -R + 1; gx < R - 0.5; gx += step) {
     for (let gy = -R + 1; gy < R - 0.5; gy += step) {
       const n = (gx + R) * 131 + (gy + R) * 7;
       const x = gx + (noise(n) - 0.5) * step;
       const y = gy + (noise(n + 1) - 0.5) * step;
       const t = Math.min(1, Math.max(0, (reach(x, y) - FOREST_NEAR) / (FOREST_FAR - FOREST_NEAR)));
-      const density = 0.03 + 0.82 * t * t * (3 - 2 * t);
+      const density = 0.02 + 0.88 * t * t * (3 - 2 * t);
       if (noise(n + 2) > density) continue;
       if (clear.some((b) => x > b.x0 && x < b.x1 && y > b.y0 && y < b.y1)) continue;
       if (roads.some(([p, q]) => distToSegment(x, y, p, q) < 2.2)) continue;

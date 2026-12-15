@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { board } from "../../model/fixtures";
 import { buildVillage, NO_SOURCES, type Workshop } from "../../model/village";
-import { destinationOf, entrance, footprintOf, scaffoldSpot, islandRadius, SQUARE_HALF, squareSpot, standingSpot, styleFor, STYLES } from "./layout";
+import { parseBoard } from "../../model/board";
+import { overflowFor } from "../../model/pockets";
+import { bandRadius } from "../../model/rings";
+import { destinationOf, entrance, footprintOf, scaffoldSpot, islandRadius, OUTSKIRTS_HALF, SQUARE_HALF, squareSpot, standingSpot, styleFor, STYLES } from "./layout";
 
 const workshop = (over: Partial<Workshop>): Workshop => ({
   project: "yunque",
@@ -63,6 +66,32 @@ describe("the way in", () => {
     for (const w of village.workshops) expect(Math.hypot(gate.x, gate.y)).toBeGreaterThan(Math.hypot(w.plot.x, w.plot.y));
     expect(islandRadius(village)).toBeGreaterThan(Math.max(gate.x, gate.y));
   });
+});
+
+describe("the island", () => {
+  const sized = (n: number) =>
+    buildVillage(parseBoard({ sessions: Array.from({ length: n }, (_, i) => ({ id: `s${i}`, project: `proj-${String(i).padStart(2, "0")}` })) })!, NO_SOURCES);
+
+  test("is little more than the village it holds, and grows as workshops arrive", () => {
+    const radii = [1, 4, 12, 30, 60].map((n) => islandRadius(sized(n)));
+    expect(radii[2]).toBeLessThanOrEqual(32);
+    for (let i = 1; i < radii.length; i++) expect(radii[i]).toBeGreaterThanOrEqual(radii[i - 1]!);
+    expect(radii[4]).toBeGreaterThan(radii[2]!);
+  });
+
+  for (const n of [1, 4, 12, 30, 60]) {
+    test(`still holds every plot, the Outskirts and the overflow sites of ${n}, with the gate beyond the outer lane`, () => {
+      const v = sized(n);
+      const R = islandRadius(v);
+      for (const w of v.workshops) expect(Math.max(Math.abs(w.plot.x), Math.abs(w.plot.y)) + 3).toBeLessThan(R);
+      expect(Math.max(Math.abs(v.outskirts.x), Math.abs(v.outskirts.y)) + OUTSKIRTS_HALF).toBeLessThan(R);
+      for (const kind of ["grove", "outcrop", "pond"] as const) {
+        const at = overflowFor(kind, v.rings).at;
+        expect(Math.max(Math.abs(at.x), Math.abs(at.y)) + 2).toBeLessThan(R);
+      }
+      expect(Math.hypot(entrance(v).x, entrance(v).y)).toBeGreaterThanOrEqual(bandRadius(v.rings) + 2);
+    });
+  }
 });
 
 describe("where an apprentice is", () => {

@@ -357,6 +357,7 @@ const SPAN: Record<SceneryKind, number> = { field: 3.2, stump: 0.5, boulder: 0.6
 
 const POCKET_CLEAR = 4.5;
 const FIELD_REACH = 6;
+const SCENERY_INSET = 3;
 /** A field is fenced, so it only has to keep off the spots gatherers stand on around a pocket. */
 const FIELD_POCKET_CLEAR = 2;
 
@@ -397,7 +398,7 @@ export function sceneryPlan(radius: number, clear: readonly Box[], roads: readon
     let made = 0;
     for (let tries = 0; made < count && tries < (kind === "field" ? 400 : 80); tries++, seed++) {
       const span = SPAN[kind];
-      const reach = radius - 8;
+      const reach = radius - SCENERY_INSET;
       const [x, y] = kind === "field" ? besideRoad(roads, seed, span) : around(seed, reach);
       if (kind === "field" && Math.max(Math.abs(x), Math.abs(y)) > reach) continue;
       if (clear.some((b) => x + span > b.x0 && x - span < b.x1 && y + span > b.y0 && y - span < b.y1)) continue;
