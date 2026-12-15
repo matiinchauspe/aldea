@@ -1,6 +1,7 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import { loadLang, saveLang, t, type Key, type Lang } from "../i18n";
 import { countStates, stateOf } from "../model/states";
+import type { Apprentice } from "../model/village";
 import { ActivityLog } from "./chrome/ActivityLog";
 import { KeyHints } from "./chrome/KeyHints";
 import { ScrubBar } from "./chrome/ScrubBar";
@@ -16,7 +17,8 @@ import { NoTerminalPanel } from "./terminal/NoTerminalPanel";
 import { TerminalPanel } from "./terminal/TerminalPanel";
 import { useTerminalPanel } from "./terminal/useTerminalPanel";
 import { usePlates } from "./usePlates";
-import { waitingTarget } from "./waiting";
+import { escapeStep } from "./escape";
+import { selectionOf, waitingTarget } from "./waiting";
 import { useTotals } from "./useTotals";
 import { useVillage } from "./useVillage";
 
@@ -74,16 +76,25 @@ export function App() {
     return () => clearInterval(timer);
   }, []);
 
+  /** The apprentice's own panel replaces whichever was open, so the two never show different workshops. */
+  const openApprentice = (apprentice: Apprentice) => {
+    setSelection(selectionOf(apprentice));
+    void terminal.select(apprentice);
+    setFocus({ id: apprentice.id, seq: (focus?.seq ?? 0) + 1 });
+  };
   const jump = useRef(() => {});
   jump.current = () => {
     if (!village) return;
     const clock = Date.now();
     setNow(clock);
     const next = waitingTarget(village, new Date(clock), focus?.id);
-    if (!next) return;
-    setSelection(next.selection);
-    void terminal.select(next.apprentice);
-    setFocus({ id: next.apprentice.id, seq: (focus?.seq ?? 0) + 1 });
+    if (next) openApprentice(next.apprentice);
+  };
+  const escape = useRef(() => {});
+  escape.current = () => {
+    const step = escapeStep({ terminal: terminal.open !== undefined, panel: selection !== undefined });
+    if (step === "terminal") terminal.close();
+    if (step === "panel") setSelection(undefined);
   };
   const step = useRef(() => {});
   step.current = () => dev({ kind: "step", real: hourOf(new Date()) });
@@ -94,6 +105,7 @@ export function App() {
       if (event.key === "d" || event.key === "D") setScrubOpen((open) => !open);
       if (event.key === "n" || event.key === "N") jump.current();
       if (event.key === "r" || event.key === "R") setRoofsOff((off) => !off);
+      if (event.key === "Escape") escape.current();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -103,6 +115,10 @@ export function App() {
     selection?.project === undefined ? t(lang, "outskirtsPanel") : (selected?.name ?? selection.project);
 
   const waiting = counts?.waiting ?? 0;
+  const sessionOf = (id: string | undefined) => {
+    const apprentice = id === undefined ? undefined : village?.apprentices.find((a) => a.id === id);
+    return apprentice && village ? stateOf(apprentice, village, new Date(now)) : undefined;
+  };
   const panelOpen = selection !== undefined && village !== undefined && (selection.project === undefined || selected !== undefined);
 
   return (
@@ -192,9 +208,10 @@ export function App() {
             hour={devHour}
             selected={selected?.project}
             selectedApprentice={terminal.open?.apprenticeId}
-            onSelect={terminal.select}
+            onSelect={openApprentice}
             focus={focus}
             onSelectWorkshop={(workshop) => setSelection(workshop ? { project: workshop.project } : undefined)}
+            onSelectOutskirts={() => setSelection({})}
           />
           {(sky.dev || scrubOpen) && (
             <ScrubBar hour={sky.hour} forced={sky.dev} lang={lang} onSet={(hour) => dev({ kind: "set", hour })} onLive={() => dev({ kind: "live" })} />
@@ -238,7 +255,7 @@ export function App() {
             stateOf={(apprentice) => stateOf(apprentice, village, new Date(now))}
             apprentices={village.apprentices.filter((a) => a.place === "workshop" && a.project === selection.project)}
             lang={lang}
-            onSelectApprentice={terminal.select}
+            onSelectApprentice={openApprentice}
             onCreated={terminal.show}
             onClose={() => setSelection(undefined)}
           />
@@ -250,10 +267,11 @@ export function App() {
               window={terminal.open.window}
               title={terminal.open.title}
               lang={lang}
+              state={sessionOf(terminal.open.apprenticeId)}
               onClose={terminal.close}
             />
           ) : (
-            <NoTerminalPanel reason={terminal.open.reason} title={terminal.open.title} lang={lang} onClose={terminal.close} />
+            <NoTerminalPanel reason={terminal.open.reason} title={terminal.open.title} lang={lang} state={sessionOf(terminal.open.apprenticeId)} onClose={terminal.close} />
           ))}
       </div>
     </div>

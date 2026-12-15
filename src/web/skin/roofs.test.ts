@@ -87,8 +87,8 @@ describe("hovering an opening roof", () => {
 describe("clicking an open house", () => {
   test("only its 28px stub takes the click, so the cursor and the click agree above it", () => {
     const hit = buildingHit(yunque, f, 1);
-    expect(pick(...back(OPEN_STUB - 2), [], [hit])).toEqual({ kind: "workshop", workshop: yunque });
-    expect(pick(...back(OPEN_STUB + 4), [], [hit])).toBeUndefined();
+    expect(pick(...back(OPEN_STUB - 2), { buildings: [hit] })).toEqual({ kind: "workshop", workshop: yunque });
+    expect(pick(...back(OPEN_STUB + 4), { buildings: [hit] })).toBeUndefined();
     expect(hovered(...back(OPEN_STUB + 4), [], [hit])).toBe("yunque");
   });
 
