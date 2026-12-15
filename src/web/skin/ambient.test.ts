@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Sheet } from "../../model/sheet";
 import { MARKET, overflowFor, pocketsFor } from "../../model/pockets";
 import { buildVillage, type Village } from "../../model/village";
-import { ambientPlan, cloudAt, critterAt, flockAt, nearRoad, visibleClouds, type Ambient } from "./ambient";
+import { ambientPlan, cloudAt, critterAt, flockAt, drawCloudBodies, drawCloudShadows, nearRoad, type Ambient } from "./ambient";
 import type { Pt } from "./iso";
 import { footprintOf, islandRadius, keepClear } from "./layout";
 import { sceneryPlan } from "./props";
@@ -77,9 +77,22 @@ describe("the sky", () => {
     }
   });
 
-  test("far zoom keeps fewer clouds", () => {
-    expect(visibleClouds(plan.clouds, true).length).toBeLessThan(visibleClouds(plan.clouds, false).length);
-    expect(visibleClouds(plan.clouds, true).length).toBeGreaterThan(0);
+  test("far zoom and night draw no cloud, shadow or body", () => {
+    const counted = () => {
+      let gradients = 0;
+      const ctx = new Proxy({}, { get: (_, k) => (k === "createRadialGradient" ? () => (gradients++, { addColorStop() {} }) : () => {}), set: () => true });
+      return { ctx: ctx as unknown as CanvasRenderingContext2D, gradients: () => gradients };
+    };
+    const sun = { dx: 1, dy: 0.5, strength: 0.2 };
+    const draw = (night: number, lod: boolean) => {
+      const c = counted();
+      drawCloudShadows(c.ctx, plan, 500, input.radius, night, lod, () => true);
+      drawCloudBodies(c.ctx, plan, 500, input.radius, night, lod, sun, () => true, "cumulus");
+      return c.gradients();
+    };
+    expect(draw(0, false)).toBeGreaterThan(0);
+    expect(draw(0, true)).toBe(0);
+    expect(draw(1, false)).toBe(0);
   });
 
   test("birds cross the sky and wrap out of sight, fading at both ends", () => {
