@@ -114,7 +114,7 @@ describe("a cloud's colour follows the hour", () => {
 
   test("a shaded base is darker than a sunlit top", () => {
     const tone = cloudTone(skyAt(12));
-    expect(tone.shade.reduce((a, b) => a + b)).toBeLessThan(tone.lit.reduce((a, b) => a + b) - 330);
+    expect(tone.shade.reduce((a, b) => a + b)).toBeLessThan(tone.lit.reduce((a, b) => a + b) - 250);
   });
 
   test("at dusk only the sunlit side turns warm; the shaded side stays cool under the sky's tint", () => {
@@ -132,15 +132,15 @@ describe("a cloud's colour follows the hour", () => {
 describe("the camera drops below the cloud layer as it zooms in", () => {
   test("full at far zoom and at the opening view, half by mid zoom, gone by close zoom", () => {
     expect(cloudVeil(0.15)).toBe(1);
-    expect(cloudVeil(0.78)).toBe(1);
-    expect(cloudVeil(1.2)).toBeCloseTo(0.5, 1);
-    expect(cloudVeil(1.6)).toBe(0);
+    expect(cloudVeil(1)).toBe(1);
+    expect(cloudVeil(1.4)).toBeCloseTo(0.5, 2);
+    expect(cloudVeil(1.8)).toBe(0);
     expect(cloudVeil(3)).toBe(0);
   });
 
   test("fades without a step", () => {
-    let last = cloudVeil(0.7);
-    for (let zoom = 0.71; zoom <= 1.7; zoom += 0.01) {
+    let last = cloudVeil(0.8);
+    for (let zoom = 0.81; zoom <= 1.9; zoom += 0.01) {
       const v = cloudVeil(zoom);
       expect(v).toBeLessThanOrEqual(last);
       expect(last - v).toBeLessThan(0.03);
@@ -155,7 +155,7 @@ describe("the camera drops below the cloud layer as it zooms in", () => {
       return c;
     };
     expect(draw(0.2).gradients()).toBeGreaterThan(0);
-    expect(draw(1.2).peak()).toBeLessThan(draw(0.78).peak() * 0.6);
-    expect(draw(1.6).gradients()).toBe(0);
+    expect(draw(1.4).peak()).toBeLessThan(draw(0.78).peak() * 0.6);
+    expect(draw(1.8).gradients()).toBe(0);
   });
 });

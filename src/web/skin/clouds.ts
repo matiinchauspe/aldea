@@ -168,9 +168,9 @@ export interface Tone {
   warm: number;
 }
 
-const DAY = { lit: [255, 254, 250] as Rgb, shade: [118, 128, 146] as Rgb, alpha: 0.5 };
+const DAY = { lit: [255, 254, 250] as Rgb, shade: [146, 156, 174] as Rgb, alpha: 0.6 };
 /** Lighter than the warmth it stands for: the village's hour tint multiplies over the clouds too. */
-const LOW_SUN = { lit: [255, 238, 200] as Rgb, shade: [40, 52, 156] as Rgb, alpha: 0.5 };
+const LOW_SUN = { lit: [255, 238, 200] as Rgb, shade: [40, 52, 156] as Rgb, alpha: 0.6 };
 const MOONLIT = { lit: [196, 194, 192] as Rgb, shade: [104, 104, 112] as Rgb, alpha: 0.16 };
 
 const mix = (a: Rgb, b: Rgb, t: number): Rgb => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
@@ -207,8 +207,8 @@ function feather(g: CanvasGradient, color: Rgb, alpha: number, from: number) {
 }
 
 /** The camera passes down through the cloud layer between these zooms, so a person looked at up close is never under one. */
-const CLOUDS_FULL_ZOOM = 0.8;
-const CLOUDS_GONE_ZOOM = 1.6;
+const CLOUDS_FULL_ZOOM = 1;
+const CLOUDS_GONE_ZOOM = 1.8;
 
 export function cloudVeil(zoom: number): number {
   const u = Math.max(0, Math.min(1, (zoom - CLOUDS_FULL_ZOOM) / (CLOUDS_GONE_ZOOM - CLOUDS_FULL_ZOOM)));
