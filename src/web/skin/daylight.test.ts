@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { clockTime, hourOf, lanternsLit, nightFinish, phaseAt, skyAt, timeOfHour, type Phase } from "./daylight";
+import { clockTime, dayGrade, hourOf, lanternsLit, nightFinish, phaseAt, skyAt, timeOfHour, vignetteAt, type Phase } from "./daylight";
 
 describe("daylight", () => {
   test("noon is plain daylight and midnight is full night", () => {
@@ -69,18 +69,51 @@ describe("nightFinish", () => {
     expect(nightFinish(skyAt(16).night)).toBeUndefined();
   });
 
-  test("at night, cools the sky's top, deepens the ground below it, hazes the glows and darkens the rim", () => {
+  test("at night, cools the sky's top, deepens the ground below it and hazes the glows", () => {
     const finish = nightFinish(skyAt(22.5).night)!;
     expect(alphaOf(finish.top)).toBeCloseTo(0.06);
     expect(alphaOf(finish.bottom)).toBeCloseTo(0.1);
     expect(finish.halo).toBeCloseTo(0.22);
-    expect(finish.vignette).toBeGreaterThan(0);
   });
 
   test("fades in with the dusk rather than switching on", () => {
     const strengths = [18, 19, 19.6, 20, 20.5].map((h) => nightFinish(skyAt(h).night)?.halo ?? 0);
     expect(strengths).toEqual([...strengths].sort((a, b) => a - b));
     for (let i = 1; i < strengths.length; i++) expect(strengths[i]! - strengths[i - 1]!).toBeLessThan(0.1);
+  });
+});
+
+describe("dayGrade", () => {
+  const alphaOf = (rgba: string) => Number(rgba.slice(rgba.lastIndexOf(",") + 1, -1));
+  const rgbOf = (rgba: string) => rgba.slice(rgba.indexOf("(") + 1, rgba.lastIndexOf(",")).split(",").map(Number);
+
+  test("by day, warms the top of the frame and cools the bottom", () => {
+    const grade = dayGrade(skyAt(12).night)!;
+    const [tr, , tb] = rgbOf(grade.top);
+    const [br, , bb] = rgbOf(grade.bottom);
+    expect(tr).toBeGreaterThan(tb!);
+    expect(bb).toBeGreaterThan(br!);
+    expect(alphaOf(grade.top)).toBeCloseTo(0.07);
+    expect(alphaOf(grade.bottom)).toBeCloseTo(0.06);
+  });
+
+  test("leaves the full night to the night finish", () => {
+    expect(dayGrade(skyAt(22.5).night)).toBeUndefined();
+  });
+
+  test("hands over to the night grade through the dusk rather than switching", () => {
+    const strengths = [18, 19, 19.6, 20].map((h) => alphaOf(dayGrade(skyAt(h).night)!.top));
+    expect(strengths).toEqual([...strengths].sort((a, b) => b - a));
+  });
+});
+
+describe("vignetteAt", () => {
+  test("darkens the rim by day as the prototype does", () => {
+    expect(vignetteAt(skyAt(12).night)).toBeCloseTo(0.42);
+  });
+
+  test("keeps the approved night rim", () => {
+    expect(vignetteAt(skyAt(22.5).night)).toBeCloseTo(0.22);
   });
 });
 
