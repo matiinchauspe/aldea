@@ -131,15 +131,17 @@ export function ambientPlan(input: AmbientInput): Ambient {
 
   const critters: Critter[] = [];
   let dog = false;
+  const free = (p: Pt) => !nearRoad(p, roads, 0.6 + HOME_PAD * 0.7) && !input.blocked?.some((b) => inside(p, { x0: b.x0 - PROP_MARGIN, y0: b.y0 - PROP_MARGIN, x1: b.x1 + PROP_MARGIN, y1: b.y1 + PROP_MARGIN }));
   for (const yard of input.yards) {
     const home: Pt = [yard.x + yard.w + 1.9, yard.y + yard.d * 0.5];
-    if (nearRoad(home, roads, 0.6 + HOME_PAD * 0.7) || input.blocked?.some((b) => inside(home, { x0: b.x0 - PROP_MARGIN, y0: b.y0 - PROP_MARGIN, x1: b.x1 + PROP_MARGIN, y1: b.y1 + PROP_MARGIN }))) continue;
+    if (!free(home)) continue;
     if (yard.grown && noise(yard.key * 1.3 + 4) < 0.55) {
       for (let i = 0; i < 2; i++) critters.push({ kind: "hen", hx: home[0], hy: home[1], reach: 0.6, seed: yard.key * 2 + i, color: HEN_COLORS[i]! });
     }
-    if (!dog && yard.hall) {
+    const kennel: Pt = [home[0] - 0.3, home[1] + 0.8];
+    if (!dog && yard.hall && free(kennel)) {
       dog = true;
-      critters.push({ kind: "dog", hx: home[0] - 0.3, hy: home[1] + 0.8, reach: 1.1, seed: yard.key, color: "#8a5a2e" });
+      critters.push({ kind: "dog", hx: kennel[0], hy: kennel[1], reach: 1.1, seed: yard.key, color: "#8a5a2e" });
     }
   }
   input.burrows.slice(0, 6).forEach(([x, y], i) => critters.push({ kind: "rabbit", hx: x + 0.7, hy: y + 0.5, reach: 0.9, seed: 50 + i, color: i % 2 ? "#a79a86" : "#8b7c68" }));
