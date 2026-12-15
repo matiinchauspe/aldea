@@ -3,7 +3,7 @@ import type { SessionState } from "../../model/sessionstate";
 import { contextBarOf, stateOf } from "../../model/states";
 import type { Plates } from "../usePlates";
 import type { Apprentice, Village, Workshop } from "../../model/village";
-import { ambientPlan, critterProps, drawBirds, drawCloudShadows, drawClouds, pierProps, type Ambient } from "./ambient";
+import { ambientPlan, butterfliesOf, critterProps, drawBirds, drawButterflies, drawCloudShadows, drawClouds, pierProps, type Ambient } from "./ambient";
 import { buildingDepth, colorOf, drawBuilding, outlineOf, windowGlows } from "./buildings";
 import { toScreen, type Camera, type Size } from "./camera";
 import { noise } from "./colors";
@@ -98,6 +98,8 @@ export interface Picks {
 const LOD_ZOOM = 0.3;
 
 const yardKeyOf = (w: Workshop) => `${w.project}|${w.plot.x}|${w.plot.y}|${w.tier}|${w.building}`;
+
+const butterflies = new WeakMap<Village, ReturnType<typeof butterfliesOf>>();
 
 let scenery: { key: string; plan: Scenery[]; ambient: Ambient; keepOff: ReturnType<typeof keepOffOf>; yards: Map<string, Prop[]>; taken: Foot[]; forge?: Prop[] } | undefined;
 
@@ -558,6 +560,10 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   for (const item of items) item.draw();
   drawClouds(ctx, scenery.ambient, seconds, radius, light.night, lod, visible);
   if (!lod) drawBirds(ctx, scenery.ambient, seconds, radius, light.night, visible);
+  if (!lod) {
+    if (!butterflies.has(village)) butterflies.set(village, butterfliesOf(village));
+    drawButterflies(ctx, butterflies.get(village)!, seconds, light.night, visible);
+  }
 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (light.tint !== "#ffffff") {
