@@ -1,4 +1,4 @@
-import { lerp, noise, type Rgb } from "./colors";
+import { lerp, noise, parseHex, type Rgb } from "./colors";
 import type { Light, Sun } from "./daylight";
 import { iso, type Pt } from "./iso";
 
@@ -178,19 +178,21 @@ export interface Tone {
   warm: number;
 }
 
-const DAY = { lit: [255, 254, 250] as Rgb, shade: [146, 156, 174] as Rgb, alpha: 0.6 };
-/** Lighter than the warmth it stands for: the village's hour tint multiplies over the clouds too. */
-const LOW_SUN = { lit: [255, 238, 200] as Rgb, shade: [40, 52, 156] as Rgb, alpha: 0.6 };
-const MOONLIT = { lit: [196, 194, 192] as Rgb, shade: [104, 104, 112] as Rgb, alpha: 0.16 };
+const DAY = { lit: [255, 255, 255] as Rgb, shade: [214, 220, 232] as Rgb, alpha: 0.48 };
+const LOW_SUN = { lit: [255, 216, 178] as Rgb, shade: [188, 178, 246] as Rgb };
+const MOONLIT = { lit: [196, 194, 192] as Rgb, shade: [104, 104, 112] as Rgb, alpha: 0.13 };
 
 const mix = (a: Rgb, b: Rgb, t: number): Rgb => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
+const times = (a: Rgb, b: Rgb): Rgb => [(a[0] * b[0]) / 255, (a[1] * b[1]) / 255, (a[2] * b[2]) / 255];
 
 /** The sun's shadow length stands in for its height: long at dawn and dusk, when the light goes warm. */
 export function cloudTone(light: Light): Tone {
   const length = Math.hypot(light.sun.dx, light.sun.dy);
   const warm = light.sun.strength > 0 ? Math.max(0, Math.min(1, (length - 0.55) / 1.0)) : 1 - light.night;
-  const lit = mix(mix(DAY.lit, LOW_SUN.lit, warm), MOONLIT.lit, light.night);
-  const shade = mix(mix(DAY.shade, LOW_SUN.shade, warm), MOONLIT.shade, light.night);
+  // Clouds paint after the village's hour tint, so they take only as much of it as the night has fallen.
+  const dusk = mix([255, 255, 255], parseHex(light.tint), light.night);
+  const lit = times(mix(mix(DAY.lit, LOW_SUN.lit, warm), MOONLIT.lit, light.night), dusk);
+  const shade = times(mix(mix(DAY.shade, LOW_SUN.shade, warm), MOONLIT.shade, light.night), dusk);
   return { lit, shade, alpha: lerp(DAY.alpha, MOONLIT.alpha, light.night), warm };
 }
 
@@ -225,49 +227,123 @@ export function cloudVeil(zoom: number): number {
   return 1 - u * u * (3 - 2 * u);
 }
 
+type Surface = Pick<HTMLCanvasElement, "width" | "height" | "getContext" | "addEventListener">;
+type Matrix = readonly [number, number, number, number, number, number];
+
+/**
+ * One canvas the cloud bodies paint into before they reach the screen, so their overlapping puffs
+ * settle into a single veil of one opacity instead of stacking into a wall. Created once and resized
+ * only with the view, never per layout or per frame. It is held at CSS pixels: the bodies are soft,
+ * and a second full-resolution buffer beside the ground bake is GPU memory the prototype ran out of.
+ */
+export class CloudLayer<S extends Surface = HTMLCanvasElement> {
+  private surface: S | undefined;
+  private lost = false;
+
+  constructor(private readonly create: () => S) {}
+
+  open(width: number, height: number): { surface: S; ctx: Ctx } | undefined {
+    const surface = (this.surface ??= this.make());
+    const ctx = surface.getContext("2d") as Ctx | null;
+    if (!ctx || this.lost || ctx.isContextLost?.()) return undefined;
+    const [w, h] = [Math.ceil(width), Math.ceil(height)];
+    if (surface.width !== w || surface.height !== h) {
+      surface.width = w;
+      surface.height = h;
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    return { surface, ctx };
+  }
+
+  private make(): S {
+    const surface = this.create();
+    surface.addEventListener("contextlost", (event) => {
+      event.preventDefault();
+      this.lost = true;
+    });
+    surface.addEventListener("contextrestored", () => {
+      this.lost = false;
+    });
+    return surface;
+  }
+}
+
+/** Within the layer the puffs are nearly opaque, which is what keeps a lit top crisp; the layer's own alpha makes the veil. */
+const PUFF_ALPHA = 0.6;
+const HUE_UNDER_LOW_SUN = 1.6;
+
+export interface Sky {
+  layer: CloudLayer;
+  /** The view in CSS pixels, and the world-to-CSS-pixel transform the bodies are placed with. */
+  width: number;
+  height: number;
+  world: Matrix;
+}
+
 /** Drawn over the whole world, roofs and people included, and under every label and plate. */
-export function drawCloudBodies(ctx: Ctx, clouds: readonly Cloud[], t: number, radius: number, light: Light, zoom: number, seen: (p: Pt) => boolean) {
+export function drawCloudBodies(ctx: Ctx, sky: Sky, clouds: readonly Cloud[], t: number, radius: number, light: Light, zoom: number, seen: (p: Pt) => boolean) {
   const veil = cloudVeil(zoom);
-  if (veil <= 0) return;
   const tone = cloudTone(light);
+  const cover = tone.alpha * veil;
+  if (cover < 0.02) return;
+  const placed = clouds.flatMap((cloud) => {
+    const at = cloudAt(cloud, t, radius);
+    const [px, gy] = iso(at.x, at.y);
+    const py = gy - cloud.altitude;
+    const shown = at.alpha > 0.02 && overlaps(seen, px - cloud.width * 0.75, py - cloud.height - cloud.width * 0.3, px + cloud.width * 0.75, py + cloud.width * 0.4);
+    return shown ? [{ cloud, px, py, a: PUFF_ALPHA * at.alpha }] : [];
+  });
+  if (placed.length === 0) return;
+  const open = sky.layer.open(sky.width, sky.height);
+  if (!open) return;
+  const layer = open.ctx;
+  layer.setTransform(...sky.world);
   const warm = tone.warm;
   const [lx, ly] = towardSun(light.sun, warm);
-  for (const cloud of clouds) {
-    const at = cloudAt(cloud, t, radius);
-    const [gx, gy] = iso(at.x, at.y);
-    const px = gx;
-    const py = gy - cloud.altitude;
-    if (!overlaps(seen, px - cloud.width * 0.75, py - cloud.height - cloud.width * 0.3, px + cloud.width * 0.75, py + cloud.width * 0.4)) continue;
-    const a = tone.alpha * at.alpha * veil;
-    if (a < 0.02) continue;
+  for (const { cloud, px, py, a } of placed) {
     for (const puff of cloud.puffs) {
       const lift = puff.h / cloud.height;
       // A puff facing away from the sun sits in its neighbours' shade, as much as height lifts it into the light.
       const facing = (puff.dx * lx + (puff.dy - puff.h) * ly) / (cloud.width * 0.5);
-      const sunlit = Math.max(0.05, Math.min(1, 0.12 + lift * 0.8 + facing * (0.55 + warm * 0.35)));
+      // A low sun lights the towers from the side and leaves the base in the sky's cool shade.
+      const sunlit = Math.max(0.05, Math.min(1, 0.12 + lift * 0.8 + facing * (0.55 + warm * 0.35) * lerp(1, lift, warm)));
       const r = puff.r;
-      ctx.save();
-      ctx.translate(px + puff.dx, py + puff.dy - puff.h);
-      ctx.scale(1, puff.flat);
+      layer.save();
+      layer.translate(px + puff.dx, py + puff.dy - puff.h);
+      layer.scale(1, puff.flat);
       // The lit cap sits sunward, so a nearer puff leaves its shaded flank as a crevice on the one behind.
-      const body = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
-      const under = mix(tone.shade, tone.lit, 0.12 + lift * 0.42);
+      const body = layer.createRadialGradient(0, 0, 0, 0, 0, r);
+      const u = Math.max(0, Math.min(1, (lift - 0.2) / 0.5));
+      const under = mix(tone.shade, tone.lit, u * u * (3 - 2 * u));
       // Real cumulus are crisp on top and ragged underneath, so the low puffs feather out further.
       const edge = 0.5 + lift * 0.42;
       feather(body, under, a, edge);
-      ctx.fillStyle = body;
-      ctx.beginPath();
-      ctx.arc(0, 0, r, 0, Math.PI * 2);
-      ctx.fill();
+      layer.fillStyle = body;
+      layer.beginPath();
+      layer.arc(0, 0, r, 0, Math.PI * 2);
+      layer.fill();
       const ox = lx * r * 0.34;
       const oy = (ly * r * 0.34) / puff.flat;
-      const cap = ctx.createRadialGradient(ox, oy, 0, ox, oy, r * 0.86);
+      const cap = layer.createRadialGradient(ox, oy, 0, ox, oy, r * 0.86);
       feather(cap, tone.lit, Math.min(1, a * sunlit * 1.6), 0.2);
-      ctx.fillStyle = cap;
-      ctx.beginPath();
-      ctx.arc(ox, oy, r * 0.86, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+      layer.fillStyle = cap;
+      layer.beginPath();
+      layer.arc(ox, oy, r * 0.86, 0, Math.PI * 2);
+      layer.fill();
+      layer.restore();
     }
   }
+  ctx.save();
+  const hue = cover * warm * HUE_UNDER_LOW_SUN;
+  if (hue > 0.02) {
+    // Half the village shows through the veil, and at dusk that half is olive: lending it the cloud's hue first keeps the veil peach and lavender rather than khaki.
+    ctx.globalCompositeOperation = "color";
+    ctx.globalAlpha = hue;
+    ctx.drawImage(open.surface, 0, 0, sky.width, sky.height);
+    ctx.globalCompositeOperation = "source-over";
+  }
+  ctx.globalAlpha = cover;
+  ctx.drawImage(open.surface, 0, 0, sky.width, sky.height);
+  ctx.restore();
 }

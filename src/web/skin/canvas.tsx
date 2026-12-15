@@ -3,6 +3,7 @@ import { t, type Lang } from "../../i18n";
 import type { Apprentice, Village, Workshop } from "../../model/village";
 import { clampCamera, fitCamera, minZoom, openingCamera, panBy, zoomAt, type Camera, type Size } from "./camera";
 import { hourOf, skyAt } from "./daylight";
+import { CloudLayer } from "./clouds";
 import { GroundBake } from "./ground";
 import { apprenticeSpots, destinationOf, entrance, footprintOf, islandBounds, islandRadius } from "./layout";
 import { colorOf } from "./buildings";
@@ -107,6 +108,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
     reduced: false,
   });
   const bake = useRef<GroundBake>(undefined);
+  const clouds = useRef<CloudLayer>(undefined);
   const callbacks = useRef({ onSelect, onSelectWorkshop });
   callbacks.current = { onSelect, onSelectWorkshop };
   const drag = useRef<{ x: number; y: number; moved: boolean } | undefined>(undefined);
@@ -153,6 +155,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
     if (!canvas) return;
     const state = live.current;
     bake.current ??= new GroundBake(() => document.createElement("canvas"));
+    clouds.current ??= new CloudLayer(() => document.createElement("canvas"));
 
     const render = () => {
       state.frame = 0;
@@ -215,6 +218,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
           camera,
           light: skyAt(state.hour ?? hourOf(new Date())),
           bake: bake.current!,
+          clouds: clouds.current!,
           insets: insetsFor(size, chromeOver(canvas)),
           labels: {
             square: t(state.lang, "townSquare"),

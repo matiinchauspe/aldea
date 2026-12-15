@@ -4,6 +4,7 @@ import { buildVillage } from "../../model/village";
 import * as ambient from "./ambient";
 import * as buildings from "./buildings";
 import * as clouds from "./clouds";
+import { CloudLayer } from "./clouds";
 import { skyAt } from "./daylight";
 import { GroundBake } from "./ground";
 import { overlap } from "./declutter";
@@ -15,6 +16,7 @@ interface Op {
   name: string;
   scale: number;
   text?: string;
+  blend?: unknown;
 }
 
 const multiply = (m: Matrix, n: Matrix): Matrix => [
@@ -50,7 +52,7 @@ function recorder() {
     get(target, key) {
       if (typeof key === "string" && key in methods) return methods[key];
       if (typeof key === "string" && DRAWS.has(key)) {
-        return (...args: unknown[]) => ops.push({ name: key, scale: Math.hypot(m[0], m[1]), text: key.endsWith("Text") ? String(args[0]) : undefined });
+        return (...args: unknown[]) => ops.push({ name: key, scale: Math.hypot(m[0], m[1]), text: key.endsWith("Text") ? String(args[0]) : undefined, blend: target.globalCompositeOperation });
       }
       if (key in target) return target[key];
       return () => {};
@@ -90,6 +92,7 @@ function draw(zoom: number, hour = 12, from: typeof village = village) {
     camera: { x: 0, y: 0, zoom },
     light: skyAt(hour),
     bake,
+    clouds: new CloudLayer(() => ({ width: 0, height: 0, getContext: () => null, addEventListener() {} }) as unknown as HTMLCanvasElement),
     labels,
   });
   return { ops, picks };
@@ -116,6 +119,21 @@ describe("cloud bodies sit above the world, under the labels", () => {
     expect(firstLabel).toBeGreaterThan(veil);
     for (const op of ops.slice(veil + 1)) expect(op.scale).toBeCloseTo(DPR);
   });
+
+  test("they are lit by the low sun, not dimmed by the village's dusk tint, which paints before them", () => {
+    const bodies = spyOn(clouds, "drawCloudBodies").mockImplementation((ctx) => ctx.fillText("CLOUDS", 0, 0));
+    let ops: Op[];
+    try {
+      ops = draw(0.78, 18.6).ops;
+    } finally {
+      bodies.mockRestore();
+    }
+    const veil = ops.findIndex((op) => op.text === "CLOUDS");
+    const tint = ops.findIndex((op) => op.blend === "multiply");
+    expect(tint).toBeGreaterThan(0);
+    expect(veil).toBeGreaterThan(tint);
+    expect(ops.slice(veil + 1).some((op) => op.blend === "multiply")).toBe(false);
+  });
 });
 
 describe("labels sit on the screen, not in the world", () => {
@@ -138,15 +156,17 @@ describe("labels sit on the screen, not in the world", () => {
 describe("ambient life allocates nothing per frame", () => {
   test("drawing at different times never asks for another canvas", () => {
     let made = 0;
-    const bake = new GroundBake(() => {
+    const canvas = () => {
       made++;
-      return { width: 0, height: 0, getContext: () => null, addEventListener() {} } as unknown as HTMLCanvasElement;
-    });
+      return { width: 0, height: 0, getContext: () => recorder().ctx, addEventListener() {} } as unknown as HTMLCanvasElement;
+    };
+    const bake = new GroundBake(canvas);
+    const layer = new CloudLayer(canvas);
     for (const now of [0, 4000, 9000, 70000]) {
       const { ctx } = recorder();
-      drawVillage(ctx, village, { open: new Map(), now }, { size: { width: 1440, height: 900 }, dpr: DPR, camera: { x: 0, y: 0, zoom: 1 }, light: skyAt(12), bake, labels });
+      drawVillage(ctx, village, { open: new Map(), now }, { size: { width: 1440, height: 900 }, dpr: DPR, camera: { x: 0, y: 0, zoom: 1 }, light: skyAt(12), bake, clouds: layer, labels });
     }
-    expect(made).toBeLessThanOrEqual(1);
+    expect(made).toBeLessThanOrEqual(2);
   });
 });
 
