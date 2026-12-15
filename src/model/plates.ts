@@ -7,6 +7,8 @@ export interface PlateFacts {
   /** The sheet's `tickets` value, absent when the sheet names none. */
   source?: string;
   tickets?: number;
+  /** One entry per open ticket, true where it is AFK. */
+  board?: boolean[];
   pulls: { number: number; checks: ChecksState }[];
 }
 
