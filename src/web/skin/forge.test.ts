@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { buildVillage, forgePlot, NO_SOURCES, ringPlot, slotPlot, type SlotBook, type Village, type Workshop } from "../../model/village";
-import { forgeHits, instrumentOf } from "./forge";
+import { forgeHits, HEARTH, instrumentOf } from "./forge";
 import { iso } from "./iso";
 import { apprenticeSpots, FORGE_BODY, FORGE_DOOR, FORGE_YARD, forgeBay, forgeMembers, forgeStandingSpot, footprintOf, leanToAt, SQUARE_HALF } from "./layout";
 import { pick } from "./pick";
@@ -179,6 +179,12 @@ describe("furnishing the Forge", () => {
         for (const person of [0, 1]) expect(Math.abs(forgeStandingSpot(i, count, person).y - at.y)).toBeGreaterThan(0.55);
       }
     }
+  });
+
+  test("the hearth is the building's own, at the nave's centre facing the door", () => {
+    expect(HEARTH.y).toBeCloseTo(FORGE_DOOR.y);
+    expect(HEARTH.x).toBeGreaterThan(FORGE_BODY.x + FORGE_BODY.w / 2);
+    expect(HEARTH.x + 0.65).toBeLessThan(front);
   });
 
   test("four tools keep the prototype's lean-to spot", () => {

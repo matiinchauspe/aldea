@@ -9,7 +9,7 @@ import { toScreen, type Camera, type Size } from "./camera";
 import { CloudLayer, drawCloudBodies, drawCloudShadows } from "./clouds";
 import { noise } from "./colors";
 import { lanternsLit, nightFinish, type Light } from "./daylight";
-import { drawForge, drawLeanTo, drawPlaque, FORGE_CHIMNEYS, forgeDepth, forgeGlows, forgeHits, leanToDepth, plaqueAt, plaqueBox, plaqueDepth, stationGlows } from "./forge";
+import { drawForge, drawLeanTo, drawPlaque, FORGE_CHIMNEYS, forgeDepth, forgeGlows, forgeHits, hearthGlow, leanToDepth, plaqueAt, plaqueBox, plaqueDepth, stationGlows } from "./forge";
 import { groundFrame, type GroundBake } from "./ground";
 import { iso, TH, TW, type Pt } from "./iso";
 import { HALO, lamplight } from "./lamplight";
@@ -495,7 +495,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
 
   const buildings: BuildingHit[] = [];
   const forgeCrew = forgeMembers(village.workshops);
-  const glows: { at: Pt; radius: number }[] = [];
+  const glows: { at: Pt; radius: number; haze?: false }[] = [];
   const asScreen = (p: Pt) => toScreen(camera, p, size);
   /** A crowd folded into its workshop's plate, by project, or `FORGE_CROWD` for the plaque. */
   const crowdAt = new Map<string, number>();
@@ -589,8 +589,9 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
         draw: () => {
           drawForge(ctx, forgeCrew, { open, lit, lod, working, seconds: flame, hover: state.hover, selected: state.selected });
           for (const hit of forgeHits(forgeCrew, open)) buildings.push({ ...hit, outline: hit.outline.map(asScreen), reach: hit.reach.map(asScreen) });
-          if (lit) for (const at of forgeGlows(forgeCrew)) glows.push({ at, radius: 40 });
-          if (lit && open > 0.5) for (const at of stationGlows(forgeCrew, working)) glows.push({ at, radius: 60 });
+          // Open, the door and window glows hang over the cut-away walls and their haze washes the floor pale.
+          if (lit && open < 0.01) for (const at of forgeGlows(forgeCrew)) glows.push({ at, radius: 40 });
+          if (lit && open > 0.01) for (const at of [hearthGlow, ...stationGlows(forgeCrew, working)]) glows.push({ at, radius: at === hearthGlow ? 70 : 36, haze: false });
         },
       });
       const leanTo = leanToAt(forgeCrew.length);
@@ -753,7 +754,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
       ctx.restore();
     };
     // A lantern hazes from its ground pool only: hazing its head too washes the dense square out at close zoom.
-    for (const { at, radius: r } of glows) spot(at, r, 0.34 * n, "255,190,100", 1, true);
+    for (const { at, radius: r, haze } of glows) spot(at, r, 0.34 * n, "255,190,100", 1, haze ?? true);
     for (const f of bugs) spot(iso(f.x, f.y, f.z), 12, 0.5 * f.k * n, "200,255,120");
     const { pool, head } = lamplight(n);
     for (const post of postsOf(village)) {

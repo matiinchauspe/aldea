@@ -167,11 +167,68 @@ function engraver(ctx: Ctx, ax: number, ay: number) {
   ellipse(ctx, flame[0], flame[1], 1.8, 3, "#ffcf5a");
 }
 
+/** The prototype's sizes read as dark specks on the wider bays here, so each instrument is drawn larger about its foot. */
+const INSTRUMENT_SCALE = 1.6;
+
 function instrument(ctx: Ctx, kind: Instrument, ax: number, ay: number, hot: boolean, t: number) {
+  const [fx, fy] = iso(ax, ay);
+  ctx.save();
+  ctx.translate(fx, fy);
+  ctx.scale(INSTRUMENT_SCALE, INSTRUMENT_SCALE);
+  ctx.translate(-fx, -fy);
   if (kind === "vise") vise(ctx, ax, ay);
   else if (kind === "crucible") crucible(ctx, ax, ay, hot, t);
   else if (kind === "engraver") engraver(ctx, ax, ay);
   else anvil(ctx, ax, ay, hot, t);
+  ctx.restore();
+}
+
+/** The Forge's own fire, at the nave's centre facing the door; it burns whether or not anyone is working. */
+export const HEARTH = { x: FORGE_BODY.x + 3.2, y: FORGE_BODY.y + FORGE_BODY.d / 2 };
+const TROUGH = { x: HEARTH.x, y: HEARTH.y + 1.05 };
+export const hearthGlow = iso(HEARTH.x, HEARTH.y, 17);
+
+/** Its hood fades as the Forge opens, like the lean-to's roof, or it would hide the bay behind it. */
+function hearth(ctx: Ctx, t: number, open: number) {
+  const { x: ax, y: ay } = HEARTH;
+  solid(ctx, ax - 0.65, ay - 0.6, 0, 1.3, 1.2, 17, "#8c4b36");
+  ctx.strokeStyle = "rgba(0,0,0,.2)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let v = 5; v < 17; v += 5) {
+    seg(ctx, iso(ax - 0.65, ay + 0.6, v), iso(ax + 0.65, ay + 0.6, v));
+    seg(ctx, iso(ax + 0.65, ay - 0.6, v), iso(ax + 0.65, ay + 0.6, v));
+  }
+  ctx.stroke();
+  const [cx, cy] = iso(ax, ay, 17);
+  const coals = ctx.createRadialGradient(cx, cy, 2, cx, cy, 30);
+  coals.addColorStop(0, `rgba(255,${200 + Math.floor(Math.sin(t * 12) * 30)},80,.95)`);
+  coals.addColorStop(0.6, "rgba(220,70,20,.9)");
+  coals.addColorStop(1, "rgba(60,20,10,.9)");
+  fp(ctx, [iso(ax - 0.5, ay - 0.45, 17.1), iso(ax + 0.5, ay - 0.45, 17.1), iso(ax + 0.5, ay + 0.45, 17.1), iso(ax - 0.5, ay + 0.45, 17.1)], coals);
+  for (let i = 0; i < 4; i++) {
+    const fx = cx - 14 + i * 9;
+    const h = 10 + Math.sin(t * 13 + i * 1.7) * 4;
+    ctx.beginPath();
+    ctx.moveTo(fx - 4, cy + 2);
+    ctx.quadraticCurveTo(fx - 2, cy - h * 0.6, fx + Math.sin(t * 9 + i) * 2, cy - h);
+    ctx.quadraticCurveTo(fx + 3, cy - h * 0.5, fx + 4, cy + 2);
+    ctx.fillStyle = i % 2 ? "rgba(255,215,90,.9)" : "rgba(255,120,30,.85)";
+    ctx.fill();
+  }
+  const hz = 40;
+  ctx.save();
+  ctx.globalAlpha = 1 - open * 0.75;
+  fp(ctx, [iso(ax - 0.6, ay + 0.55, hz), iso(ax + 0.6, ay + 0.55, hz), iso(ax + 0.3, ay + 0.3, hz + 16), iso(ax - 0.3, ay + 0.3, hz + 16)], "#5b4a40", "rgba(0,0,0,.3)");
+  fp(ctx, [iso(ax + 0.6, ay - 0.55, hz), iso(ax + 0.6, ay + 0.55, hz), iso(ax + 0.3, ay + 0.3, hz + 16), iso(ax + 0.3, ay - 0.3, hz + 16)], "#463830", "rgba(0,0,0,.3)");
+  solid(ctx, ax - 0.3, ay - 0.3, hz + 16, 0.6, 0.6, FORGE_BODY.H - hz - 16, "#5b4a40");
+  ctx.restore();
+}
+
+function trough(ctx: Ctx) {
+  const { x: px, y: py } = TROUGH;
+  solid(ctx, px - 0.25, py - 0.4, 0, 0.5, 0.8, 9, "#6b4a2b");
+  fp(ctx, [iso(px - 0.2, py - 0.35, 9), iso(px + 0.2, py - 0.35, 9), iso(px + 0.2, py + 0.35, 9), iso(px - 0.2, py + 0.35, 9)], "#3e6f92");
 }
 
 function toolRack(ctx: Ctx, v: number) {
@@ -221,14 +278,21 @@ function interior(ctx: Ctx, members: readonly Workshop[], look: ForgeLook) {
     const v = bayMiddle(i, members.length);
     if (!look.lod) toolRack(ctx, v);
     if (i > 0) divider(ctx, y0);
-    fp(ctx, [iso(STATION_X - 0.6, v - 0.9), iso(STATION_X + 0.6, v - 0.9), iso(STATION_X + 0.6, v + 0.9), iso(STATION_X - 0.6, v + 0.9)], rgba(colorOf(member), 0.3), "rgba(240,200,120,.3)", 1);
+    fp(ctx, [iso(STATION_X - 0.85, v - 1.05), iso(STATION_X + 0.85, v - 1.05), iso(STATION_X + 0.85, v + 1.05), iso(STATION_X - 0.85, v + 1.05)], rgba(colorOf(member), 0.3), "rgba(240,200,120,.3)", 1);
   });
-  members.forEach((member, i) => {
+  const pieces = members.map((member, i) => {
     const v = bayMiddle(i, members.length);
     const hot = look.working.has(member.project);
-    if (hot) workGlow(ctx, STATION_X, v);
-    instrument(ctx, instrumentOf(member), STATION_X, v, hot, look.seconds);
+    return {
+      depth: STATION_X + v,
+      draw: () => {
+        if (hot) workGlow(ctx, STATION_X, v);
+        instrument(ctx, instrumentOf(member), STATION_X, v, hot, look.seconds);
+      },
+    };
   });
+  pieces.push({ depth: HEARTH.x + HEARTH.y, draw: () => hearth(ctx, look.seconds, look.open) }, { depth: TROUGH.x + TROUGH.y, draw: () => trough(ctx) });
+  pieces.sort((a, b) => a.depth - b.depth).forEach((piece) => piece.draw());
 }
 
 function crown(ctx: Ctx, members: readonly Workshop[], lod: boolean) {
