@@ -21,7 +21,7 @@ function Cells({ track }: { track: ContextTrack }) {
   );
 }
 
-/** Placed after it is measured and before it paints, so it never shows a frame past the edge. */
+/** Its own size decides where it fits, so it is measured and placed before the browser paints it. */
 export function HoverTip({ tip, at, view }: { tip: Tip; at: { x: number; y: number }; view: { width: number; height: number } }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
