@@ -41,21 +41,15 @@ function blocked(at: Plot, band: number): boolean {
   return false;
 }
 
-/** The Forge's yard leaves no room between its buildings, so its pockets ring the yard, and the plots in it reach them. */
+/** North and south of the Forge, never behind it: the Forge draws on one depth key, so a pocket behind its back wall would paint over its roof. */
 const FORGE_POCKETS: Pocket[] = (
   [
-    ["grove", -11.9, -13],
-    ["outcrop", -11.9, -9.5],
-    ["pond", -11.9, -6],
-    ["outcrop", 11.9, -13],
-    ["pond", 11.9, -9.5],
-    ["grove", 11.9, -6],
-    ["pond", -4, -17.6],
-    ["grove", 0, -17.6],
-    ["outcrop", 4, -17.6],
-    ["grove", -6.5, -4.2],
-    ["outcrop", 0, -4.2],
-    ["pond", 6.5, -4.2],
+    ["grove", -9, -7.6],
+    ["outcrop", -6.5, -7.6],
+    ["pond", -4, -7.6],
+    ["grove", -9, 7.6],
+    ["outcrop", -6.5, 7.6],
+    ["pond", -4, 7.6],
   ] as const
 ).map(([kind, x, y], i) => ({ id: `f.${i}`, kind, at: { x, y } }));
 
