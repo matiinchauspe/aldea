@@ -151,6 +151,17 @@ export function forgeStandingSpot(index: number, count: number, person: number):
   return { x: front + Math.floor(person / 2) * 0.6 + (person % 2) * 0.3, y: (bay.y0 + bay.y1) / 2 - 0.3 + (person % 2) * 0.6 };
 }
 
+const LEAN_TO_HOME = FORGE_BODY.y + 2.6;
+
+/** Off the door's frontage and between two bays' queues, so nobody stands inside the outdoor anvil. */
+export function leanToAt(count: number): { x: number; y: number } {
+  const queues = Array.from({ length: count }, (_, i) => [0, 1].map((p) => forgeStandingSpot(i, count, p).y)).flat();
+  const edges = Array.from({ length: count }, (_, i) => forgeBay(i, count).y1);
+  const clear = (y: number) => Math.abs(y - FORGE_DOOR.y) > 2.5 && queues.every((q) => Math.abs(q - y) > 0.55);
+  const y = [LEAN_TO_HOME, ...edges].filter(clear).sort((a, b) => Math.abs(a - LEAN_TO_HOME) - Math.abs(b - LEAN_TO_HOME))[0] ?? LEAN_TO_HOME;
+  return { x: FORGE_DOOR.x + 1.35, y };
+}
+
 export const OUTSKIRTS_HALF = 4;
 
 const ISLAND_MARGIN = 12;
