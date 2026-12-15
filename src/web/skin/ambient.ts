@@ -63,6 +63,8 @@ export interface AmbientInput {
   burrows: readonly Pt[];
   ponds: readonly Pocket[];
   overflowPond: Pocket;
+  /** Ground props cover, so a home never lands under a barrel or a cart. */
+  blocked?: readonly Box[];
 }
 
 function distToSegment(p: Pt, a: Pt, b: Pt): number {
@@ -110,6 +112,8 @@ export function pierFor(pond: Pocket, long: boolean, roads: readonly Road[], cle
 
 const HEN_COLORS = ["#f4efe4", "#c98a4a"];
 const HOME_PAD = 0.9;
+/** A hen pecks at its home, so the home keeps a hand of clear ground from any prop. */
+const PROP_MARGIN = 0.15;
 
 export function ambientPlan(input: AmbientInput): Ambient {
   const { radius, roads, clear } = input;
@@ -129,7 +133,7 @@ export function ambientPlan(input: AmbientInput): Ambient {
   let dog = false;
   for (const yard of input.yards) {
     const home: Pt = [yard.x + yard.w + 1.9, yard.y + yard.d * 0.5];
-    if (nearRoad(home, roads, 0.6 + HOME_PAD * 0.7)) continue;
+    if (nearRoad(home, roads, 0.6 + HOME_PAD * 0.7) || input.blocked?.some((b) => inside(home, { x0: b.x0 - PROP_MARGIN, y0: b.y0 - PROP_MARGIN, x1: b.x1 + PROP_MARGIN, y1: b.y1 + PROP_MARGIN }))) continue;
     if (yard.grown && noise(yard.key * 1.3 + 4) < 0.55) {
       for (let i = 0; i < 2; i++) critters.push({ kind: "hen", hx: home[0], hy: home[1], reach: 0.6, seed: yard.key * 2 + i, color: HEN_COLORS[i]! });
     }

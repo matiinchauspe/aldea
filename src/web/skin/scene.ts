@@ -19,7 +19,7 @@ import {
   islandBounds,
   islandRadius,
   keepClear,
-  lanterns,
+  styleFor,
   OUTSKIRTS_HALF,
   SQUARE_HALF,
   apprenticeSpots,
@@ -34,8 +34,10 @@ import { modeOf, poseOf, type Dir } from "./pose";
 import { arrange, RANK, type Box, type Plate } from "./declutter";
 import { edgeArrows, type Arrow, type Insets, type Target } from "./edge";
 import { clusterBox, drawArrow, drawCluster, drawTag, drawWorkshopPlate, NEEDS_YOU, PLACE_LABEL, tagBox, workshopBox } from "./plates";
-import { campProps, drawClearing, forgeProps, sceneryPlan, sceneryProp, yardProps, type Prop, type Scenery } from "./props";
-import { roadsOf, type Spot } from "./roads";
+import { campProps, drawClearing, forgeProps, sceneryPlan, sceneryProp, yardProps, type Foot, type Prop, type Scenery } from "./props";
+import { keepOffOf, postsOf, roadsOf, type Spot } from "./roads";
+import { OVEN, ovenMouth, plazaProps } from "./plaza";
+import { chimneyMouth, drawSmoke } from "./smoke";
 import { drawShadows, type Caster } from "./shadows";
 import { drawOwnerLine, drawOwnerYard, ownerOf } from "./owner";
 import { drawSurface, type Viewport } from "./surface";
@@ -95,7 +97,9 @@ export interface Picks {
 
 const LOD_ZOOM = 0.3;
 
-let scenery: { key: string; plan: Scenery[]; ambient: Ambient } | undefined;
+const yardKeyOf = (w: Workshop) => `${w.project}|${w.plot.x}|${w.plot.y}|${w.tier}|${w.building}`;
+
+let scenery: { key: string; plan: Scenery[]; ambient: Ambient; keepOff: ReturnType<typeof keepOffOf>; yards: Map<string, Prop[]>; taken: Foot[]; forge?: Prop[] } | undefined;
 
 const STARS = Array.from({ length: 170 }, (_, i) => [noise(i * 3.1 + 1), noise(i * 7.7 + 2), 0.5 + noise(i * 1.3) * 1.3] as const);
 
@@ -127,43 +131,6 @@ function label(ctx: Ctx, text: string, cx: number, top: number, bg: string, fg: 
 function drawFlatGround(ctx: Ctx, village: Village, at: Viewport, lod: boolean) {
   drawSurface(ctx, village, at, lod);
   drawClearing(ctx, village.outskirts, OUTSKIRTS_HALF);
-}
-
-function drawMarket(ctx: Ctx) {
-  const [mx, my] = iso(MARKET.x, MARKET.y);
-  ctx.beginPath();
-  ctx.ellipse(mx, my, 34, 15, 0, 0, Math.PI * 2);
-  ctx.fillStyle = "rgba(0,0,0,.2)";
-  ctx.fill();
-  ctx.fillStyle = "#7a5232";
-  for (const sx of [-24, 24]) ctx.fillRect(mx + sx - 2, my - 34, 4, 34);
-  ctx.fillStyle = "#a07a4b";
-  ctx.fillRect(mx - 24, my - 14, 48, 8);
-  const stripes = 6;
-  for (let i = 0; i < stripes; i++) {
-    ctx.fillStyle = i % 2 ? "#f3ead9" : "#c0392b";
-    ctx.beginPath();
-    ctx.moveTo(mx - 30 + (i * 60) / stripes, my - 44);
-    ctx.lineTo(mx - 30 + ((i + 1) * 60) / stripes, my - 44);
-    ctx.lineTo(mx - 27 + ((i + 1) * 54) / stripes, my - 32);
-    ctx.lineTo(mx - 27 + (i * 54) / stripes, my - 32);
-    ctx.closePath();
-    ctx.fill();
-  }
-}
-
-function drawFountain(ctx: Ctx) {
-  const [fx, fy] = iso(0, 0);
-  ctx.beginPath();
-  ctx.ellipse(fx, fy, 30, 15, 0, 0, Math.PI * 2);
-  ctx.fillStyle = "#8d8470";
-  ctx.fill();
-  ctx.beginPath();
-  ctx.ellipse(fx, fy - 2, 24, 11, 0, 0, Math.PI * 2);
-  ctx.fillStyle = "#6fb4d8";
-  ctx.fill();
-  ctx.fillStyle = "#cfeaf6";
-  ctx.fillRect(fx - 2, fy - 18, 4, 16);
 }
 
 function drawLantern(ctx: Ctx, at: { x: number; y: number }, lit: boolean) {
@@ -336,16 +303,31 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     const yards = village.workshops
       .filter((w) => !w.inForge)
       .map((w) => ({ ...footprintOf(w), hall: w.tier === "hall", grown: w.tier !== "cabin", key: w.plot.x * 1.7 + w.plot.y }));
-    const ambient = ambientPlan({
-      radius,
-      roads,
-      clear: keepClear(village),
-      yards,
-      burrows: plan.filter((s) => s.kind === "bush").map((s): Pt => [s.x, s.y]),
-      ponds: pocketsFor(village.rings).filter((p) => p.kind === "pond"),
-      overflowPond: overflowFor("pond", village.rings),
-    });
-    scenery = { key, plan, ambient };
+    const keepOff = keepOffOf(village);
+    const yardsByKey = new Map<string, Prop[]>();
+    const ambientOf = (blocked: Foot[]) =>
+      ambientPlan({
+        blocked,
+        radius,
+        roads,
+        clear: keepClear(village),
+        yards,
+        burrows: plan.filter((s) => s.kind === "bush").map((s): Pt => [s.x, s.y]),
+        ponds: pocketsFor(village.rings).filter((p) => p.kind === "pond"),
+        overflowPond: overflowFor("pond", village.rings),
+      });
+    // Piers do not depend on the props, so planning them first lets the yards keep off them.
+    const taken: Foot[] = plazaProps(0).flatMap((p) => (p.foot ? [p.foot] : []));
+    for (const pier of ambientOf([]).piers) taken.push({ x0: Math.min(pier.x0, pier.x1), x1: Math.max(pier.x0, pier.x1), y0: Math.min(pier.y0, pier.y1), y1: Math.max(pier.y0, pier.y1) });
+    const blocked = village.workshops
+      .filter((w) => !w.inForge)
+      .flatMap((w) => {
+        const props = yardProps(w, keepOff, taken);
+        yardsByKey.set(yardKeyOf(w), props);
+        return props.flatMap((p) => (p.foot ? [p.foot] : []));
+      });
+    const ambient = ambientOf(blocked);
+    scenery = { key, plan, ambient, keepOff, yards: yardsByKey, taken };
   }
   const surface = view.bake.ensure(key, (g) => paintGround(g, frame, radius, village));
   if (surface) {
@@ -365,13 +347,11 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
 
   type Item = { depth: number; draw: () => void; plate?: () => Plate | undefined };
   const items: Item[] = [];
-  for (const post of lanterns(village)) {
+  for (const post of postsOf(village)) {
     if (!visible(iso(post.x, post.y))) continue;
     items.push({ depth: post.x + post.y, draw: () => drawLantern(ctx, post, lit) });
     if (!lod) casters.push({ kind: "blob", x: post.x, y: post.y, reach: 0.95, half: 1.6 });
   }
-  items.push({ depth: 0.3, draw: () => drawFountain(ctx) });
-  items.push({ depth: MARKET.x + MARKET.y, draw: () => drawMarket(ctx) });
   items.push({ depth: gate.x + gate.y, draw: () => drawSign(ctx, gate, view.labels, Math.min(3, Math.max(0.75, 1 / zoom))) });
 
   const buildings: BuildingHit[] = [];
@@ -421,14 +401,31 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   };
   for (const workshop of village.workshops) {
     const f = footprintOf(workshop);
-    if (!workshop.inForge && visible(iso(f.x + f.w / 2, f.y + f.d / 2))) yardProps(workshop).forEach(stand);
+    if (workshop.inForge || !visible(iso(f.x + f.w / 2, f.y + f.d / 2))) continue;
+    scenery.yards.get(yardKeyOf(workshop))?.forEach(stand);
+    if (lod || styleFor(workshop).kind === "hall") continue;
+    const crew = village.apprentices.filter((a) => a.place === "workshop" && a.project === workshop.project).length;
+    const mouth = chimneyMouth(f, f.x + f.w * 0.78, f.y + f.d * 0.3);
+    items.push({ depth: buildingDepth(workshop) + 0.5, draw: () => drawSmoke(ctx, mouth, now, f.x * 0.37 + f.y * 0.11, crew > 0 ? 8 : 5, false, lit ? light.night : 0) });
+  }
+  plazaProps(now).forEach(stand);
+  if (!lod) {
+    const mouth = ovenMouth();
+    items.push({ depth: OVEN.x + OVEN.y + OVEN.d + 0.5, draw: () => drawSmoke(ctx, mouth, now, 0.43, 7, false, lit ? light.night : 0) });
+    if (lit) glows.push({ at: iso(OVEN.x + OVEN.w * 0.4, OVEN.y + OVEN.d, 5), radius: 46 });
   }
   if (forgeCrew.length > 0) {
     const open = Math.max(...forgeCrew.map((m) => state.open.get(m.project) ?? 0));
     const { x, y, w, d } = FORGE_BODY;
     const near = [iso(x, y), iso(x + w, y), iso(x, y + d), iso(x + w, y + d)];
     if (near.some(visible) || (near[0]![0] < view0.x0 && near[1]![0] > view0.x1)) {
-      forgeProps().forEach(stand);
+      (scenery.forge ??= forgeProps(scenery.keepOff, scenery.taken)).forEach(stand);
+      if (!lod) {
+        for (const cx of [x + 3, x + w - 3]) {
+          const mouth = chimneyMouth(FORGE_BODY, cx, y + d * 0.3);
+          items.push({ depth: forgeDepth + 0.5, draw: () => drawSmoke(ctx, mouth, now, cx * 0.21, 9, true, lit ? light.night : 0) });
+        }
+      }
       casters.push({ kind: "box", x, y, w, d, reach: (FORGE_BODY.H + FORGE_BODY.rh * 0.7) / 40 });
       items.push({
         depth: forgeDepth,
@@ -549,18 +546,27 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   }
   if (lit) {
     ctx.globalCompositeOperation = "screen";
-    const spots: { at: Pt; radius: number }[] = [...glows];
-    for (const post of lanterns(village)) spots.push({ at: iso(post.x, post.y, 38), radius: 120 });
-    for (const { at, radius: r } of spots) {
+    const n = light.night;
+    const spot = (at: Pt, r: number, alpha: number, rgb: string, squash = 1) => {
       const [sx, sy] = asScreen(at);
       const rr = r * zoom;
-      if (sx < -rr || sy < -rr || sx > size.width + rr || sy > size.height + rr) continue;
-      const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, rr);
-      g.addColorStop(0, `rgba(255,190,100,${0.34 * light.night})`);
-      g.addColorStop(1, "rgba(255,190,100,0)");
+      if (sx < -rr || sy < -rr * squash || sx > size.width + rr || sy > size.height + rr * squash) return;
+      const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rr);
+      g.addColorStop(0, `rgba(${rgb},${alpha})`);
+      g.addColorStop(1, `rgba(${rgb},0)`);
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.scale(1, squash);
       ctx.fillStyle = g;
-      ctx.fillRect(sx - rr, sy - rr, rr * 2, rr * 2);
+      ctx.fillRect(-rr, -rr, rr * 2, rr * 2);
+      ctx.restore();
+    };
+    for (const { at, radius: r } of glows) spot(at, r, 0.34 * n, "255,190,100");
+    for (const post of postsOf(village)) {
+      spot(iso(post.x, post.y), 40 + n * 62, 0.42 * n, "255,170,90", 0.6);
+      spot(iso(post.x, post.y, 38), 40 + n * 30, 0.55 * n, "255,190,110");
     }
+    spot(iso(0, 0, 18), 70, 0.22 * n, "255,190,110", 0.55);
     ctx.globalCompositeOperation = "source-over";
   }
 

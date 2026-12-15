@@ -96,11 +96,11 @@ export function outskirtsSpot(at: { x: number; y: number }, index: number): { x:
   return { x: at.x - 1.5 + index * 0.6 + side, y: at.y - 1.5 + index * 0.6 - side };
 }
 
-/** Rows of six, so a crowd waiting for labels stays inside the Square's flagstones. */
+/** Rows of six south of the fountain, so a crowd waiting for labels stays on the flagstones and off the basin. */
 export function squareSpot(index: number): { x: number; y: number } {
   const col = index % 6;
   const row = Math.floor(index / 6);
-  return { x: -1.8 + col * 0.7, y: -0.9 + row * 0.8 + (col % 2) * 0.4 };
+  return { x: -1.8 + col * 0.7, y: 1.45 + row * 0.65 + (col % 2) * 0.3 };
 }
 
 /** The scene and the camera both read this, so they never disagree. */
@@ -177,7 +177,11 @@ export function entrance(village: Village): { x: number; y: number } {
 export function lanterns(village: Village): { x: number; y: number }[] {
   const posts: { x: number; y: number }[] = [];
   const c = SQUARE_HALF + 0.4;
-  for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) posts.push({ x: sx * c, y: sy * c });
+  for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
+    // The avenue runs the x = y diagonal, so the south corner steps off it instead of standing on the road.
+    const off = sx === 1 && sy === 1 ? 0.6 : 0;
+    posts.push({ x: sx * c + off, y: sy * c - off });
+  }
   const gate = entrance(village);
   for (const side of [-1, 1]) posts.push({ x: gate.x + side * 1.6, y: gate.y - side * 1.6 });
   for (const w of village.workshops) {
