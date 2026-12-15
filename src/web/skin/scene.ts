@@ -32,7 +32,7 @@ import { drawFarFigure, drawFigure } from "./figure";
 import { lookOf, phaseOf } from "./look";
 import { modeOf, poseOf, type Dir } from "./pose";
 import { arrange, RANK, type Box, type Plate } from "./declutter";
-import { edgeArrows, type Arrow, type Target } from "./edge";
+import { edgeArrows, type Arrow, type Insets, type Target } from "./edge";
 import { clusterBox, drawArrow, drawCluster, drawTag, drawWorkshopPlate, NEEDS_YOU, PLACE_LABEL, tagBox, workshopBox } from "./plates";
 import { campProps, drawClearing, forgeProps, sceneryPlan, sceneryProp, yardProps, type Prop, type Scenery } from "./props";
 import { roadsOf, type Spot } from "./roads";
@@ -79,6 +79,8 @@ export interface View {
   light: Light;
   bake: GroundBake;
   labels: Labels;
+  /** How far in from each screen edge an arrow parks, so it clears the chrome laid over the canvas. */
+  insets?: Insets;
 }
 
 export interface Picks {
@@ -580,7 +582,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   const shown = arrange(plates);
   for (const { plate, dy } of shown) plate.draw(dy);
 
-  const arrows = edgeArrows(away, size);
+  const arrows = edgeArrows(away, size, view.insets);
   for (const arrow of arrows) drawArrow(ctx, arrow, now, still);
 
   return { people, buildings, arrows, plates: shown.map(({ plate, dy }) => ({ ...plate.box, top: plate.box.top + dy })) };

@@ -14,11 +14,24 @@ import { stateOf } from "../../model/states";
 import { drawVillage, type Picks } from "./scene";
 import { flightAt, startFlight, type Flight } from "./flight";
 import { ARROW_R } from "./plates";
+import { insetsFor, type Rect } from "./edge";
 import type { Plates } from "../usePlates";
 
 const EMPTY: Village = { workshops: [], apprentices: [], outskirts: { x: 0, y: 28 }, rings: 1 };
 
 const DRAG_PX = 4;
+
+/** What the page lays over the canvas, which an edge arrow must stay clear of. */
+const CHROME = ".activity-log, .key-hints, .zoom, .workshop-panel, .terminal-panel";
+
+function chromeOver(canvas: HTMLCanvasElement): Rect[] {
+  const box = canvas.getBoundingClientRect();
+  const found = canvas.closest(".stage")?.querySelectorAll(CHROME) ?? [];
+  return Array.from(found, (el) => {
+    const r = el.getBoundingClientRect();
+    return { left: r.left - box.left, top: r.top - box.top, right: r.right - box.left, bottom: r.bottom - box.top };
+  });
+}
 const OPEN_STEP = 0.12;
 /** The clock moves slowly; a repaint twice a minute keeps dusk on time. */
 const CLOCK_MS = 30_000;
@@ -190,6 +203,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, selecte
           camera,
           light: skyAt(hourOf(new Date())),
           bake: bake.current!,
+          insets: insetsFor(size, chromeOver(canvas)),
           labels: {
             square: t(state.lang, "townSquare"),
             forge: t(state.lang, "forge"),
@@ -241,6 +255,12 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, selecte
     };
     canvas.addEventListener("wheel", onWheel, { passive: false });
 
+    // The panel, the terminal and the log's slide change what the arrows must clear, though nothing on the canvas moved.
+    const stage = canvas.closest(".stage");
+    const chrome = new MutationObserver(schedule);
+    if (stage) chrome.observe(stage, { attributes: true, childList: true });
+    stage?.addEventListener("transitionend", schedule);
+
     const onKey = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey || typing(event.target)) return;
       if (event.key === "+" || event.key === "=") zoom.current.by(ZOOM_STEP);
@@ -257,6 +277,8 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, selecte
 
     return () => {
       observer.disconnect();
+      chrome.disconnect();
+      stage?.removeEventListener("transitionend", schedule);
       motion.removeEventListener("change", onMotion);
       canvas.removeEventListener("wheel", onWheel);
       canvas.removeEventListener("contextrestored", schedule);

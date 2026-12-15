@@ -28,6 +28,7 @@ body {
 button { font-family: inherit; }
 .app {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   height: 100%;
 }
@@ -144,6 +145,8 @@ kbd { font: 10.5px ui-monospace, monospace; padding: 1px 5px; border-radius: 4px
 @media (max-width: 1600px) {
   .top { gap: 8px; }
   .top kbd { display: none; }
+  /* The glyphs give way first, so no count or label is cut off at 1440 wide. */
+  .chips .chip > span[aria-hidden="true"]:not(.dot) { display: none; }
 }
 .stage { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
 .world { position: absolute; inset: 0; }

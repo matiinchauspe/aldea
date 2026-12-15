@@ -242,6 +242,7 @@ export function drawArrow(ctx: Ctx, arrow: Arrow, now: number, still: boolean) {
   ctx.strokeStyle = "#ffffff";
   ctx.lineWidth = 1.6;
   ctx.stroke();
+  ctx.save();
   ctx.rotate(arrow.angle);
   ctx.beginPath();
   ctx.moveTo(7, 0);
@@ -250,5 +251,24 @@ export function drawArrow(ctx: Ctx, arrow: Arrow, now: number, still: boolean) {
   ctx.closePath();
   ctx.fillStyle = "#ffffff";
   ctx.fill();
+  ctx.restore();
+  if (arrow.count > 1) {
+    // On the side facing the view, so the count never leaves the screen at the edge.
+    const text = String(arrow.count);
+    ctx.font = "700 11px system-ui, sans-serif";
+    const w = ctx.measureText(text).width + 12;
+    ctx.translate(-Math.cos(arrow.angle) * (ARROW_R + 14), -Math.sin(arrow.angle) * (ARROW_R + 14));
+    ctx.beginPath();
+    ctx.roundRect(-w / 2, -9, w, 18, 9);
+    ctx.fillStyle = NEEDS_YOU_FILL;
+    ctx.fill();
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.fillStyle = "#ffffff";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, 0, 0.5);
+  }
   ctx.restore();
 }

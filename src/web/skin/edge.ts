@@ -8,11 +8,14 @@ export interface Target {
 }
 
 export interface Arrow {
+  /** The nearest of the group's targets, the one a click flies to. */
   id: string;
   x: number;
   y: number;
-  /** Radians, pointing from the view's centre towards the target. */
+  /** Radians, pointing outward from the edge the arrow sits on. */
   angle: number;
+  /** How many off-screen targets this arrow stands for. */
+  count: number;
 }
 
 export interface Insets {
@@ -22,22 +25,71 @@ export interface Insets {
   left: number;
 }
 
-/** Clear of the zoom buttons at the right and the log and key hints along the bottom, which all sit on the canvas. */
+export interface Rect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/** Margins for a view whose chrome has not been laid out. */
 export const EDGE_INSETS: Insets = { top: 30, right: 64, bottom: 60, left: 34 };
 
-/** One arrow per target that is off the screen, parked on the border of the inset view along the line to it. */
+/** Half the arrow plus its pulse ring, so the ring never touches the chrome the arrow stays clear of. */
+export const CLEARANCE = 32;
+
+/** Pushes each edge in past the chrome that hugs it, so an arrow never draws under a panel, the log or a button. */
+export function insetsFor(size: Size, chrome: readonly Rect[], base: Insets = EDGE_INSETS): Insets {
+  const insets = { ...base };
+  for (const rect of chrome) {
+    // A rect belongs to the edge it is closest to; a full-height panel is nearer in width than in height.
+    const sides = [
+      { side: "left", gap: rect.left, thick: rect.right - rect.left, reach: rect.right },
+      { side: "right", gap: size.width - rect.right, thick: rect.right - rect.left, reach: size.width - rect.left },
+      { side: "top", gap: rect.top, thick: rect.bottom - rect.top, reach: rect.bottom },
+      { side: "bottom", gap: size.height - rect.bottom, thick: rect.bottom - rect.top, reach: size.height - rect.top },
+    ] as const;
+    const home = sides.reduce((a, b) => (b.gap < a.gap || (b.gap === a.gap && b.thick < a.thick) ? b : a));
+    insets[home.side] = Math.max(insets[home.side], home.reach + CLEARANCE);
+  }
+  return insets;
+}
+
+type Side = "left" | "right" | "top" | "bottom";
+const OUTWARD: Record<Side, number> = { right: 0, bottom: Math.PI / 2, left: Math.PI, top: -Math.PI / 2 };
+
+/** One arrow per edge with off-screen targets, so a crowd reads as a count instead of a stack. */
 export function edgeArrows(targets: readonly Target[], size: Size, insets: Insets = EDGE_INSETS): Arrow[] {
   const halfW = (size.width - insets.left - insets.right) / 2;
   const halfH = (size.height - insets.top - insets.bottom) / 2;
   const cx = insets.left + halfW;
   const cy = insets.top + halfH;
-  const arrows: Arrow[] = [];
+  const groups = new Map<Side, { along: number; nearest: number; id: string; count: number }>();
   for (const { id, at } of targets) {
     if (at[0] >= 0 && at[0] <= size.width && at[1] >= 0 && at[1] <= size.height) continue;
     const dx = at[0] - cx;
     const dy = at[1] - cy;
-    const reach = Math.min(dx === 0 ? Infinity : halfW / Math.abs(dx), dy === 0 ? Infinity : halfH / Math.abs(dy));
-    arrows.push({ id, x: cx + dx * reach, y: cy + dy * reach, angle: Math.atan2(dy, dx) });
+    const sideways = dx === 0 ? Infinity : halfW / Math.abs(dx);
+    const upright = dy === 0 ? Infinity : halfH / Math.abs(dy);
+    const horizontal = sideways <= upright;
+    const side: Side = horizontal ? (dx > 0 ? "right" : "left") : dy > 0 ? "bottom" : "top";
+    const reach = horizontal ? sideways : upright;
+    const along = horizontal ? cy + dy * reach : cx + dx * reach;
+    const distance = Math.hypot(dx, dy);
+    const group = groups.get(side);
+    if (!group) groups.set(side, { along, nearest: distance, id, count: 1 });
+    else {
+      group.along += along;
+      group.count++;
+      if (distance < group.nearest) Object.assign(group, { nearest: distance, id });
+    }
+  }
+  const arrows: Arrow[] = [];
+  for (const [side, group] of groups) {
+    const along = group.along / group.count;
+    const [x, y] =
+      side === "left" ? [insets.left, along] : side === "right" ? [size.width - insets.right, along] : side === "top" ? [along, insets.top] : [along, size.height - insets.bottom];
+    arrows.push({ id: group.id, x, y, angle: OUTWARD[side], count: group.count });
   }
   return arrows;
 }
