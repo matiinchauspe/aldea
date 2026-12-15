@@ -3,6 +3,7 @@ import { board } from "../../model/fixtures";
 import { buildVillage } from "../../model/village";
 import * as ambient from "./ambient";
 import * as buildings from "./buildings";
+import * as clouds from "./clouds";
 import { skyAt } from "./daylight";
 import { GroundBake } from "./ground";
 import { overlap } from "./declutter";
@@ -98,7 +99,7 @@ describe("cloud bodies sit under the village", () => {
   test("they are painted before any building, so they never cover a person or a plate", () => {
     const order: string[] = [];
     const real = buildings.drawBuilding;
-    const bodies = spyOn(ambient, "drawCloudBodies").mockImplementation(() => void order.push("clouds"));
+    const bodies = spyOn(clouds, "drawCloudBodies").mockImplementation(() => void order.push("clouds"));
     const building = spyOn(buildings, "drawBuilding").mockImplementation((...args: Parameters<typeof real>) => (order.push("building"), real(...args)));
     try {
       draw(1.6);

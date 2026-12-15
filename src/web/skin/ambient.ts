@@ -1,6 +1,6 @@
 import type { Pocket } from "../../model/pockets";
 import { ellipse, seg, solid } from "./buildings";
-import type { Sun } from "./daylight";
+import { cloudsFor, type Cloud } from "./clouds";
 import { lerp, noise } from "./colors";
 import { iso, type Pt } from "./iso";
 import type { Prop } from "./props";
@@ -9,19 +9,7 @@ type Ctx = CanvasRenderingContext2D;
 type Box = { x0: number; y0: number; x1: number; y1: number };
 type Road = readonly [Pt, Pt];
 
-/** Wind in tiles per second: slow enough that a cloud shadow reads as drift, not as a blink. */
-const WIND: Pt = [0.34, 0.14];
-/** Clouds start and end this far past the rim, where the fade has already hidden them. */
-const CLOUD_MARGIN = 14;
-const CLOUD_FADE = 9;
 const BIRD_FADE = 160;
-
-export interface Cloud {
-  x: number;
-  y: number;
-  scale: number;
-  seed: number;
-}
 
 export interface Flock {
   seed: number;
@@ -114,11 +102,7 @@ const HOME_PAD = 0.9;
 
 export function ambientPlan(input: AmbientInput): Ambient {
   const { radius, roads, clear } = input;
-  const count = Math.min(12, 5 + Math.floor(radius / 12));
-  const clouds = Array.from({ length: count }, (_, i): Cloud => {
-    const reach = radius + CLOUD_MARGIN;
-    return { x: (noise(i * 3.7 + 1) * 2 - 1) * reach, y: (noise(i * 5.3 + 2) * 2 - 1) * reach, scale: 0.7 + noise(i * 2.9 + 3) * 0.9, seed: i };
-  });
+  const clouds = cloudsFor(radius);
   const flocks = Array.from({ length: 3 }, (_, i): Flock => ({
     seed: i,
     speed: (noise(i * 4.1 + 5) < 0.5 ? -1 : 1) * (55 + noise(i * 6.7 + 6) * 25),
@@ -153,94 +137,6 @@ export function ambientPlan(input: AmbientInput): Ambient {
 }
 
 const wrap = (v: number, lo: number, hi: number) => lo + ((((v - lo) % (hi - lo)) + (hi - lo)) % (hi - lo));
-
-/** Where a cloud is at second `t` and how much of it shows: it fades over the rim rather than popping. */
-export function cloudAt(cloud: Cloud, t: number, radius: number): { x: number; y: number; alpha: number } {
-  const reach = radius + CLOUD_MARGIN;
-  const x = wrap(cloud.x + WIND[0] * t, -reach, reach);
-  const y = wrap(cloud.y + WIND[1] * t, -reach, reach);
-  const edge = Math.min(reach - Math.abs(x), reach - Math.abs(y));
-  return { x, y, alpha: Math.max(0, Math.min(1, edge / CLOUD_FADE)) };
-}
-
-/** "shadows" is the prototype's look: only the drifting ground shadow. "cumulus" adds sunlit puffs high above the village. */
-export const CLOUD_SHAPE: "shadows" | "cumulus" = "cumulus";
-
-const SHADOW_RADIUS = 260;
-const SHADOW_STRENGTH = 0.11;
-const CLOUD_ALTITUDE = 190;
-const BASE_PUFFS = 5;
-const PUFFS = 8;
-
-export function drawCloudShadows(ctx: Ctx, plan: Ambient, t: number, radius: number, night: number, lod: boolean, seen: (p: Pt) => boolean) {
-  const strength = SHADOW_STRENGTH * (1 - night);
-  if (strength < 0.01 || lod) return;
-  for (const cloud of plan.clouds) {
-    const at = cloudAt(cloud, t, radius);
-    const [px, py] = iso(at.x, at.y);
-    if (!seen([px, py])) continue;
-    const r = SHADOW_RADIUS * cloud.scale;
-    const a = strength * at.alpha;
-    ctx.save();
-    ctx.translate(px, py);
-    ctx.scale(1, 0.5);
-    const g = ctx.createRadialGradient(0, 0, 10, 0, 0, r);
-    g.addColorStop(0, `rgba(20,30,25,${a})`);
-    g.addColorStop(0.6, `rgba(20,30,25,${a * 0.6})`);
-    g.addColorStop(1, "rgba(20,30,25,0)");
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(0, 0, r, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-}
-
-/** Screen direction toward the sun, so a puff is bright on that side; a fixed upper left when the sun is down. */
-function towardSun(sun: Sun): Pt {
-  const [sx, sy] = iso(sun.dx, sun.dy);
-  const len = Math.hypot(sx, sy);
-  if (len < 1e-6) return [-0.6, -0.8];
-  return [-sx / len, -sy / len * 0.5 - 0.6];
-}
-
-/**
- * Drawn under every building, person and label: a cloud is far above the village, and painting it
- * last would smear over whoever stands at the Forge door.
- */
-export function drawCloudBodies(ctx: Ctx, plan: Ambient, t: number, radius: number, night: number, lod: boolean, sun: Sun, seen: (p: Pt) => boolean, shape = CLOUD_SHAPE) {
-  const strength = 0.9 * (1 - night);
-  if (shape !== "cumulus" || strength < 0.03 || lod) return;
-  const [lx, ly] = towardSun(sun);
-  for (const cloud of plan.clouds) {
-    const at = cloudAt(cloud, t, radius);
-    const [px, py] = iso(at.x, at.y);
-    const top = py - CLOUD_ALTITUDE * cloud.scale;
-    if (!seen([px, top])) continue;
-    const a = strength * at.alpha;
-    for (let i = 0; i < PUFFS; i++) {
-      const base = i < BASE_PUFFS;
-      const u = base ? (i / (BASE_PUFFS - 1)) * 2 - 1 : ((i - BASE_PUFFS) / (PUFFS - BASE_PUFFS - 1) - 0.5) * 1.1;
-      const dome = 1 - u * u;
-      const r = ((base ? 22 : 30) + dome * (base ? 14 : 12) + noise(cloud.seed * 5 + i + 3) * 8) * cloud.scale;
-      const x = px + u * 50 * cloud.scale + (noise(cloud.seed * 9 + i) - 0.5) * 8 * cloud.scale;
-      const y = top + (base ? 8 : -14 - dome * 10) * cloud.scale + (noise(cloud.seed * 7 + i + 11) - 0.5) * 5 * cloud.scale;
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.scale(1, 0.85);
-      const g = ctx.createRadialGradient(lx * r * 0.45, ly * r * 0.45, 0, 0, 0, r);
-      g.addColorStop(0, `rgba(255,252,244,${a})`);
-      g.addColorStop(0.5, `rgba(232,238,247,${a * 0.9})`);
-      g.addColorStop(0.85, `rgba(158,175,203,${a * 0.5})`);
-      g.addColorStop(1, "rgba(158,175,203,0)");
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(0, 0, r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-  }
-}
 
 export function flockAt(flock: Flock, t: number, radius: number): { x: number; y: number; alpha: number } {
   const span = (radius * 64 + 200) * 2;

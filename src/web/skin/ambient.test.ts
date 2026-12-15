@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Sheet } from "../../model/sheet";
 import { MARKET, overflowFor, pocketsFor } from "../../model/pockets";
 import { buildVillage, type Village } from "../../model/village";
-import { ambientPlan, cloudAt, critterAt, flockAt, drawCloudBodies, drawCloudShadows, nearRoad, type Ambient } from "./ambient";
+import { ambientPlan, critterAt, flockAt, nearRoad, type Ambient } from "./ambient";
 import type { Pt } from "./iso";
 import { footprintOf, islandRadius, keepClear } from "./layout";
 import { sceneryPlan } from "./props";
@@ -49,50 +49,6 @@ describe("the sky", () => {
 
   test("is the same on every call, so a reload keeps every cloud and flock where the clock puts it", () => {
     expect(planOf(city(15, 300)).plan).toEqual(plan);
-    expect(cloudAt(plan.clouds[0]!, 1234.5, input.radius)).toEqual(cloudAt(plan.clouds[0]!, 1234.5, input.radius));
-  });
-
-  test("clouds drift with the clock and never leave the island's neighbourhood", () => {
-    const cloud = plan.clouds[1]!;
-    const early = cloudAt(cloud, 100, input.radius);
-    const later = cloudAt(cloud, 130, input.radius);
-    expect(Math.hypot(later.x - early.x, later.y - early.y)).toBeGreaterThan(5);
-    for (let t = 0; t < 4000; t += 37) {
-      const at = cloudAt(cloud, t, input.radius);
-      expect(Math.abs(at.x)).toBeLessThanOrEqual(input.radius + 14);
-      expect(Math.abs(at.y)).toBeLessThanOrEqual(input.radius + 14);
-    }
-  });
-
-  test("a cloud fades over the rim instead of popping", () => {
-    for (const cloud of plan.clouds) {
-      let jump = 0;
-      let last = cloudAt(cloud, 0, input.radius).alpha;
-      for (let t = 0.5; t < 3000; t += 0.5) {
-        const a = cloudAt(cloud, t, input.radius).alpha;
-        jump = Math.max(jump, Math.abs(a - last));
-        last = a;
-      }
-      expect(jump).toBeLessThan(0.15);
-    }
-  });
-
-  test("far zoom and night draw no cloud, shadow or body", () => {
-    const counted = () => {
-      let gradients = 0;
-      const ctx = new Proxy({}, { get: (_, k) => (k === "createRadialGradient" ? () => (gradients++, { addColorStop() {} }) : () => {}), set: () => true });
-      return { ctx: ctx as unknown as CanvasRenderingContext2D, gradients: () => gradients };
-    };
-    const sun = { dx: 1, dy: 0.5, strength: 0.2 };
-    const draw = (night: number, lod: boolean) => {
-      const c = counted();
-      drawCloudShadows(c.ctx, plan, 500, input.radius, night, lod, () => true);
-      drawCloudBodies(c.ctx, plan, 500, input.radius, night, lod, sun, () => true, "cumulus");
-      return c.gradients();
-    };
-    expect(draw(0, false)).toBeGreaterThan(0);
-    expect(draw(0, true)).toBe(0);
-    expect(draw(1, false)).toBe(0);
   });
 
   test("birds cross the sky and wrap out of sight, fading at both ends", () => {
