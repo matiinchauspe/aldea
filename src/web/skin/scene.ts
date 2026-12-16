@@ -34,7 +34,7 @@ import {
   apprenticeSpots,
 } from "./layout";
 import type { BuildingHit, PersonHit, Picked, PlateHit } from "./pick";
-import { MARKET } from "../../model/pockets";
+import { marketsFor } from "../../model/pockets";
 import { centerOf } from "../../model/gathering";
 import { clusterPlates, placeOf, type Clustered, type PlateSpot } from "./clusters";
 import { drawFarFigure, drawFigure } from "./figure";
@@ -43,6 +43,7 @@ import { modeOf, poseOf, type Dir } from "./pose";
 import { arrange, RANK, type Box, type Plate } from "./declutter";
 import { edgeArrows, type Arrow, type Insets, type Target } from "./edge";
 import { clusterBox, drawArrow, drawCaption, drawCluster, drawTag, drawWorkshopPlate, NEEDS_YOU, tagBox, workshopBox, type WorkshopSign } from "./plates";
+import { marketProps } from "./market";
 import { campOutline, campProps, drawClearing, forgeProps, sceneryProp, yardProps, type Foot, type Prop, type Scenery } from "./props";
 import { groundFeatures, postsOf, signpostsOf, type Spot } from "./roads";
 import { OVEN, ovenMouth, plazaProps } from "./plaza";
@@ -470,6 +471,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
         yardsByKey.set(yardKeyOf(w), props);
         return props.flatMap((p) => (p.foot ? [p.foot] : []));
       });
+    for (const p of marketProps(marketsFor(village.world), 0, () => true)) if (p.foot) blocked.push(p.foot);
     const ambient = ambientOf(blocked);
     scenery = { key, plan, ambient, keepOff, yards: yardsByKey, taken };
   }
@@ -598,6 +600,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     items.push({ depth: buildingDepth(workshop) + 0.5, draw: () => drawSmoke(ctx, mouth, ambientMs, f.x * 0.37 + f.y * 0.11, crew > 0 ? 8 : 5, false, lit ? light.night : 0, 1 - light.night) });
   }
   plazaProps(ambientMs).forEach(stand);
+  marketProps(marketsFor(village.world), ambientMs, (m) => grounded(iso(m.at.x, m.at.y))).forEach(stand);
   if (!lod) {
     const mouth = ovenMouth();
     items.push({ depth: OVEN.x + OVEN.y + OVEN.d + 0.5, draw: () => drawSmoke(ctx, mouth, ambientMs, 0.43, 7, false, lit ? light.night : 0, 1 - light.night) });
@@ -850,7 +853,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   };
   if (!lod) {
     caption(view.labels.square, iso(SQUARE_HALF - 0.2, SQUARE_HALF - 0.2), 6);
-    caption(view.labels.market, iso(MARKET.x, MARKET.y), -30);
+    for (const m of marketsFor(village.world)) caption(view.labels.market, iso(m.at.x, m.at.y), -62);
     caption(view.labels.outskirts, iso(village.outskirts.x, village.outskirts.y + OUTSKIRTS_HALF + 0.3), 12);
   }
   // A crowd in a workshop's yard or at its scaffold already has that workshop's plate: it becomes a count on it.

@@ -1,4 +1,3 @@
-import { MARKET } from "../../model/pockets";
 import { ellipse, fp, solid } from "./buildings";
 import { drawFigure } from "./figure";
 import { stall } from "./goods";

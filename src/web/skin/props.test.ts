@@ -6,7 +6,7 @@ import { footprintOf, islandRadius, keepClear } from "./layout";
 import { sceneryPlan, yardProps } from "./props";
 import { roadsOf } from "./roads";
 import { allPockets } from "./sites";
-import { MARKET } from "../../model/pockets";
+import { marketsFor } from "../../model/pockets";
 
 const sheet = new Map([
   ["yunque", { forge: true }],
@@ -21,7 +21,7 @@ for (const line of [network.avenue, ...network.lanes]) {
   for (let i = 1; i < line.length; i++) roads.push([[line[i - 1]!.x, line[i - 1]!.y], [line[i]!.x, line[i]!.y]]);
 }
 const sites: Pt[] = allPockets(village).map((p): Pt => [p.at.x, p.at.y]);
-sites.push([MARKET.x, MARKET.y]);
+for (const m of marketsFor(village.world)) sites.push([m.at.x, m.at.y]);
 const plan = () => sceneryPlan(radius, keepClear(village), roads, sites, village.workshops.length);
 
 describe("the ground's scenery", () => {

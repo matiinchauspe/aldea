@@ -1,5 +1,5 @@
 import type { Tier, Village, Workshop } from "../../model/village";
-import { sitesInUse } from "../../model/pockets";
+import { marketBox, marketsFor, sitesInUse } from "../../model/pockets";
 import { bandRadius } from "../../model/scatter";
 import { hash } from "./colors";
 import { iso, type Rect } from "./iso";
@@ -112,7 +112,7 @@ export function apprenticeSpots(village: Village): Map<string, { x: number; y: n
 
 export const SQUARE_HALF = 2.5;
 export const WELL_AT = { x: -2.0, y: -2.3 };
-/** The one spot near the Square clear of paths, trails and plots, so it sits off the MARKET label. */
+/** The one spot near the Square clear of paths, trails and plots. */
 export const STALL = { x: -1.8, y: 2.6, w: 1.2, d: 1.0 };
 export const OVEN = { x: -1.0, y: -4.0, w: 1.0, d: 0.8, H: 22 };
 export const SELLER_AT = { x: STALL.x - 0.55, y: STALL.y + STALL.d * 0.8 };
@@ -251,6 +251,7 @@ export function keepClear(village: Village): { x0: number; y0: number; x1: numbe
   if (village.workshops.some((w) => w.inForge)) {
     boxes.push({ x0: FORGE_YARD.x0 - 1, y0: FORGE_YARD.y0 - 1, x1: FORGE_YARD.x1 + 1, y1: FORGE_YARD.y1 + 1 });
   }
+  for (const m of marketsFor(village.world)) boxes.push(marketBox(m, 1));
   const g = entrance(village);
   boxes.push({ x0: g.x - 4, y0: g.y - 4, x1: g.x + 4, y1: g.y + 4 });
   return boxes;

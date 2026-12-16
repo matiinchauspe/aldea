@@ -1,4 +1,4 @@
-import { MARKET, sitesInUse, type Pocket } from "../../model/pockets";
+import { marketBody, marketsFor, sitesInUse, type Pocket } from "../../model/pockets";
 import { FORGE_BOX, scatterIndexOf, seedOf, seeded } from "../../model/scatter";
 import type { Village } from "../../model/village";
 import { entrance, footprintOf, FORGE_DOOR, lanterns, rimPoint } from "./layout";
@@ -171,9 +171,18 @@ function build(village: Village): Roads {
     const target = straight ?? byDistance[0]!;
     cross(id, target, site);
   }
-  const marketId = add(MARKET);
-  connect(graph, marketId, 0);
-  trails.push([MARKET, SQUARE_NODE]);
+  for (const market of marketsFor(village.world)) {
+    const front = { x: market.at.x, y: market.at.y + MARKET_FRONT };
+    const id = add(front);
+    const byDistance = [...laneNodes].sort((a, b) => dist(graph.nodes[a]!, front) - dist(graph.nodes[b]!, front));
+    const straight = byDistance.find((n) => !blocked(front, graph.nodes[n]!));
+    const bend = straight === undefined ? bendFor(front, undefined, laneNodes, graph, blocked) : undefined;
+    if (bend) {
+      const turn = add(bend.at);
+      cross(id, turn);
+      cross(turn, bend.target);
+    } else cross(id, straight ?? byDistance[0]!);
+  }
 
   return {
     avenue,
@@ -198,6 +207,8 @@ function build(village: Village): Roads {
 const sitesOf = (village: Village) => sitesInUse(village.world, village.apprentices.flatMap((a) => (a.work ? [a.work.site] : [])));
 
 const FOREST_FRONT = 2.6;
+/** Past the overflow row, so the way in does not run through the carriers waiting there. */
+const MARKET_FRONT = 3.1;
 
 /** A forest is entered from the side facing the village, so its trail stops at the treeline rather than running into it. */
 export function trailEnd(site: Pocket): Spot {
@@ -210,7 +221,7 @@ const BEND_REACH = [5, 8, 11, 14, 18, 24];
 const BEND_TURN = [0.5, -0.5, 1, -1, 1.5, -1.5, 2, -2, 2.5, -2.5];
 
 /** A site far out can have another standing in every straight way in, so its trail turns once to get round it. */
-function bendFor(from: Spot, self: Pocket, laneNodes: readonly number[], graph: Graph, blocked: Blocked): { at: Spot; target: number } | undefined {
+function bendFor(from: Spot, self: Pocket | undefined, laneNodes: readonly number[], graph: Graph, blocked: Blocked): { at: Spot; target: number } | undefined {
   const inward = Math.atan2(-from.y, -from.x);
   let best: { at: Spot; target: number; length: number } | undefined;
   for (const reach of BEND_REACH) {
@@ -258,6 +269,7 @@ function wander(a: Spot, b: Spot, self: Pocket | undefined, blocked: Blocked): S
 function trailBlocks(village: Village, sites: readonly Pocket[]): Blocked {
   const feet = village.workshops.filter((w) => !w.inForge).map((w) => footprintOf(w));
   const water = sites.filter((s) => s.kind === "quarry" || s.kind === "lake" || s.kind === "gold" || s.kind === "hunting");
+  const markets = marketsFor(village.world).map(marketBody);
   return (a, b, self) => {
     const steps = Math.ceil(dist(a, b) / 0.25);
     for (let k = 1; k < steps; k++) {
@@ -265,6 +277,7 @@ function trailBlocks(village: Village, sites: readonly Pocket[]): Blocked {
       if (feet.some((f) => p.x > f.x - 0.5 && p.x < f.x + f.w + 0.5 && p.y > f.y - 0.5 && p.y < f.y + f.d + 0.5)) return true;
       if (p.x > FORGE_BOX.x0 && p.x < FORGE_BOX.x1 && p.y > FORGE_BOX.y0 && p.y < FORGE_BOX.y1 && !self?.id.startsWith("f.")) return true;
       if (dist(p, village.outskirts) < CAMP_KEEP_OFF) return true;
+      if (markets.some((m) => p.x > m.x0 - 0.5 && p.x < m.x1 + 0.5 && p.y > m.y0 - 0.5 && p.y < m.y1 + 0.5)) return true;
       if (water.some((s) => s !== self && dist(p, s.at) < SITE_KEEP_OFF)) return true;
     }
     return false;
@@ -293,7 +306,7 @@ export function groundFeatures(village: Village): Features {
   const roads: [Pair, Pair][] = [...net.footpaths, ...net.trails].map(pair);
   for (const line of [net.avenue, ...net.lanes]) for (let i = 1; i < line.length; i++) roads.push([[line[i - 1]!.x, line[i - 1]!.y], [line[i]!.x, line[i]!.y]]);
   const sites: Pair[] = all.filter((p) => p.kind !== "forest").map((p) => [p.at.x, p.at.y]);
-  sites.push([MARKET.x, MARKET.y]);
+  for (const m of marketsFor(village.world)) sites.push([m.at.x, m.at.y]);
   const woods = { trails: net.grass.filter(inWoods).map(pair), sites: all.filter((p) => p.kind === "forest").map((p): Pair => [p.at.x, p.at.y]) };
   const features = { roads, sites, woods };
   featureCache.set(village, features);

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Sheet } from "../../model/sheet";
-import { MARKET } from "../../model/pockets";
+import { marketsFor } from "../../model/pockets";
 import { buildVillage, type Village } from "../../model/village";
 import { ambientPlan, butterfliesOf, drawButterflies, critterAt, fireflyAt, flockAt, nearRoad, type Ambient } from "./ambient";
 import type { Pt } from "./iso";
@@ -29,7 +29,7 @@ function planOf(village: Village) {
     for (let i = 1; i < line.length; i++) roads.push([[line[i - 1]!.x, line[i - 1]!.y], [line[i]!.x, line[i]!.y]]);
   }
   const sites: Pt[] = allPockets(village).map((p): Pt => [p.at.x, p.at.y]);
-  sites.push([MARKET.x, MARKET.y]);
+  for (const m of marketsFor(village.world)) sites.push([m.at.x, m.at.y]);
   const clear = keepClear(village);
   const scenery = sceneryPlan(radius, clear, roads, sites, village.workshops.length);
   const yards = village.workshops.filter((w) => !w.inForge).map((w) => ({ ...footprintOf(w), hall: w.tier === "hall", grown: w.tier !== "cabin", key: w.plot.x * 1.7 + w.plot.y }));

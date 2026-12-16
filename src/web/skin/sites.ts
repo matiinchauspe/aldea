@@ -1,4 +1,4 @@
-import { sitesInUse, type Pocket } from "../../model/pockets";
+import { marketBox, marketsFor, sitesInUse, type Pocket } from "../../model/pockets";
 import type { Work } from "../../model/gathering";
 import { stateOf } from "../../model/states";
 import type { Apprentice, Village, Workshop } from "../../model/village";
@@ -469,5 +469,6 @@ function groundKeepOff(village: Village): Keep {
   }
   for (const s of signpostsOf(village)) strokes.push([[s.x, s.y], [s.x, s.y], 0.35]);
   if (village.workshops.some((w) => w.inForge)) bodies.push({ x0: FORGE_BODY.x, y0: FORGE_BODY.y, x1: FORGE_BODY.x + FORGE_BODY.w, y1: FORGE_BODY.y + FORGE_BODY.d });
+  for (const m of marketsFor(village.world)) bodies.push(marketBox(m));
   return { strokes, bodies };
 }

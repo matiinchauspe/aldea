@@ -5,8 +5,7 @@ import { carriedAt, carryAt, carryFor, cycleOf, GATHER_MS, LEG_MS, loopOf } from
 import { buildVillage } from "../../model/village";
 import { parseBoard } from "../../model/board";
 import type { Sheet } from "../../model/sheet";
-import { MARKET_SPOTS } from "../../model/gathering";
-import { spotOf } from "../../model/pockets";
+import { marketSpot, marketsFor, spotOf } from "../../model/pockets";
 import { allPockets, sitesOf } from "./sites";
 import { yardProps } from "./props";
 import { FOUNTAIN_REACH } from "./plaza";
@@ -100,7 +99,8 @@ describe("where the loop has an apprentice", () => {
 
 describe("the gold trip", () => {
   const mines = allPockets(village).filter((p) => p.kind === "gold");
-  const goldOf = (site: string, n: number): Work => ({ activity: "git", site, n, at: spotOf(allPockets(village).find((p) => p.id === site)!, n) });
+  const market = marketsFor(village.world)[0]!;
+  const goldOf = (site: string, n: number): Work => ({ activity: "git", site, n, at: spotOf(allPockets(village).find((p) => p.id === site)!, n), drop: { market: market.id, n } });
 
   test("a gold mine raises no camp: its load goes to the Market", () => {
     expect(mines.length).toBeGreaterThan(0);
@@ -111,7 +111,7 @@ describe("the gold trip", () => {
     for (const m of mines) {
       for (const n of [0, 1, 7]) {
         const loop = loopOf(village, goldOf(m.id, n), undefined)!;
-        expect(loop.out.at(-1)).toEqual(MARKET_SPOTS[n % MARKET_SPOTS.length]!);
+        expect(loop.out.at(-1)).toEqual(marketSpot(market, n));
         expect(loop.back.at(-1)).toEqual(loop.out[0]);
         const length = loop.out.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - loop.out[i]!.x, p.y - loop.out[i]!.y), 0);
         expect(loop.legMs).toBeGreaterThanOrEqual(LEG_MS);
@@ -129,7 +129,7 @@ describe("the gold trip", () => {
       for (let t = 0; t <= cycleOf(id, loop.legMs); t += 100) {
         const { at, phase } = carryAt(loop, 0, id, t);
         expect(Math.hypot(at.x, at.y)).toBeGreaterThan(FOUNTAIN_REACH);
-        if (phase === "drop") expect(MARKET_SPOTS).toContainEqual(at);
+        if (phase === "drop") expect(at).toEqual(marketSpot(market, 0));
       }
     }
   });

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { parseBoard } from "../../model/board";
-import { MARKET, pocketsFor } from "../../model/pockets";
+import { marketsFor, pocketsFor } from "../../model/pockets";
 import { trailEnd } from "./roads";
 import { scatterIndexOf } from "../../model/scatter";
 import { nearestOn, pathFailures } from "./paths";
@@ -127,7 +127,7 @@ describe("roads", () => {
   test("no trail is drawn to a site: villagers cross the grass to it, on a way that differs from trip to trip", () => {
     const v = village(12);
     const roads = roadsOf(v);
-    for (const [a, b] of roads.trails) expect([a, b].some((p) => p.x === MARKET.x && p.y === MARKET.y)).toBe(true);
+    expect(roads.trails).toEqual([]);
     const ends = roads.grass.map(([site]) => `${site.x},${site.y}`);
     const sites = pocketsFor(v.world);
     for (const p of sites) expect(ends).toContain(`${trailEnd(p).x},${trailEnd(p).y}`);
@@ -165,10 +165,10 @@ describe("roads", () => {
     }
   });
 
-  test("a route reaches the market and the gate", () => {
+  test("a route reaches every Market and the gate", () => {
     const v = village(20);
     const roads = roadsOf(v);
-    expect(length(roads.route(v.workshops[0]!.plot, MARKET))).toBeLessThan(80);
+    for (const m of marketsFor(v.world)) expect(length(roads.route(v.workshops[0]!.plot, m.at))).toBeLessThan(80);
     expect(roads.route(v.workshops[3]!.plot, rimPoint(v)).at(-1)).toEqual(rimPoint(v));
   });
 

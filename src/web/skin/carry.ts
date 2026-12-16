@@ -1,5 +1,5 @@
-import { MARKET_SPOTS, type Work } from "../../model/gathering";
-import { MARKET } from "../../model/pockets";
+import type { Work } from "../../model/gathering";
+import { marketById, marketSpot } from "../../model/pockets";
 import type { Apprentice, Village, Workshop } from "../../model/village";
 import { campsOf, dropOf } from "./camps";
 import { hash } from "./colors";
@@ -24,16 +24,16 @@ export interface Loop {
   legMs: number;
 }
 
-/** The road graph runs through the Market's own node, which sits under its label: a carrier cuts the corner instead. */
-const LABEL_CLEAR = 1.3;
 const SQUARE: Spot = { x: 0, y: 0 };
 
 const lengthOf = (path: readonly Spot[]) => path.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - path[i]!.x, p.y - path[i]!.y), 0);
 
-function goldLoop(village: Village, work: Work, spot: Spot): Loop {
-  const drop = MARKET_SPOTS[work.n % MARKET_SPOTS.length]!;
-  const road = skirtFountain(routeOf(village)(spot, drop), SQUARE);
-  const out = road.filter((p, i) => i === 0 || i === road.length - 1 || Math.hypot(p.x - MARKET.x, p.y - MARKET.y) >= LABEL_CLEAR);
+const keyOf = (work: Work) => `${work.site}#${work.n}${work.drop ? `@${work.drop.market}.${work.drop.n}` : ""}`;
+
+function goldLoop(village: Village, work: Work, spot: Spot): Loop | undefined {
+  const market = work.drop && marketById(work.drop.market);
+  if (!market) return undefined;
+  const out = skirtFountain(routeOf(village)(spot, marketSpot(market, work.drop!.n)), SQUARE);
   return { out, back: [...out].reverse(), legMs: Math.max(LEG_MS, (lengthOf(out) / WALK_SPEED) * 1000) };
 }
 
@@ -46,7 +46,7 @@ export function loopOf(village: Village, work: Work, workshop: Workshop | undefi
   if (!camp && site?.pocket.kind !== "gold") return undefined;
   let byWork = loops.get(sites);
   if (!byWork) loops.set(sites, (byWork = new Map()));
-  const key = `${work.site}#${work.n}`;
+  const key = keyOf(work);
   if (byWork.has(key)) return byWork.get(key);
   const spot = workSpot(work, workshop, village);
   let loop: Loop | undefined;
@@ -104,7 +104,7 @@ export function carryFor(input: { village: Village; apprentice: Apprentice; work
   }
   const loop = loopOf(input.village, work, input.workshop);
   if (!loop) return undefined;
-  const key = `${work.site}#${work.n}`;
+  const key = keyOf(work);
   let clock = clocks.get(apprentice.id);
   if (!clock) clock = { key, at: now - (hash(apprentice.id) % cycleOf(apprentice.id, loop.legMs)) };
   else if (clock.key !== key) clock = { key, at: now };
@@ -117,7 +117,7 @@ export function carryFor(input: { village: Village; apprentice: Apprentice; work
 export function carriedAt(village: Village, apprentice: Apprentice, workshop: Workshop | undefined, now: number): Spot | undefined {
   const work = apprentice.work;
   const clock = clocks.get(apprentice.id);
-  if (!work || !clock || clock.key !== `${work.site}#${work.n}`) return undefined;
+  if (!work || !clock || clock.key !== keyOf(work)) return undefined;
   const loop = loopOf(village, work, workshop);
   return loop && carryAt(loop, clock.at, apprentice.id, now).at;
 }

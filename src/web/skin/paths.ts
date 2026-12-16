@@ -1,4 +1,4 @@
-import { groveOf } from "../../model/pockets";
+import { groveOf, marketBox, marketOf } from "../../model/pockets";
 import { OVEN, SELLER_AT, STALL, WELL_AT } from "./layout";
 import { bandRadius, inForgeBox, PLOT_BOX, scatterPlots, scatterSlot } from "../../model/scatter";
 
@@ -86,6 +86,9 @@ const onAvenueCell = (x: number, y: number) => {
 /** Costlier ground in places is what makes a path bend instead of running straight. */
 const terrain = (x: number, y: number) => 0.5 + 0.5 * Math.sin(x * 0.23 + 1.7 * Math.sin(y * 0.17)) * Math.cos(y * 0.21 + 1.3 * Math.sin(x * 0.13));
 
+/** A lane is smoothed after routing, so a Market keeps it a stroke's width further off than a plot does. */
+const LANE_REACH = 0.6;
+
 /** Which band first needed a cell to stay clear, so a slot in band b only sees what bands up to b + 1 put there. */
 const blocked = new Map<number, number>();
 let marked = 0;
@@ -105,6 +108,12 @@ function ensure(level: number) {
     for (const plot of scatterPlots(marked)) mark(plot.x, plot.y, PLOT_BOX.x + INFLATE, PLOT_BOX.y + INFLATE, marked);
     const grove = marked > 0 ? groveOf(marked) : undefined;
     if (grove) mark(grove.at.x, grove.at.y, GROVE_BLOCK, GROVE_BLOCK, marked);
+    // A band's Market stands among the plots of the band inside it, so it blocks from that band on.
+    const market = marketOf(marked + 1);
+    if (market) {
+      const box = marketBox(market, INFLATE + LANE_REACH);
+      mark((box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2, (box.x1 - box.x0) / 2, (box.y1 - box.y0) / 2, marked);
+    }
   }
 }
 
