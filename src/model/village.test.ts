@@ -12,8 +12,11 @@ import {
   projectName,
   ringPlot,
   slotPlot,
+  ticketsHeld,
   tierFor,
+  waitingSpawns,
   type Sources,
+  type Spawn,
 } from "./village";
 
 function sources(sheetText: string, rest: Partial<Sources> = {}): Sources {
@@ -228,19 +231,51 @@ describe("an apprentice aldea started", () => {
   const spawn = { dir: ROOT, project: "reservee", ticket: "res/4", before: ["old"] };
   const session = (id: string, project: string, ticket?: string) => ({ id, project, ticket });
   const sheet = `[reservee]\ntickets = "artifacts:reservee"\n`;
-  const village = (sessions: ReturnType<typeof session>[], spawns = [spawn]) =>
+  const village = (sessions: ReturnType<typeof session>[], spawns: Spawn[] = [spawn]) =>
     buildVillage({ sessions }, sources(sheet, { spawns, outside: new Set() }));
 
-  test("waits in the Town Square, not at the default project's workshop, until its label arrives", () => {
+  test("waits at the workshop it was started from, not at the default project's, until its label arrives", () => {
     const waiting = village([session("new", ROOT)]);
-    expect(waiting.apprentices.find((a) => a.id === "new")).toMatchObject({ place: "square", project: ROOT });
+    expect(waiting.apprentices.find((a) => a.id === "new")).toMatchObject({ place: "workshop", project: "reservee", trained: true });
     expect(waiting.workshops.map((w) => w.project)).toEqual(["reservee"]);
   });
 
-  test("walks to its workshop once the label arrives", () => {
+  test("waits in the Town Square when the windows waiting in its directory belong to different workshops", () => {
+    const sheet2 = `${sheet}\n[tenaza]\n`;
+    const two = [spawn, { dir: ROOT, project: "tenaza", before: ["old"] }];
+    const waiting = buildVillage({ sessions: [session("new", ROOT)] }, sources(sheet2, { spawns: two, outside: new Set() }));
+    expect(waiting.apprentices.find((a) => a.id === "new")).toMatchObject({ place: "square", project: ROOT });
+  });
+
+  test("stays at its workshop once the label arrives", () => {
     const labelled = village([session("old", ROOT), session("new", "reservee", "res/4")]);
-    expect(labelled.apprentices.find((a) => a.id === "new")).toMatchObject({ place: "workshop", project: "reservee" });
+    expect(labelled.apprentices.find((a) => a.id === "new")).toMatchObject({ place: "workshop", project: "reservee", trained: true });
+    expect(labelled.apprentices.find((a) => a.id === "old")?.trained).toBeUndefined();
     expect(labelled.workshops.map((w) => w.project).sort()).toEqual([ROOT, "reservee"].sort());
+  });
+
+  test("a free agent's window claims the session that labels its project alone, never one with a ticket", () => {
+    const free = { dir: ROOT, project: "reservee", before: ["old"] };
+    const freeVillage = (sessions: ReturnType<typeof session>[]) => village(sessions, [free]);
+    expect(freeVillage([session("old", ROOT), session("new", ROOT)]).apprentices.find((a) => a.id === "new")).toMatchObject({ place: "workshop", project: "reservee" });
+    const labelled = freeVillage([session("old", ROOT), session("new", "reservee")]);
+    expect(labelled.apprentices.find((a) => a.id === "new")).toMatchObject({ place: "workshop", ticket: undefined, trained: true });
+    expect(waitingSpawns([session("t", "reservee", "res/9")], [free])).toEqual([free]);
+  });
+
+  test("two free trainings in a row each claim their own session", () => {
+    const first = { dir: ROOT, project: "reservee", before: ["old"] };
+    const second = { dir: ROOT, project: "reservee", before: ["old"] };
+    expect(waitingSpawns([session("old", ROOT), session("a", "reservee")], [first, second])).toEqual([second]);
+    const both = village([session("old", ROOT), session("a", "reservee"), session("b", ROOT)], [first, second]);
+    expect(both.apprentices.filter((a) => a.trained).map((a) => a.id)).toEqual(["a", "b"]);
+  });
+
+  test("a ticket is held by a live session that carries it and by a window still waiting for its session", () => {
+    const waiting = { dir: ROOT, project: "reservee", ticket: "res/5", before: [] };
+    const live = [session("x", "reservee", "res/4"), session("y", "reservee")];
+    expect([...ticketsHeld(live, [waiting])].sort()).toEqual(["res/4", "res/5"]);
+    expect([...ticketsHeld([...live, session("z", "reservee", "res/5")], [waiting])].sort()).toEqual(["res/4", "res/5"]);
   });
 
   test("a session that was already there before the window opened is not held", () => {
@@ -261,7 +296,7 @@ describe("an apprentice aldea started", () => {
   test("two windows for one ticket each wait for their own session", () => {
     const twice = [spawn, { ...spawn, before: ["old"] }];
     const one = village([session("old", ROOT), session("x", "reservee", "res/4"), session("y", ROOT)], twice);
-    expect(one.apprentices.find((a) => a.id === "y")?.place).toBe("square");
+    expect(one.apprentices.find((a) => a.id === "y")).toMatchObject({ place: "workshop", project: "reservee", trained: true });
     expect(one.apprentices.find((a) => a.id === "x")?.place).toBe("workshop");
   });
 });

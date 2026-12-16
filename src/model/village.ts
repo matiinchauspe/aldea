@@ -39,6 +39,8 @@ export interface Apprentice {
   activity?: Activity;
   trade?: Activity;
   work?: Work;
+  /** Aldea opened its window from this workshop, so it first walks out of the door rather than in from the gate. */
+  trained?: true;
 }
 
 export interface Village {
@@ -70,12 +72,11 @@ export interface Sources {
   trades?: Readonly<TradeBook>;
 }
 
-/** One "+ Create apprentice" press, remembered until it expires. */
 export interface Spawn {
   /** Where the window opened: an unlabelled session reports this as its project. */
   dir: string;
   project: string;
-  ticket: string;
+  ticket?: string;
   /** Every live session when the window opened, so only a newcomer can be the one it started. */
   before: readonly string[];
 }
@@ -151,7 +152,7 @@ export function sheetKey(project: string, sheet: Sheet): string | undefined {
   return sheet.has(folder) ? folder : undefined;
 }
 
-export function waitingSpawns(live: BoardSession[], spawns: readonly Spawn[]): Spawn[] {
+function matchSpawns(live: BoardSession[], spawns: readonly Spawn[]): { waiting: Spawn[]; arrived: Set<string> } {
   const arrived = new Set<string>();
   const waiting: Spawn[] = [];
   for (const spawn of spawns) {
@@ -162,23 +163,37 @@ export function waitingSpawns(live: BoardSession[], spawns: readonly Spawn[]): S
     if (labelled) arrived.add(labelled.id);
     else waiting.push(spawn);
   }
-  return waiting;
+  return { waiting, arrived };
+}
+
+export function waitingSpawns(live: BoardSession[], spawns: readonly Spawn[]): Spawn[] {
+  return matchSpawns(live, spawns).waiting;
+}
+
+/** A window still waiting for its session counts, or two quick trainings would both take the same ticket. */
+export function ticketsHeld(live: BoardSession[], spawns: readonly Spawn[]): Set<string> {
+  const held = new Set(live.flatMap((s) => (s.ticket === undefined ? [] : [s.ticket])));
+  for (const spawn of waitingSpawns(live, spawns)) if (spawn.ticket !== undefined) held.add(spawn.ticket);
+  return held;
 }
 
 /**
  * Tenaza's board does not say which tmux window a session runs in, so a session that has not labelled
  * itself is matched to a spawn by directory and by being new. More newcomers than waiting spawns means
- * one of them is someone else's, and none of them is held: a guess would leave a stranger in the Square.
+ * one of them is someone else's, and none of them is held: a guess would leave a stranger in a workshop.
+ * A held session waits at the workshop its windows share; windows from different workshops leave it in the Square.
  */
-export function heldSessions(live: BoardSession[], spawns: readonly Spawn[]): Set<string> {
+export function heldSessions(live: BoardSession[], spawns: readonly Spawn[]): Map<string, string | undefined> {
   const waiting = waitingSpawns(live, spawns);
-  const held = new Set<string>();
+  const held = new Map<string, string | undefined>();
   for (const dir of new Set(waiting.map((spawn) => spawn.dir))) {
     const here = waiting.filter((spawn) => spawn.dir === dir);
     const known = new Set(here[0]!.before);
     for (const spawn of here) for (const id of [...known]) if (!spawn.before.includes(id)) known.delete(id);
+    const projects = new Set(here.map((spawn) => spawn.project));
+    const workshop = projects.size === 1 ? here[0]!.project : undefined;
     const newcomers = live.filter((s) => s.project === dir && s.ticket === undefined && !known.has(s.id));
-    if (newcomers.length <= here.length) for (const s of newcomers) held.add(s.id);
+    if (newcomers.length <= here.length) for (const s of newcomers) held.set(s.id, workshop);
   }
   return held;
 }
@@ -196,6 +211,7 @@ export function buildVillage(board: Board, sources: Sources = NO_SOURCES): Villa
   const live = board.sessions.filter((session) => session.endedAt === undefined);
 
   const held = heldSessions(live, sources.spawns ?? []);
+  const { arrived } = matchSpawns(live, sources.spawns ?? []);
   const home = new Map<string, { key: string; outskirts: boolean }>();
   for (const session of live) {
     if (held.has(session.id)) continue;
@@ -250,6 +266,11 @@ export function buildVillage(board: Board, sources: Sources = NO_SOURCES): Villa
       trade: trades[session.id]?.trade,
     };
     if (held.has(session.id)) {
+      const workshop = held.get(session.id);
+      if (workshop !== undefined && keys.has(workshop)) {
+        const name = sheet.has(workshop) ? workshop : projectName(workshop);
+        return { ...common, project: workshop, place: "workshop" as const, nameplate: name, trained: true as const };
+      }
       return { ...common, project: session.project, place: "square" as const, nameplate: projectName(session.project) };
     }
     const { key, outskirts } = home.get(session.project)!;
@@ -260,6 +281,7 @@ export function buildVillage(board: Board, sources: Sources = NO_SOURCES): Villa
       place: outskirts ? ("outskirts" as const) : ("workshop" as const),
       ticket: session.ticket,
       nameplate: session.ticket ? `${session.ticket} · ${name}` : name,
+      ...(arrived.has(session.id) && { trained: true as const }),
     };
   });
   apprentices.sort((a, b) => a.id.localeCompare(b.id));
