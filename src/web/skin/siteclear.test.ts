@@ -2,12 +2,12 @@ import { describe, expect, test } from "bun:test";
 import type { Sheet } from "../../model/sheet";
 import { parseBoard } from "../../model/board";
 import { buildVillage, type Village } from "../../model/village";
-import { campsOf, dropOf, workDiscs } from "./camps";
+import { campsOf, dropOf, withCamps, workDiscs } from "./camps";
 import { loopOf } from "./carry";
-import { entrance, FORGE_BODY, FORGE_YARD, footprintOf, islandRadius, keepClear, SQUARE_HALF } from "./layout";
-import { forgePlan, yardPlan } from "./props";
+import { entrance, FORGE_BODY, FORGE_YARD, footprintOf, islandRadius, keepClear, OUTSKIRTS_HALF, SQUARE_HALF } from "./layout";
+import { forgePlan, yardPlan, yardProps } from "./props";
 import { roadsOf, strokesOf, type Spot } from "./roads";
-import { spotOf } from "../../model/pockets";
+import { marketBox, marketsFor, spotOf } from "../../model/pockets";
 import { allPockets, keepOffOf, workSpot, inBlock, inWater, routeOf, segmentGap, sitesOf, spotAt, trailStart, type Block, type Lake, type Site } from "./sites";
 
 const tool = { name: "Bash", ts: "2026-12-14T10:00:00.000Z" };
@@ -277,3 +277,51 @@ describe("camps", () => {
     }
   });
 });
+
+function marketOffenders(v: Village): string[] {
+  const bad: string[] = [];
+  const keep = withCamps(keepOffOf(v), v);
+  const overlap = (a: { x0: number; y0: number; x1: number; y1: number }, b: typeof a) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+  const o = v.outskirts;
+  const solids = [
+    ...v.workshops.filter((w) => !w.inForge).map((w) => {
+      const f = footprintOf(w);
+      return { name: w.project, box: { x0: f.x, y0: f.y, x1: f.x + f.w, y1: f.y + f.d } };
+    }),
+    { name: "the Forge yard", box: FORGE_YARD },
+    { name: "the Square", box: { x0: -SQUARE_HALF, y0: -SQUARE_HALF, x1: SQUARE_HALF, y1: SQUARE_HALF } },
+    { name: "the Outskirts camp", box: { x0: o.x - OUTSKIRTS_HALF, y0: o.y - OUTSKIRTS_HALF, x1: o.x + OUTSKIRTS_HALF, y1: o.y + OUTSKIRTS_HALF } },
+  ];
+  const yard = v.workshops.filter((w) => !w.inForge).flatMap((w) => yardProps(w, keep).flatMap((p) => (p.foot ? [{ name: `${w.project}'s yard`, box: p.foot }] : [])));
+  const others = marketsFor(v.world);
+  for (const m of others) {
+    const box = marketBox(m);
+    for (const s of [...solids, ...yard]) if (overlap(box, s.box)) bad.push(`${m.id}: on ${s.name}`);
+    for (const [a, b, pad] of strokesOf(v)) {
+      const [pa, pb] = [{ x: a[0], y: a[1] }, { x: b[0], y: b[1] }];
+      for (let k = 0; k <= 8; k++) {
+        const p = { x: pa.x + ((pb.x - pa.x) * k) / 8, y: pa.y + ((pb.y - pa.y) * k) / 8 };
+        if (boxGap(p, box) < pad) {
+          bad.push(`${m.id}: on a road`);
+          break;
+        }
+      }
+    }
+    for (const site of sitesOf(v).values()) if (boxGap(site.at, box) < site.reach) bad.push(`${m.id}: on ${site.pocket.id}`);
+    for (const other of others) if (other !== m && overlap(box, marketBox(other))) bad.push(`${m.id}: on ${other.id}`);
+  }
+  return bad;
+}
+
+describe("market clearance", () => {
+  test("a Market sits on no building, yard prop, road, site, camp or other Market", () => {
+    for (const v of CITIES) expect(marketOffenders(v)).toEqual([]);
+  });
+
+  test("the village has more Markets as it grows", () => {
+    const counts = CITIES.slice(0, 4).map((v) => marketsFor(v.world).length);
+    expect(counts[0]).toBeGreaterThanOrEqual(1);
+    expect(counts[3]).toBeGreaterThan(counts[0]!);
+  });
+});
+
