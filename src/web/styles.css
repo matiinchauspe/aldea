@@ -44,17 +44,12 @@ button { font-family: inherit; }
   border-bottom: 1px solid #000;
   box-shadow: inset 0 -1px 0 #3a2c21, 0 4px 14px #0006;
 }
-.brand { display: flex; align-items: center; gap: 9px; font-weight: 750; font-size: 17px; margin-right: 4px; }
+.brand { display: flex; align-items: center; gap: 9px; font-weight: 750; font-size: 17px; margin-right: 4px; white-space: nowrap; flex-shrink: 0; }
 .logo {
   width: 30px;
   height: 30px;
   border-radius: 8px;
-  display: grid;
-  place-items: center;
-  background: linear-gradient(135deg, #f3bb52, #b7701b);
-  color: #2a1a0c;
-  font-size: 16px;
-  box-shadow: 0 2px 6px #0007, inset 0 1px 0 #ffe2a0;
+  box-shadow: 0 2px 6px #0007;
 }
 .chips { display: flex; gap: 6px; min-width: 0; overflow: hidden; }
 .chip {
@@ -147,6 +142,12 @@ kbd { font: 10.5px ui-monospace, monospace; padding: 1px 5px; border-radius: 4px
   .top kbd { display: none; }
   /* The glyphs give way first, so no count or label is cut off at 1440 wide. */
   .chips .chip > span[aria-hidden="true"]:not(.dot) { display: none; }
+  /* Then the brand's name, so every chip still reads whole at 1440 wide; the page title keeps the name. */
+  .brand-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+/* Below that the tool buttons keep only their icons, named by their tooltip and to screen readers. */
+@media (max-width: 1366px) {
+  .tool-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 .stage { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
 .world { position: absolute; inset: 0; }

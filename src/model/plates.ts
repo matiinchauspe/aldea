@@ -57,3 +57,11 @@ export function tagOf(apprentice: Apprentice, village: Pick<Village, "workshops"
     flagged: contextBarOf(apprentice, village)?.track.flagged ?? false,
   };
 }
+
+export function tribesOf(village: Pick<Village, "apprentices">): Map<string, number> {
+  const tribes = new Map<string, number>();
+  for (const a of village.apprentices) {
+    if (a.place === "workshop") tribes.set(a.project, (tribes.get(a.project) ?? 0) + 1);
+  }
+  return tribes;
+}

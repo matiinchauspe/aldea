@@ -439,6 +439,7 @@ export function WorkshopPanel({
         <div className="wp-place">
           {t(lang, PLACE_KEY[place])}
           {tier && ` · ${t(lang, TIER_KEY[tier])}`}
+          {place !== "camp" && apprentices.length > 0 && ` · ${t(lang, "tribeOf", { count: apprentices.length })}`}
         </div>
         <div className="wp-tools">
           <button className="btn" onClick={refresh}>

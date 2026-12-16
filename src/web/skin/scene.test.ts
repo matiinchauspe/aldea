@@ -92,7 +92,8 @@ const labels: Labels = {
   outskirts: "Outskirts",
   subtitle: "Workshop village",
   unlabelled: "no label yet",
-  counts: "5 apprentices · 3 workshops",
+  counts: "5 agents · 3 workshops",
+  tribeOf: (size) => `tribe of ${size}`,
   grove: "Grove",
   quarry: "Quarry",
   lake: "Lake",
@@ -292,14 +293,14 @@ describe("workshop plates and place captions", () => {
   });
 
   for (const zoom of [0.35, 0.5]) {
-    test(`at zoom ${zoom} a workshop never shows both its plate and a crowd badge`, () => {
+    test(`at zoom ${zoom} a workshop never shows both its plate and a crowd badge, and its plate names its tribe`, () => {
       const drawn = texts(draw(zoom).ops);
       for (const shop of village.workshops) {
         const plain = drawn.includes(shop.name);
         const counted = drawn.filter((t) => t.startsWith(`${shop.name} · `));
         expect(Number(plain) + counted.length).toBeLessThanOrEqual(1);
       }
-      expect(drawn.some((t) => /^yunque · \d+$/.test(t))).toBe(true);
+      expect(drawn.some((t) => /^yunque · tribe of \d+$/.test(t))).toBe(true);
     });
   }
 

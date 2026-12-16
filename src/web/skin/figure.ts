@@ -1,4 +1,4 @@
-import { shade } from "./colors";
+import { shade, TRIBELESS, tribeCloth } from "./colors";
 import { drawHandCart, ell, limb, loadAcross, loadBehind, loadSide, OUTLINE, reach, rr, toolShape } from "./gear";
 import type { Pt } from "./iso";
 import type { Look } from "./look";
@@ -10,19 +10,26 @@ const BOOT_SHADE = "#1a130d";
 const UPPER = 7;
 const LOWER = 6.6;
 
-const ownership = new Map<string, { dark: string; light: string }>();
+const ownership = new Map<string, { dark: string; light: string; cloth: string; clothShade: string }>();
 function tones(color: string) {
   let found = ownership.get(color);
   if (!found) {
-    found = { dark: shade(color, 0.68), light: shade(color, 1.22) };
+    const cloth = tribeCloth(color);
+    found = { dark: shade(color, 0.68), light: shade(color, 1.22), cloth, clothShade: shade(cloth, 0.8) };
     ownership.set(color, found);
   }
   return found;
 }
 
+function dressed(look: Look, color: string): Look {
+  if (color === TRIBELESS) return look;
+  const { cloth, clothShade } = tones(color);
+  return { ...look, shirt: cloth, shirtShade: clothShade };
+}
+
 export interface Figure {
   look: Look;
-  /** The workshop's colour: scarf, sash and hat band, and nothing else. */
+  /** The workshop's colour, or `TRIBELESS`, which leaves the figure in its own shirt. */
   color: string;
   pose: Pose;
   dir: Dir;
@@ -518,7 +525,8 @@ function drawSleep(ctx: Ctx, at: Pt, clock: number) {
   ctx.globalAlpha = 1;
 }
 
-export function drawFigure(ctx: Ctx, at: Pt, f: Figure) {
+export function drawFigure(ctx: Ctx, at: Pt, worn: Figure) {
+  const f = { ...worn, look: dressed(worn.look, worn.color) };
   const { pose, dir } = f;
   const facing = dir === "left" ? -1 : 1;
   const scale = f.look.height;
@@ -548,7 +556,8 @@ export function drawFigure(ctx: Ctx, at: Pt, f: Figure) {
 const LOAD_COLOR: Record<string, string> = { read: "#8c5b34", run: "#a8a398", web: "#7fb6d6", edit: "#d6b074", git: "#cdb27a" };
 
 /** Far out only the silhouette reads. */
-export function drawFarFigure(ctx: Ctx, at: Pt, look: Look, color: string, pose: Pose) {
+export function drawFarFigure(ctx: Ctx, at: Pt, own: Look, color: string, pose: Pose) {
+  const look = dressed(own, color);
   const [x, y] = at;
   ell(ctx, x + 1, y, 8, 3, "rgba(20,12,6,.35)");
   ctx.fillStyle = look.pants;

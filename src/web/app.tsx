@@ -1,8 +1,9 @@
 import { useEffect, useReducer, useRef, useState } from "react";
-import { loadLang, saveLang, t, type Key, type Lang } from "../i18n";
+import { BRAND, loadLang, saveLang, t, type Key, type Lang } from "../i18n";
 import { countStates, stateOf } from "../model/states";
 import type { Apprentice } from "../model/village";
 import { ActivityLog } from "./chrome/ActivityLog";
+import logo from "./logo.svg";
 import { KeyHints } from "./chrome/KeyHints";
 import { ScrubBar } from "./chrome/ScrubBar";
 import "./chrome/overlay.css";
@@ -125,10 +126,8 @@ export function App() {
     <div className="app">
       <header className="top">
         <span className="brand">
-          <span className="logo" aria-hidden="true">
-            ⚒
-          </span>
-          Aldea
+          <img className="logo" src={logo} alt="" />
+          <span className="brand-name">{BRAND}</span>
         </span>
         {village && (
           <div className="chips">
@@ -176,12 +175,12 @@ export function App() {
           {t(lang, PHASE_KEY[phase])}
         </span>
         {village && (
-          <button className="tool-button" onClick={() => setSelection({})}>
-            <span aria-hidden="true">⛺</span> {t(lang, "outskirtsPanel")}
+          <button className="tool-button" title={t(lang, "outskirtsPanel")} onClick={() => setSelection({})}>
+            <span aria-hidden="true">⛺</span> <span className="tool-label">{t(lang, "outskirtsPanel")}</span>
           </button>
         )}
-        <button className="tool-button" aria-pressed={roofsOff} onClick={() => setRoofsOff((off) => !off)}>
-          <span aria-hidden="true">⌂</span> {t(lang, roofsOff ? "roofsOn" : "roofsOff")} <kbd>R</kbd>
+        <button className="tool-button" title={t(lang, roofsOff ? "roofsOn" : "roofsOff")} aria-pressed={roofsOff} onClick={() => setRoofsOff((off) => !off)}>
+          <span aria-hidden="true">⌂</span> <span className="tool-label">{t(lang, roofsOff ? "roofsOn" : "roofsOff")}</span> <kbd>R</kbd>
         </button>
         <div className="seg" role="group" aria-label={t(lang, "language")}>
           {(["en", "es"] as const).map((code) => (

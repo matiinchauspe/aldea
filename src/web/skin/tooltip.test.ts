@@ -77,6 +77,17 @@ describe("a workshop's tooltip", () => {
     expect(tipOf({ kind: "workshop", project: "reservee" }, v, "es", NOW)!.lines[0]!.text).toBe("1.234 commits · Salón");
   });
 
+  test("names the tribe with its size first, counting only the agents at the workshop", () => {
+    const v = village(
+      [session("a", "reservee", { ticket: "RES-1" } as never), session("b", "reservee", { ticket: "RES-2" } as never), session("c", "tenaza", { ticket: "TEN-1" } as never)],
+      SHEET,
+      { "o/reservee": 1234, "o/tenaza": 80 },
+    );
+    expect(tipOf({ kind: "workshop", project: "reservee" }, v, "en", NOW)!.lines[0]!.text).toBe("tribe of 2 · 1,234 commits · Hall");
+    expect(tipOf({ kind: "workshop", project: "reservee" }, v, "es", NOW)!.lines[0]!.text).toBe("tribu de 2 · 1.234 commits · Salón");
+    expect(tipOf({ kind: "workshop", project: "tenaza" }, v, "en", NOW)!.lines[0]!.text).toBe("tribe of 1 · Station in The Forge · 80 commits");
+  });
+
   test("a Forge station gets its own line, and a workshop with no repo gives only its tier", () => {
     const v = village([], SHEET, { "o/tenaza": 80 });
     expect(tipOf({ kind: "workshop", project: "tenaza" }, v, "en", NOW)!.lines[0]!.text).toBe("Station in The Forge · 80 commits");
