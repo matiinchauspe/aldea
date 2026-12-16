@@ -19,8 +19,13 @@ export type Mode =
   | { kind: "work"; activity: Activity }
   | { kind: "walk"; activity?: Activity; loaded: boolean };
 
-export function modeOf(input: { state: SessionState; walking: boolean; trip?: Trip; atWork?: Activity }): Mode {
+/** `gather` is the work itself, so only the legs and the drop change how the body stands. */
+export type CarryPhase = "gather" | "out" | "drop" | "back";
+
+export function modeOf(input: { state: SessionState; walking: boolean; trip?: Trip; atWork?: Activity; carry?: CarryPhase }): Mode {
   if (input.walking) return { kind: "walk", activity: input.trip?.activity, loaded: input.trip?.loaded ?? false };
+  if (input.carry === "out" || input.carry === "back") return { kind: "walk", activity: input.atWork, loaded: input.carry === "out" };
+  if (input.carry === "drop") return { kind: "stand" };
   if (input.state === "waiting") return { kind: "wait" };
   if (input.state === "stalled") return { kind: "sit" };
   return input.atWork ? { kind: "work", activity: input.atWork } : { kind: "stand" };

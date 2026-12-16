@@ -37,7 +37,10 @@ function walkTo(path: Spot[], now: number): Pick<Walk, "path" | "start" | "durat
   return { path, start: now, duration: Math.max(MIN_WALK_MS, (lengthOf(path) / WALK_SPEED) * 1000) };
 }
 
-export function walkAt(walk: Walk, now: number): { at: Spot; done: boolean; paused: boolean } {
+/** What a track needs to place a body on it: a carry leg has no apprentice or destination. */
+export type Track = Pick<Walk, "path" | "start" | "duration" | "pause">;
+
+export function walkAt(walk: Track, now: number): { at: Spot; done: boolean; paused: boolean } {
   const { path, pause } = walk;
   const total = lengthOf(path);
   let elapsed = Math.max(0, now - walk.start);
@@ -179,7 +182,7 @@ export function pruneWalks(walks: Map<string, Walk>, now: number): Map<string, W
 
 const LOOK_AHEAD_MS = 150;
 
-export function walkHeading(walk: Walk, now: number): Dir {
+export function walkHeading(walk: Track, now: number): Dir {
   const here = walkAt(walk, now).at;
   const ahead = walkAt(walk, now + LOOK_AHEAD_MS).at;
   let dx = ahead.x - here.x;
@@ -194,8 +197,8 @@ export function walkHeading(walk: Walk, now: number): Dir {
 }
 
 /** Tied to WALK_SPEED, so it matches the feet only on walks not stretched to MIN_WALK_MS. */
-export function gaitAt(walk: Walk, now: number): number {
+export function gaitAt(walk: Pick<Walk, "start">, now: number): number {
   return Math.max(0, (now - walk.start) / 1000) * WALK_SPEED * GAIT_PER_TILE;
 }
 
-const GAIT_PER_TILE = 3.4;
+export const GAIT_PER_TILE = 3.4;
