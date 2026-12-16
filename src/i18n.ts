@@ -9,6 +9,7 @@ const en = {
   quarry: "Quarry",
   lake: "Lake",
   gold: "Gold mine",
+  hunting: "Hunting ground",
   road: "Road",
   villageSubtitle: "Workshop village",
   entryTip: "Village entrance",
@@ -120,6 +121,7 @@ const en = {
   actRead: "reading code",
   actRun: "running tests",
   actWeb: "researching the web",
+  actHunt: "delegating to an agent",
   actEdit: "editing code",
   actGit: "working on the PR",
 } as const;
@@ -136,6 +138,7 @@ const es: Record<Key, string> = {
   quarry: "Cantera",
   lake: "Lago",
   gold: "Mina de oro",
+  hunting: "Coto de caza",
   road: "Camino",
   villageSubtitle: "Aldea de talleres",
   entryTip: "Entrada de la aldea",
@@ -247,6 +250,7 @@ const es: Record<Key, string> = {
   actRead: "leyendo código",
   actRun: "corriendo tests",
   actWeb: "investigando en la web",
+  actHunt: "delegando en un agente",
   actEdit: "editando código",
   actGit: "trabajando en el PR",
 };

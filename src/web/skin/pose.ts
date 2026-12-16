@@ -2,10 +2,10 @@ import type { Activity } from "../../model/activity";
 import type { SessionState } from "../../model/sessionstate";
 import type { Pt } from "./iso";
 
-export type Tool = "axe" | "pick" | "rod" | "hammer" | "ledger";
+export type Tool = "axe" | "pick" | "rod" | "hammer" | "ledger" | "bow";
 export type Dir = "front" | "back" | "left" | "right";
 
-export const TOOL_OF: Record<Activity, Tool> = { read: "axe", run: "pick", web: "rod", edit: "hammer", git: "ledger" };
+export const TOOL_OF: Record<Activity, Tool> = { read: "axe", run: "pick", web: "rod", edit: "hammer", git: "ledger", hunt: "bow" };
 
 export interface Trip {
   activity: Activity;
@@ -65,7 +65,7 @@ export interface Pose {
   cast?: number;
 }
 
-const LOAD_NEAR: Partial<Record<Activity, Pt>> = { read: [-2, -18.5], run: [3.5, -11.5], web: [-0.5, -20.3], edit: [-3, -19.5] };
+const LOAD_NEAR: Partial<Record<Activity, Pt>> = { read: [-2, -18.5], run: [3.5, -11.5], web: [-0.5, -20.3], edit: [-3, -19.5], hunt: [-0.5, -20.3] };
 const LOAD_FAR: Partial<Record<Activity, Pt>> = { read: [-9, -17.5], edit: [-9, -18.5] };
 
 const ease = (x: number) => (x < 0.5 ? 2 * x * x : 1 - (-2 * x + 2) ** 2 / 2);
@@ -141,6 +141,17 @@ function swing(pose: Pose, activity: Activity, clock: number, phase: number) {
     pose.bendFar = 0.3;
     pose.cast = ph;
     pose.lean = ph < 0.1 ? -0.08 : ph < 0.17 ? 0.12 : 0.03;
+    return;
+  }
+  if (activity === "hunt") {
+    const ph = (clock / 3.2 + phase) % 1;
+    const draw = ph < 0.4 ? ease(ph / 0.4) : ph < 0.62 ? 1 : ph < 0.66 ? 1 - (ph - 0.62) / 0.04 : 0;
+    pose.stance = 0.16;
+    pose.armNear = 1.62;
+    pose.bendNear = 0.04;
+    pose.armFar = 1.62 - 0.15 * draw;
+    pose.bendFar = 0.2 + 1.5 * draw;
+    pose.lean = ph >= 0.62 && ph < 0.7 ? -0.08 : -0.03 * draw;
     return;
   }
   const heavy = activity !== "edit";

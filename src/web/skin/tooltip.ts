@@ -30,7 +30,7 @@ export interface Tip {
 const CAMP_GREY = "#8a8178";
 const SHOWN_MEMBERS = 6;
 
-const ACTIVITY_KEY: Record<Activity, Key> = { read: "actRead", run: "actRun", web: "actWeb", edit: "actEdit", git: "actGit" };
+const ACTIVITY_KEY: Record<Activity, Key> = { read: "actRead", run: "actRun", web: "actWeb", edit: "actEdit", git: "actGit", hunt: "actHunt" };
 const STATE_KEY: Record<SessionState, Key> = { working: "stateWorking", waiting: "stateWaiting", stalled: "stateStalled", ended: "stateEnded" };
 export const TIER_KEY: Record<Tier, Key> = { cabin: "tierCabin", house: "tierHouse", hall: "tierHall" };
 

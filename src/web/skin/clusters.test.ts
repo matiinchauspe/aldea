@@ -33,7 +33,7 @@ describe("nameplate clusters", () => {
   });
 });
 
-const names: PlaceNames = { square: "Square", forge: "Forge", outskirts: "Outskirts", market: "Market", grove: "Grove", quarry: "Quarry", gold: "Gold mine", lake: "Lake", road: "Road" };
+const names: PlaceNames = { square: "Square", forge: "Forge", outskirts: "Outskirts", market: "Market", grove: "Grove", quarry: "Quarry", gold: "Gold mine", lake: "Lake", hunting: "Hunting ground", road: "Road" };
 const person = (over: Partial<Apprentice> = {}): Apprentice => ({ id: "a", project: "p", place: "workshop", nameplate: "a", facts: { ended: false, waitingForHuman: false }, ...over });
 const shop = (over: Partial<Workshop> = {}): Workshop => ({ project: "p", name: "Pine", plot: { x: 0, y: 0 }, inForge: false, tier: "cabin", ...over });
 

@@ -7,7 +7,7 @@ import { parseBoard } from "../../model/board";
 import type { Sheet } from "../../model/sheet";
 import { MARKET_SPOTS } from "../../model/gathering";
 import { spotOf } from "../../model/pockets";
-import { allPockets } from "./sites";
+import { allPockets, sitesOf } from "./sites";
 import { yardProps } from "./props";
 import { FOUNTAIN_REACH } from "./plaza";
 import { WALK_SPEED } from "./walks";
@@ -109,6 +109,25 @@ describe("the gold trip", () => {
         const { at, phase } = carryAt(loop, 0, id, t);
         expect(Math.hypot(at.x, at.y)).toBeGreaterThan(FOUNTAIN_REACH);
         if (phase === "drop") expect(MARKET_SPOTS).toContainEqual(at);
+      }
+    }
+  });
+});
+
+describe("the hunting trip", () => {
+  const grounds = allPockets(village).filter((p) => p.kind === "hunting");
+  const huntOf = (site: string, n: number): Work => ({ activity: "hunt", site, n, at: spotOf(allPockets(village).find((p) => p.id === site)!, n) });
+
+  test("a hunting agent works its ground and carries the game to the ground's hunting post, on the short camp leg", () => {
+    expect(grounds.length).toBeGreaterThan(0);
+    for (const g of grounds) {
+      const post = campsOf(village).get(g.id)!;
+      expect(post.kind).toBe("post");
+      for (const n of [0, 1, 3]) {
+        const loop = loopOf(village, huntOf(g.id, n), undefined)!;
+        expect(loop.out[0]).toEqual(sitesOf(village).get(g.id)!.spots[n]!.at);
+        expect(loop.out.at(-1)).toEqual(dropOf(post, n));
+        expect(loop.legMs).toBe(LEG_MS);
       }
     }
   });

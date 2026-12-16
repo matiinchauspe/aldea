@@ -76,12 +76,26 @@ export interface Quarry extends SiteBase {
   mine: Block;
 }
 
-export type Site = Lake | Quarry;
+export interface Game {
+  at: Spot;
+  /** A unit vector. */
+  face: Spot;
+}
+
+/** A meadow: nothing on it stands in the way, so a walker crosses it straight. */
+export interface Ground extends SiteBase {
+  kind: "hunting";
+  r: number;
+  game: Game[];
+}
+
+export type Site = Lake | Quarry | Ground;
 
 export const SHORE_AMP = 0.15;
 const MIN_SITE = 0.15;
 const LAKE = { target: 3, sand: 0.5 };
 const QUARRY = 3.6;
+const GROUND = 2.6;
 const PIER_HALF = 0.25;
 const PIER_CLEARANCE = 0.7;
 const PIER_MID_CLEARANCE = 0.4;
@@ -204,6 +218,27 @@ function quarryAt(pocket: Pocket, at: Spot, room: number): Quarry {
   return quarry;
 }
 
+function groundAt(pocket: Pocket, at: Spot, room: number): Ground {
+  const big = pocket.id.startsWith("extra.");
+  const r = Math.max(MIN_SITE, Math.min(GROUND, room - 0.05));
+  const seed = seedOf(pocket);
+  const herd = big ? 6 : 3;
+  const game = Array.from({ length: herd }, (_, i): Game => {
+    const a = (i / herd) * Math.PI * 2 + noise(seed + i) * 1.2;
+    const d = r * (0.15 + 0.35 * noise(seed + i * 2.3));
+    const look = noise(seed + i * 4.1) * Math.PI * 2;
+    return { at: { x: at.x + Math.cos(a) * d, y: at.y + Math.sin(a) * d }, face: { x: Math.cos(look), y: Math.sin(look) } };
+  });
+  const count = Math.max(pocket.spots, big ? 10 : 6);
+  // Camera side first, so the hunters in view are the ones a small ground puts to work.
+  const spots = Array.from({ length: count }, (_, k): WorkSpot => {
+    const angle = Math.PI / 4 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * ((Math.PI * 2) / count);
+    const stand = { x: at.x + Math.cos(angle) * r * 0.85, y: at.y + Math.sin(angle) * r * 0.85 };
+    return { at: stand, look: at };
+  });
+  return { kind: "hunting", pocket, at, big, r, reach: r, game, spots };
+}
+
 function fitInside(b: Block, at: Spot, r: number) {
   for (let i = 0; i < 20; i++) {
     const far = Math.max(...[[b.x, b.y], [b.x + b.w, b.y], [b.x, b.y + b.d], [b.x + b.w, b.y + b.d]].map(([x, y]) => Math.hypot(x! - at.x, y! - at.y)));
@@ -253,6 +288,7 @@ export function sitesOf(village: Village): Map<string, Site> {
     const room = pocket.id.startsWith("extra.") ? ROOM.extra : ROOM.fixed;
     if (pocket.kind === "lake") sites.set(pocket.id, lakeAt(pocket, pocket.at, room, roads, clear));
     else if (pocket.kind === "quarry" || pocket.kind === "gold") sites.set(pocket.id, quarryAt(pocket, pocket.at, room));
+    else if (pocket.kind === "hunting") sites.set(pocket.id, groundAt(pocket, pocket.at, room));
   }
   cache.set(village, sites);
   last = { key, sites };
@@ -285,6 +321,7 @@ const ARC_STEP = 0.4;
 const onPier = (lake: Lake, p: Spot) => lake.piers.some((q) => p.x >= q.x0 && p.x <= q.x1 && p.y >= q.y0 && p.y <= q.y1);
 
 function blocks(site: Site, a: Spot, b: Spot): boolean {
+  if (site.kind === "hunting") return false;
   const steps = Math.max(24, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 0.1));
   for (let k = 0; k <= steps; k++) {
     const p = { x: a.x + ((b.x - a.x) * k) / steps, y: a.y + ((b.y - a.y) * k) / steps };
@@ -322,7 +359,7 @@ export const legBetween = (site: Site, a: Spot, b: Spot): Spot[] => (blocks(site
 
 const routes = new WeakMap<Village, Roads["route"]>();
 
-/** Each pocket's own node sits in water or rock, so it is dropped; a hop that would cross a site goes round its rim. */
+/** A lake's or quarry's own node sits in water or rock, so it is dropped. */
 export function routeOf(village: Village): Roads["route"] {
   let route = routes.get(village);
   if (route) return route;
@@ -330,7 +367,7 @@ export function routeOf(village: Village): Roads["route"] {
   const road = roadsOf(village).route;
   route = (from, to) => {
     const raw = road(from, to);
-    const path = raw.filter((p, i) => i === 0 || i === raw.length - 1 || !sites.some((s) => s.pocket.at.x === p.x && s.pocket.at.y === p.y));
+    const path = raw.filter((p, i) => i === 0 || i === raw.length - 1 || !sites.some((s) => s.kind !== "hunting" && s.pocket.at.x === p.x && s.pocket.at.y === p.y));
     const out: Spot[] = [path[0]!];
     for (let i = 1; i < path.length; i++) {
       const a = out[out.length - 1]!;

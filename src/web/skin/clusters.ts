@@ -64,11 +64,12 @@ export interface PlaceNames {
   quarry: string;
   gold: string;
   lake: string;
+  hunting: string;
   road: string;
 }
 
 const ROAD_CELL = 7;
-const SITE_NAME: Record<Activity, keyof PlaceNames | undefined> = { read: "grove", run: "quarry", web: "lake", git: "gold", edit: undefined };
+const SITE_NAME: Record<Activity, keyof PlaceNames | undefined> = { read: "grove", run: "quarry", web: "lake", git: "gold", hunt: "hunting", edit: undefined };
 
 /**
  * Where an apprentice is, for grouping: its work site while it works, the road cell under it while

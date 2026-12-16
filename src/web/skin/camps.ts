@@ -18,7 +18,7 @@ export interface Box {
   y1: number;
 }
 
-export type CampKind = "lumber" | "mining" | "dock";
+export type CampKind = "lumber" | "mining" | "dock" | "post";
 
 export interface Camp {
   id: string;
@@ -45,7 +45,7 @@ const FELLING = 0.7;
 /** The tangent sides first, so the camp sits beside its site rather than across the trail to it. */
 const TURNS = [90, -90, 60, -60, 120, -120, 30, -30, 150, -150, 0, 180].map((d) => (d * Math.PI) / 180);
 
-const KIND_OF: Partial<Record<Resource, CampKind>> = { forest: "lumber", quarry: "mining", lake: "dock" };
+const KIND_OF: Partial<Record<Resource, CampKind>> = { forest: "lumber", quarry: "mining", lake: "dock", hunting: "post" };
 
 export function workDiscs(village: Village): Disc[] {
   const sites = sitesOf(village);
@@ -158,6 +158,15 @@ function deck(ctx: Ctx, box: Box) {
   ctx.stroke();
 }
 
+function dryingRack(ctx: Ctx, x: number, y: number) {
+  const w = 0.7;
+  solid(ctx, x - 0.03, y - 0.03, 0, 0.06, 0.06, 22, "#5a3b24");
+  solid(ctx, x + w - 0.03, y - 0.03, 0, 0.06, 0.06, 22, "#5a3b24");
+  solid(ctx, x - 0.06, y - 0.03, 22, w + 0.12, 0.06, 2, "#4a3020");
+  fp(ctx, [iso(x + 0.08, y, 21), iso(x + w - 0.08, y, 21), iso(x + w - 0.12, y, 7), iso(x + w / 2, y, 5), iso(x + 0.12, y, 7)], "#a2734a", "rgba(60,35,15,.6)");
+  fp(ctx, [iso(x + 0.25, y, 17), iso(x + w - 0.25, y, 17), iso(x + w / 2, y, 11)], "rgba(70,40,20,.35)");
+}
+
 function patch(ctx: Ctx, box: Box) {
   fp(ctx, [iso(box.x0 - 0.15, box.y0 - 0.15), iso(box.x1 + 0.15, box.y0 - 0.15), iso(box.x1 + 0.15, box.y1 + 0.15), iso(box.x0 - 0.15, box.y1 + 0.15)], "rgba(150,125,85,.55)");
 }
@@ -182,6 +191,9 @@ export function siteCampProps(camps: Iterable<Camp>, seen: (p: Pt) => boolean): 
       put(at.x + 0.55, at.y - 0.3, woodpile);
       put(at.x - 0.5, at.y + 0.45, chopBlock);
       put(at.x + 0.55, at.y + 0.45, crate);
+    } else if (kind === "post") {
+      put(at.x + 0.15, at.y + 0.35, dryingRack, casting(at.x + 0.5, at.y + 0.35, 0.4, 10));
+      put(at.x + 0.7, at.y - 0.3, crate);
     } else {
       put(at.x + 0.55, at.y - 0.2, stonePile);
       put(at.x - 0.45, at.y + 0.45, cart);

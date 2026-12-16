@@ -6,7 +6,7 @@ import { iso, type Pt } from "./iso";
 import { FORGE_BODY, footprintOf, keepClear, type Footprint } from "./layout";
 import { groundFeatures } from "./roads";
 import { campsOf } from "./camps";
-import { shoreAt, sitesOf, type Lake, type Quarry } from "./sites";
+import { shoreAt, sitesOf, type Ground, type Lake, type Quarry } from "./sites";
 
 const SOIL_DEPTH = 34;
 const GRASS = ["#7ba84d", "#70a046", "#5f8c3b"];
@@ -309,6 +309,7 @@ function paintForest(ctx: Ctx, R: number, village: Village, fields: readonly { x
   for (const grove of groves) (grove.kind === "grove" ? paintGrove : paintWoods)(ctx, grove);
   for (const site of sitesOf(village).values()) {
     if (site.kind === "lake") paintLake(ctx, site);
+    else if (site.kind === "hunting") paintMeadow(ctx, site);
     else paintQuarry(ctx, site);
   }
 }
@@ -411,6 +412,32 @@ function paintLake(ctx: Ctx, lake: Lake) {
     ellipse(ctx, [p[0] + 1, p[1] + 0.8], s * 1.1, s * 0.5, "rgba(20,30,10,.25)");
     ellipse(ctx, p, s, s * 0.62, BANK_STONES[i % 3]!);
     ellipse(ctx, [p[0] - s * 0.3, p[1] - s * 0.25], s * 0.45, s * 0.25, "rgba(255,255,255,.22)");
+  }
+}
+
+function paintMeadow(ctx: Ctx, g: Ground) {
+  const { x, y } = g.at;
+  const seed = Math.round(x * 31 + y * 17);
+  const n = g.big ? 40 : 28;
+  const rim = (a: number) => g.r * (0.95 + 0.05 * Math.sin(4 * a + seed));
+  polygon(ctx, ring(x, y, rim, n), "rgba(150,170,80,.55)");
+  polygon(ctx, ring(x, y, (a) => rim(a) * 0.92, n), "rgba(0,0,0,0)", "rgba(170,140,90,.5)", 3);
+  polygon(ctx, ring(x, y, (a) => rim(a) * 0.7, n), "rgba(170,190,95,.5)");
+  ctx.lineWidth = 1;
+  for (let i = 0; i < (g.big ? 120 : 50); i++) {
+    const a = noise(seed + i * 1.3) * Math.PI * 2;
+    const d = Math.sqrt(noise(seed + i * 2.1)) * g.r * 0.75;
+    const [px, py] = iso(x + Math.cos(a) * d, y + Math.sin(a) * d);
+    ctx.strokeStyle = i % 3 ? "rgba(95,125,45,.7)" : "rgba(185,175,95,.7)";
+    ctx.beginPath();
+    ctx.moveTo(px - 2, py);
+    ctx.lineTo(px - 1, py - 4);
+    ctx.moveTo(px, py);
+    ctx.lineTo(px + 0.5, py - 5);
+    ctx.moveTo(px + 2, py);
+    ctx.lineTo(px + 2, py - 3.5);
+    ctx.stroke();
+    if (i % 7 === 0) ellipse(ctx, [px + 1, py - 5], 1.3, 1, FLOWERS[i % FLOWERS.length]!);
   }
 }
 

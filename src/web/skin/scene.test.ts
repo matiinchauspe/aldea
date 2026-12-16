@@ -98,6 +98,7 @@ const labels: Labels = {
   quarry: "Quarry",
   gold: "Gold mine",
   lake: "Lake",
+  hunting: "Hunting ground",
   road: "Road",
   noSource: "no ticket source",
 };

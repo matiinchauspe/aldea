@@ -28,10 +28,10 @@ const WANDER: readonly (readonly [amplitude: number, wavelength: number])[] = [
   [0.14, 7.5],
 ];
 /** A lane swings away from each pocket beside it, which is most of what makes it wander. */
-const SWERVE: Record<Resource, number> = { grove: 0.5, forest: 1, quarry: 1, lake: 1, gold: 1 };
+const SWERVE: Record<Resource, number> = { grove: 0.5, forest: 1, quarry: 1, lake: 1, gold: 1, hunting: 1 };
 const SWERVE_REACH = 1.6;
 /** A lake or a quarry needs room for its shore and its rock, where a grove only needs its trees. */
-const POCKET_GAP: Record<Resource, number> = { grove: 1.05, forest: 1.6, quarry: 1.6, lake: 1.6, gold: 1.6 };
+const POCKET_GAP: Record<Resource, number> = { grove: 1.05, forest: 1.6, quarry: 1.6, lake: 1.6, gold: 1.6, hunting: 1.6 };
 /** The avenue meets every ring at its angle, so the rings hold still there. */
 const AVENUE_ANGLE = Math.PI / 4;
 const AVENUE_CALM = 3.5;
@@ -334,7 +334,16 @@ function build(village: Village): Roads {
     const from = trailEnd(site);
     const id = add(from);
     const byDistance = [...laneNodes].sort((a, b) => dist(graph.nodes[a]!, from) - dist(graph.nodes[b]!, from));
-    const target = byDistance.find((n) => !blocked(from, graph.nodes[n]!, site)) ?? byDistance[0]!;
+    const straight = byDistance.find((n) => !blocked(from, graph.nodes[n]!, site));
+    const bend = straight === undefined ? bendFor(from, site, laneNodes, graph, blocked) : undefined;
+    if (bend) {
+      const turn = add(bend.at);
+      connect(graph, id, turn);
+      connect(graph, turn, bend.target);
+      trails.push([from, bend.at], [bend.at, graph.nodes[bend.target]!]);
+      continue;
+    }
+    const target = straight ?? byDistance[0]!;
     connect(graph, id, target);
     trails.push([from, graph.nodes[target]!]);
   }
@@ -368,12 +377,32 @@ export function trailEnd(site: Pocket): Spot {
   return { x: site.at.x * (1 - FOREST_FRONT / r), y: site.at.y * (1 - FOREST_FRONT / r) };
 }
 
+const BEND_REACH = [5, 8, 11, 14];
+const BEND_TURN = [0.5, -0.5, 1, -1, 1.5, -1.5];
+
+/** A site far out can have another standing in every straight way in, so its trail turns once to get round it. */
+function bendFor(from: Spot, self: Pocket, laneNodes: readonly number[], graph: Graph, blocked: ReturnType<typeof trailBlocks>): { at: Spot; target: number } | undefined {
+  const inward = Math.atan2(-from.y, -from.x);
+  let best: { at: Spot; target: number; length: number } | undefined;
+  for (const reach of BEND_REACH) {
+    for (const turn of BEND_TURN) {
+      const at = { x: from.x + Math.cos(inward + turn) * reach, y: from.y + Math.sin(inward + turn) * reach };
+      if (blocked(from, at, self)) continue;
+      const target = [...laneNodes].sort((a, b) => dist(graph.nodes[a]!, at) - dist(graph.nodes[b]!, at)).find((n) => !blocked(at, graph.nodes[n]!, self));
+      if (target === undefined) continue;
+      const length = reach + dist(at, graph.nodes[target]!);
+      if (!best || length < best.length) best = { at, target, length };
+    }
+  }
+  return best && { at: best.at, target: best.target };
+}
+
 const SITE_KEEP_OFF = 3.4;
 const CAMP_KEEP_OFF = 4;
 
 function trailBlocks(village: Village, sites: readonly Pocket[]): (a: Spot, b: Spot, self: Pocket) => boolean {
   const feet = village.workshops.filter((w) => !w.inForge).map((w) => footprintOf(w));
-  const water = sites.filter((s) => s.kind === "quarry" || s.kind === "lake" || s.kind === "gold");
+  const water = sites.filter((s) => s.kind === "quarry" || s.kind === "lake" || s.kind === "gold" || s.kind === "hunting");
   return (a, b, self) => {
     const steps = Math.ceil(dist(a, b) / 0.5);
     for (let k = 1; k < steps; k++) {

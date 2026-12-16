@@ -69,6 +69,24 @@ export function toolShape(ctx: Ctx, tool: Tool) {
     ell(ctx, 0, -1, 2.6, 2.6, "#b9b2a3");
     return;
   }
+  if (tool === "bow") {
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 3.4;
+    ctx.beginPath();
+    ctx.moveTo(-13, 2);
+    ctx.quadraticCurveTo(0, -9, 13, 2);
+    ctx.stroke();
+    ctx.strokeStyle = "#7a5028";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.strokeStyle = "#e9e1cc";
+    ctx.lineWidth = 0.7;
+    ctx.beginPath();
+    ctx.moveTo(-13, 2);
+    ctx.lineTo(13, 2);
+    ctx.stroke();
+    return;
+  }
   if (tool === "ledger") {
     ctx.fillStyle = "#6e4326";
     ctx.strokeStyle = OUTLINE;
@@ -203,6 +221,29 @@ function fish(ctx: Ctx, x: number, y: number, rot: number, bluer: boolean) {
   ctx.restore();
 }
 
+function hare(ctx: Ctx, x: number, y: number, darker: boolean) {
+  ctx.strokeStyle = "#cfc7b2";
+  ctx.lineWidth = 0.8;
+  ctx.beginPath();
+  ctx.moveTo(x, y - 4);
+  ctx.lineTo(x, y);
+  ctx.stroke();
+  ctx.save();
+  ctx.translate(x, y + 5);
+  ctx.fillStyle = darker ? "#8a6a4a" : "#a5845f";
+  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = 0.8;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 2.6, 5.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.ellipse(-0.9, 6.6, 0.8, 2.4, 0.2, 0, Math.PI * 2);
+  ctx.ellipse(0.9, 6.6, 0.8, 2.4, -0.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
 function stone(ctx: Ctx, x: number, y: number, r: number, color: string) {
   ell(ctx, x, y, r, r * 0.88, color);
   ctx.strokeStyle = OUTLINE;
@@ -270,6 +311,10 @@ export function loadSide(ctx: Ctx, load: Activity) {
     ctx.stroke();
     fish(ctx, -17.8, 1.5, 0.05, false);
     fish(ctx, -13.4, -0.5, -0.06, true);
+  } else if (load === "hunt") {
+    pole(ctx, -19, -8.5, 7, -24.5);
+    hare(ctx, -17.8, -5.5, false);
+    hare(ctx, -13.4, -8.2, true);
   } else if (load === "edit") {
     plank(ctx, -18, -24, 24, 3.6, "#d6b074");
     plank(ctx, -17, -20.6, 23, 3.6, "#c79f62");
@@ -330,6 +375,10 @@ export function loadAcross(ctx: Ctx, load: Activity, back: boolean) {
     ctx.stroke();
     fish(ctx, -13.5, -4 + up, 0.05, false);
     fish(ctx, -9, -6.5 + up, -0.06, true);
+  } else if (load === "hunt") {
+    pole(ctx, -16, -17 + up, 14, -23 + up);
+    hare(ctx, -13.5, -13.6 + up, false);
+    hare(ctx, -9, -14.5 + up, true);
   } else if (load === "edit") {
     plank(ctx, -13, -23 + up, 26, 3.6, "#d6b074");
     plank(ctx, -12.5, -19.6 + up, 25, 3.6, "#c79f62");

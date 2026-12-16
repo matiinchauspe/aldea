@@ -24,14 +24,14 @@ function city(n: number, commits: number, busy = 0): Village {
   const sessions: object[] = [...sheet.keys()].map((project, i) => ({ id: `s${i}`, project }));
   const projects = [...sheet.keys()];
   for (let i = 0; i < busy; i++) {
-    const web = i % 2 === 1;
-    sessions.push({ id: `b${String(i).padStart(3, "0")}`, project: projects[i % projects.length], lastTool: { ...tool, name: web ? "WebFetch" : "Bash" }, ...(web ? {} : { lastSignal: { kind: "shell", tool: "Bash", command: "bun test" } }) });
+    const name = ["Bash", "WebFetch", "Agent"][i % 3]!;
+    sessions.push({ id: `b${String(i).padStart(3, "0")}`, project: projects[i % projects.length], lastTool: { ...tool, name }, ...(name === "Bash" ? { lastSignal: { kind: "shell", tool: "Bash", command: "bun test" } } : {}) });
   }
   return buildVillage(parseBoard({ sessions })!, { sheet, slots: {}, commits: counts, outside: new Set() });
 }
 
-/** The last one is crowded past every quarry and lake, so extra sites open. */
-const CITIES = [city(6, 0), city(15, 300), city(40, 2000), city(60, 2000), city(15, 300, 160)];
+/** The last one is crowded past every quarry, lake and hunting ground, so extra sites open. */
+const CITIES = [city(6, 0), city(15, 300), city(40, 2000), city(60, 2000), city(15, 300, 240)];
 
 describe("sites", () => {
   test("a lake or quarry stands where the model puts it, with a spot for every agent it holds", () => {
@@ -45,8 +45,23 @@ describe("sites", () => {
     }
   });
 
-  test("the crowded city opens extra quarries and lakes", () => {
-    expect([...sitesOf(CITIES.at(-1)!).keys()].filter((id) => id.startsWith("extra.")).length).toBeGreaterThan(1);
+  test("a hunting ground stands where the model puts it, a meadow with game and a spot for every agent it holds", () => {
+    for (const v of CITIES) {
+      const grounds = allPockets(v).filter((p) => p.kind === "hunting");
+      expect(grounds.length).toBeGreaterThan(0);
+      for (const p of grounds) {
+        const site = sitesOf(v).get(p.id)!;
+        expect(site.kind).toBe("hunting");
+        expect(site.at).toEqual(p.at);
+        expect(site.spots.length).toBeGreaterThanOrEqual(p.spots);
+        if (site.kind === "hunting") for (const g of site.game) expect(Math.hypot(g.at.x - site.at.x, g.at.y - site.at.y)).toBeLessThan(site.reach - 0.5);
+      }
+    }
+  });
+
+  test("the crowded city opens extra quarries, lakes and hunting grounds", () => {
+    const ids = [...sitesOf(CITIES.at(-1)!).keys()];
+    for (const kind of ["quarry", "lake", "hunting"]) expect(ids.some((id) => id.startsWith(`extra.${kind}.`))).toBe(true);
   });
 });
 
@@ -212,11 +227,12 @@ describe("what keeps off a site", () => {
 });
 
 describe("camps", () => {
-  test("every forest, quarry and lake has a camp, and no grove does", () => {
+  test("every forest, quarry, lake and hunting ground has a camp, and no grove or gold mine does", () => {
+    const KIND = { forest: "lumber", quarry: "mining", lake: "dock", hunting: "post" } as Record<string, string>;
     for (const v of CITIES) {
       const camps = campsOf(v);
-      for (const p of allPockets(v)) expect(camps.has(p.id)).toBe(p.kind === "forest" || p.kind === "quarry" || p.kind === "lake");
-      for (const p of allPockets(v)) if (camps.has(p.id)) expect(camps.get(p.id)!.kind).toBe(p.kind === "forest" ? "lumber" : p.kind === "quarry" ? "mining" : "dock");
+      for (const p of allPockets(v)) expect(camps.has(p.id)).toBe(p.kind in KIND);
+      for (const p of allPockets(v)) if (camps.has(p.id)) expect(camps.get(p.id)!.kind as string).toBe(KIND[p.kind]!);
     }
   });
 

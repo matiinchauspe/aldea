@@ -316,6 +316,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
             quarry: t(state.lang, "quarry"),
             gold: t(state.lang, "gold"),
             lake: t(state.lang, "lake"),
+            hunting: t(state.lang, "hunting"),
             road: t(state.lang, "road"),
             noSource: t(state.lang, "noSource"),
             tribeOf: (size) => t(state.lang, "tribeOf", { count: size }),

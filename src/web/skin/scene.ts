@@ -69,6 +69,7 @@ export interface Labels {
   quarry: string;
   gold: string;
   lake: string;
+  hunting: string;
   road: string;
   noSource: string;
   tribeOf: (size: number) => string;
@@ -652,7 +653,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     critterProps(scenery.ambient, seconds, grounded).forEach(stand);
     pierProps(scenery.ambient, grounded).forEach(stand);
   }
-  siteProps(worked.values(), visible).forEach(stand);
+  siteProps(worked.values(), visible, seconds).forEach(stand);
   siteCampProps(campsOf(village).values(), visible).forEach(stand);
   if (lit) for (const site of worked.values()) if (site.kind === "quarry" && visible(iso(site.at.x, site.at.y))) glows.push({ at: mineMouth(site), radius: 34 });
   scenery.plan.forEach((item, i) => {
@@ -660,7 +661,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   });
   if (grounded(iso(village.outskirts.x, village.outskirts.y))) campProps(village.outskirts, ambientMs).forEach(stand);
   const spots = apprenticeSpots(village);
-  const names = { square: view.labels.square, forge: view.labels.forge, outskirts: view.labels.outskirts, market: view.labels.market, grove: view.labels.grove, quarry: view.labels.quarry, gold: view.labels.gold, lake: view.labels.lake, road: view.labels.road };
+  const names = { square: view.labels.square, forge: view.labels.forge, outskirts: view.labels.outskirts, market: view.labels.market, grove: view.labels.grove, quarry: view.labels.quarry, gold: view.labels.gold, lake: view.labels.lake, hunting: view.labels.hunting, road: view.labels.road };
   const plateSpots: PlateSpot[] = [];
   const folded = new Set<string>();
   const away: Target[] = [];
