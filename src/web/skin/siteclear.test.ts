@@ -1,12 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import type { Sheet } from "../../model/sheet";
+import { parseBoard } from "../../model/board";
 import { buildVillage, type Village } from "../../model/village";
 import { entrance, FORGE_BODY, FORGE_YARD, footprintOf, SQUARE_HALF } from "./layout";
 import { forgePlan, yardPlan } from "./props";
 import { roadsOf, type Spot } from "./roads";
-import { allPockets, centreOf, keepOffOf, workSpot, inBlock, inWater, obstaclesOf, roomAt, routeOf, segmentGap, sitesOf, spotAt, trailStart, type Block, type Site } from "./sites";
+import { spotOf } from "../../model/pockets";
+import { allPockets, keepOffOf, workSpot, inBlock, inWater, routeOf, segmentGap, sitesOf, spotAt, trailStart, type Block, type Lake, type Site } from "./sites";
 
-function city(n: number, commits: number): Village {
+const tool = { name: "Bash", ts: "2026-12-14T10:00:00.000Z" };
+
+function city(n: number, commits: number, busy = 0): Village {
   const sheet: Sheet = new Map();
   const counts: Record<string, number> = {};
   for (let i = 0; i < n; i++) {
@@ -15,31 +19,32 @@ function city(n: number, commits: number): Village {
     counts[`o/${name}`] = commits;
   }
   for (const tool of ["yunque", "tenaza", "crisol", "buril"]) sheet.set(tool, { forge: true });
-  const sessions = [...sheet.keys()].map((project, i) => ({ id: `s${i}`, project }));
-  return buildVillage({ sessions }, { sheet, slots: {}, commits: counts, outside: new Set() });
+  const sessions: object[] = [...sheet.keys()].map((project, i) => ({ id: `s${i}`, project }));
+  const projects = [...sheet.keys()];
+  for (let i = 0; i < busy; i++) {
+    const web = i % 2 === 1;
+    sessions.push({ id: `b${String(i).padStart(3, "0")}`, project: projects[i % projects.length], lastTool: { ...tool, name: web ? "WebFetch" : "Bash" }, ...(web ? {} : { lastSignal: { kind: "shell", tool: "Bash", command: "bun test" } }) });
+  }
+  return buildVillage(parseBoard({ sessions })!, { sheet, slots: {}, commits: counts, outside: new Set() });
 }
 
-const CITIES = [city(6, 0), city(15, 300), city(40, 2000), city(60, 2000)];
+/** The last one is crowded past every quarry and lake, so extra sites open. */
+const CITIES = [city(6, 0), city(15, 300), city(40, 2000), city(60, 2000), city(15, 300, 160)];
 
-describe("site centres", () => {
-  test("a site's centre is never cramped worse than its pocket, and stays near it", () => {
+describe("sites", () => {
+  test("a lake or quarry stands where the model puts it, with a spot for every agent it holds", () => {
     for (const v of CITIES) {
-      const ob = obstaclesOf(v);
-      for (const p of allPockets(v).filter((p) => p.kind !== "grove")) {
-        const c = centreOf(p, ob);
-        expect(c.room).toBeGreaterThanOrEqual(roomAt(p.at, ob, p));
-        expect(Math.hypot(c.at.x - p.at.x, c.at.y - p.at.y)).toBeLessThanOrEqual(p.id.startsWith("edge.") ? 2 : 1.75);
+      const sites = sitesOf(v);
+      for (const p of allPockets(v).filter((p) => p.kind === "quarry" || p.kind === "lake")) {
+        const site = sites.get(p.id)!;
+        expect(site.at).toEqual(p.at);
+        expect(site.spots.length).toBeGreaterThanOrEqual(p.spots);
       }
     }
   });
 
-  test("lanes swing wide enough of a band pocket that most have room for a lake a tile across", () => {
-    for (const v of [city(6, 0), city(15, 300)]) {
-      const ob = obstaclesOf(v);
-      const band = allPockets(v).filter((p) => p.kind !== "grove" && !p.id.startsWith("edge."));
-      const roomy = band.filter((p) => centreOf(p, ob).room >= 1.47);
-      expect(roomy.length / band.length).toBeGreaterThanOrEqual(0.75);
-    }
+  test("the crowded city opens extra quarries and lakes", () => {
+    expect([...sitesOf(CITIES.at(-1)!).keys()].filter((id) => id.startsWith("extra.")).length).toBeGreaterThan(1);
   });
 });
 
@@ -82,6 +87,13 @@ function offenders(v: Village): string[] {
       if (blocksOf(site).some((b) => inBlock(b, at, 0.05))) bad.push(`${name}: spot ${n} inside rock`);
     }
   }
+  for (const p of allPockets(v).filter((p) => p.kind === "grove" || p.kind === "forest")) {
+    for (let n = 0; n < p.spots; n++) {
+      const at = spotOf(p, n);
+      for (const [a, b, pad] of roads) if (segmentGap(at, a, b) < pad) bad.push(`${p.id}: spot ${n} on a road`);
+      for (const s of solids) if (boxGap(at, s.box) < 0.3) bad.push(`${p.id}: spot ${n} on ${s.name}`);
+    }
+  }
   return bad;
 }
 
@@ -90,12 +102,13 @@ describe("site clearance", () => {
     for (const v of CITIES) expect(offenders(v)).toEqual([]);
   });
 
-  test("every pond is a lake with a pier somewhere, and the overflow lake has long ones", () => {
+  test("lakes have piers, and an extra lake has long ones", () => {
     for (const v of CITIES) {
       const lakes = [...sitesOf(v).values()].filter((s) => s.kind === "lake");
       expect(lakes.some((l) => l.piers.length > 0 && !l.big)).toBe(true);
-      expect(lakes.find((l) => l.big)!.piers.filter((p) => p.long).length).toBeGreaterThanOrEqual(2);
     }
+    const extra = [...sitesOf(CITIES.at(-1)!).values()].find((s): s is Lake => s.kind === "lake" && s.big)!;
+    expect(extra.piers.filter((p) => p.long).length).toBeGreaterThanOrEqual(2);
   });
 });
 
@@ -119,7 +132,7 @@ function wet(path: readonly Spot[], sites: Iterable<Site>): string[] {
 }
 
 describe("working a site", () => {
-  test("an apprentice working a pond or outcrop stands at its site's spot", () => {
+  test("an agent working a lake or quarry stands at its site's spot", () => {
     for (const v of CITIES) {
       for (const site of sitesOf(v).values()) {
         for (const n of [0, 3, 14]) {
