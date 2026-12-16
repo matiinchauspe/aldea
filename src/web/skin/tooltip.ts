@@ -1,6 +1,7 @@
 import { t, type Key, type Lang } from "../../i18n";
 import type { Activity } from "../../model/activity";
 import type { ContextTrack } from "../../model/contextbar";
+import { tribesOf } from "../../model/plates";
 import type { SessionState } from "../../model/sessionstate";
 import { contextBarOf, kilo, stateOf } from "../../model/states";
 import { projectName, type Apprentice, type Tier, type Village, type Workshop } from "../../model/village";
@@ -82,9 +83,11 @@ function apprenticeTip(apprentice: Apprentice, village: Village, lang: Lang, now
   };
 }
 
-function workshopTip(workshop: Workshop, lang: Lang): Tip {
+function workshopTip(workshop: Workshop, village: Village, lang: Lang): Tip {
   const commits = workshop.commits === undefined ? undefined : workshop.commits === 1 ? t(lang, "tipCommit") : t(lang, "tipCommits", { count: count(lang, workshop.commits) });
-  const parts = workshop.inForge ? [t(lang, "placeStation"), commits] : [commits, t(lang, TIER_KEY[workshop.tier])];
+  const size = tribesOf(village).get(workshop.project);
+  const tribe = size === undefined ? undefined : t(lang, "tribeOf", { count: count(lang, size) });
+  const parts = workshop.inForge ? [tribe, t(lang, "placeStation"), commits] : [tribe, commits, t(lang, TIER_KEY[workshop.tier])];
   return {
     swatch: colorOf(workshop),
     title: t(lang, "tipOpen", { name: workshop.name }),
@@ -110,7 +113,7 @@ export function tipOf(hovered: Hovered, village: Village, lang: Lang, now: Date)
     }
     case "workshop": {
       const workshop = village.workshops.find((w) => w.project === hovered.project);
-      return workshop && workshopTip(workshop, lang);
+      return workshop && workshopTip(workshop, village, lang);
     }
     case "cluster":
       return clusterTip(hovered.label, hovered.ids, village, lang);

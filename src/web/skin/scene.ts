@@ -1,4 +1,5 @@
-import { badgesOf, sourceLine, tagOf } from "../../model/plates";
+import { BRAND } from "../../i18n";
+import { badgesOf, sourceLine, tagOf, tribesOf } from "../../model/plates";
 import type { SessionState } from "../../model/sessionstate";
 import { contextBarOf, stateOf } from "../../model/states";
 import type { Plates } from "../usePlates";
@@ -7,7 +8,7 @@ import { ambientPlan, butterfliesOf, critterProps, drawBirds, drawButterflies, f
 import { buildingDepth, buildingHit, colorOf, drawBuilding, fp, screenGlows, solid, windowGlows, type Inside } from "./buildings";
 import { toScreen, type Camera, type Cover, type Size } from "./camera";
 import { CloudLayer, drawCloudBodies, drawCloudShadows } from "./clouds";
-import { noise } from "./colors";
+import { noise, TRIBELESS } from "./colors";
 import { dayGrade, lanternsLit, nightFinish, vignetteAt, type Grade, type Light } from "./daylight";
 import { DESKS, screenOf } from "./desks";
 import { drawForge, drawLeanTo, drawPlaque, FORGE_CHIMNEYS, forgeDepth, forgeGlows, forgeHits, hearthGlows, leanToDepth, plaqueAt, plaqueBox, plaqueDepth, stationGlows } from "./forge";
@@ -65,6 +66,7 @@ export interface Labels {
   lake: string;
   road: string;
   noSource: string;
+  tribeOf: (size: number) => string;
   tiers: Record<Tier, string>;
 }
 
@@ -258,7 +260,7 @@ function drawWelcomeBoard(ctx: Ctx, at: Pt, labels: Labels, scale: number, hover
   ctx.translate(at[0], at[1]);
   ctx.scale(scale, scale);
   ctx.font = "800 20px Georgia, system-ui, serif";
-  const tw = ctx.measureText("Aldea").width;
+  const tw = ctx.measureText(BRAND).width;
   ctx.font = "600 11px system-ui, sans-serif";
   const sw = ctx.measureText(labels.subtitle).width;
   const w = Math.max(tw + 34, sw + 24);
@@ -294,7 +296,7 @@ function drawWelcomeBoard(ctx: Ctx, at: Pt, labels: Labels, scale: number, hover
   ctx.textBaseline = "middle";
   ctx.fillStyle = SIGN_INK.title;
   ctx.font = "800 20px Georgia, system-ui, serif";
-  ctx.fillText("Aldea", 6, y + 18);
+  ctx.fillText(BRAND, 6, y + 18);
   ctx.fillStyle = "#2b2520";
   ctx.fillRect(-tw / 2 - 14, y + 15, 10, 4);
   ctx.fillRect(-tw / 2 - 12, y + 19, 6, 3);
@@ -521,6 +523,9 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     const n = crowdAt.get(key);
     return n ? `${name} · ${n}` : name;
   };
+  // The tribe already counts everyone a folded yard crowd would, so a workshop's plate shows only the tribe.
+  const tribes = tribesOf(village);
+  const tribed = (name: string, size: number | undefined) => (size ? `${name} · ${view.labels.tribeOf(size)}` : name);
   const clock = new Date(now);
   const rising: { text: string; at: Pt; age: number }[] = [];
   for (const workshop of village.workshops) {
@@ -547,7 +552,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
         const [ax, ay] = asScreen(iso(f.x + f.w + 0.25, f.y + f.d + 0.25));
         const facts = state.plates?.[workshop.project];
         const sign: WorkshopSign = {
-          name: titled(workshop.name, workshop.project),
+          name: tribed(workshop.name, tribes.get(workshop.project)),
           color: colorOf(workshop),
           badges: badgesOf(facts),
           source: facts && zoom >= DETAIL_ZOOM ? sourceLine(facts.source, view.labels.noSource) : undefined,
@@ -703,7 +708,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
       {
         apprentice,
         spot: walk ? walkAt(walk, now).at : spot,
-        color: workshop ? colorOf(workshop) : "#8a8178",
+        color: workshop ? colorOf(workshop) : TRIBELESS,
         state: stateOf(apprentice, village, clock),
         walk,
         target: targetOf(apprentice, workshop),

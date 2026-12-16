@@ -7,6 +7,7 @@ import { CloudLayer } from "./clouds";
 import { GroundBake } from "./ground";
 import { apprenticeSpots, destinationOf, footprintOf, grownRadius, islandBounds, islandRadius, rimPoint } from "./layout";
 import { colorOf } from "./buildings";
+import { TRIBELESS } from "./colors";
 import { iso, type Pt } from "./iso";
 import { roadsOf } from "./roads";
 import { advanceWalks, pruneWalks, type Seen, type WalkState } from "./walks";
@@ -316,6 +317,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
             lake: t(state.lang, "lake"),
             road: t(state.lang, "road"),
             noSource: t(state.lang, "noSource"),
+            tribeOf: (size) => t(state.lang, "tribeOf", { count: size }),
             tiers: { cabin: t(state.lang, "tierCabin"), house: t(state.lang, "tierHouse"), hall: t(state.lang, "tierHall") },
             counts: `${current.apprentices.length} ${t(state.lang, "apprentices")} · ${current.workshops.length} ${t(state.lang, "workshops")}`,
           },
@@ -417,7 +419,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
         const workshop = workshops.get(apprentice.project);
         const { at, key } = destinationOf(village, apprentice, standing, new Date(now), workshops);
         state.spots.set(apprentice.id, at);
-        next.set(apprentice.id, { apprentice, at, dest: key, color: workshop ? colorOf(workshop) : "#8a8178" });
+        next.set(apprentice.id, { apprentice, at, dest: key, color: workshop ? colorOf(workshop) : TRIBELESS });
       }
       state.walking = advanceWalks(state.walking, next, { x: 0, y: 0 }, rimPoint(village), now, roadsOf(village).route);
       state.grown = levelUps(state.tiers, village.workshops, state.grown, now);
