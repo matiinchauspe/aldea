@@ -62,6 +62,34 @@ describe("edge arrows", () => {
   });
 });
 
+describe("a target hidden under the chrome counts as off screen", () => {
+  const view = { width: 1440, height: 844 };
+  const insets: Insets = { top: 30, right: 424, bottom: 386, left: 34 };
+  const cover = { right: 392, bottom: 354 };
+
+  test("one under the open workshop panel gets an arrow on the right", () => {
+    const [arrow] = edgeArrows([{ id: "a", at: [1300, 300] }], view, insets, cover);
+    expect(arrow?.angle).toBeCloseTo(0);
+  });
+
+  test("one under the open terminal gets an arrow at the bottom", () => {
+    const [arrow] = edgeArrows([{ id: "a", at: [600, 700] }], view, insets, cover);
+    expect(arrow?.angle).toBeCloseTo(Math.PI / 2);
+  });
+
+  test("one in the uncovered part of the view still gets none", () => {
+    expect(edgeArrows([{ id: "a", at: [600, 300] }], view, insets, cover)).toEqual([]);
+  });
+
+  test("a view narrower than its insets never puts the arrow on the far side of the centre", () => {
+    const narrow = { width: 400, height: 600 };
+    const wide: Insets = { top: 30, right: 424, bottom: 60, left: 34 };
+    const [arrow] = edgeArrows([{ id: "a", at: [-500, 100] }], narrow, wide);
+    expect(arrow!.angle).toBeCloseTo(Math.PI);
+    expect(arrow!.y).toBeLessThanOrEqual(wide.top + (narrow.height - wide.top - wide.bottom) / 2);
+  });
+});
+
 describe("insets for the chrome", () => {
   const view = { width: 1440, height: 844 };
 

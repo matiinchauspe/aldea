@@ -1,4 +1,4 @@
-import type { Size } from "./camera";
+import type { Cover, Size } from "./camera";
 import type { Pt } from "./iso";
 
 export interface Target {
@@ -56,15 +56,21 @@ export function insetsFor(size: Size, chrome: readonly Rect[], base: Insets = ED
 type Side = "left" | "right" | "top" | "bottom";
 const OUTWARD: Record<Side, number> = { right: 0, bottom: Math.PI / 2, left: Math.PI, top: -Math.PI / 2 };
 
-/** One arrow per edge with off-screen targets, so a crowd reads as a count instead of a stack. */
-export function edgeArrows(targets: readonly Target[], size: Size, insets: Insets = EDGE_INSETS): Arrow[] {
-  const halfW = (size.width - insets.left - insets.right) / 2;
-  const halfH = (size.height - insets.top - insets.bottom) / 2;
+const NO_COVER: Cover = { right: 0, bottom: 0 };
+
+/**
+ * One arrow per edge with off-screen targets, so a crowd reads as a count instead of a stack. A target under the
+ * panel or the terminal is hidden, so it counts as off screen.
+ */
+export function edgeArrows(targets: readonly Target[], size: Size, insets: Insets = EDGE_INSETS, cover: Cover = NO_COVER): Arrow[] {
+  // Insets wider than a narrow view would turn negative here and mirror every arrow across the centre.
+  const halfW = Math.max(0, (size.width - insets.left - insets.right) / 2);
+  const halfH = Math.max(0, (size.height - insets.top - insets.bottom) / 2);
   const cx = insets.left + halfW;
   const cy = insets.top + halfH;
   const groups = new Map<Side, { along: number; nearest: number; id: string; count: number }>();
   for (const { id, at } of targets) {
-    if (at[0] >= 0 && at[0] <= size.width && at[1] >= 0 && at[1] <= size.height) continue;
+    if (at[0] >= 0 && at[0] <= size.width - cover.right && at[1] >= 0 && at[1] <= size.height - cover.bottom) continue;
     const dx = at[0] - cx;
     const dy = at[1] - cy;
     const sideways = dx === 0 ? Infinity : halfW / Math.abs(dx);

@@ -302,6 +302,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
           clouds: clouds.current!,
           shown,
           insets: insetsFor(size, chromeOver(canvas)),
+          cover: coverOf(canvas, { panel: stageFlag(canvas, "data-panel"), terminal: stageFlag(canvas, "data-terminal") }),
           labels: {
             square: t(state.lang, "townSquare"),
             forge: t(state.lang, "forge"),

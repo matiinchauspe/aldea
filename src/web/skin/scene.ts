@@ -5,7 +5,7 @@ import type { Plates } from "../usePlates";
 import type { Apprentice, Tier, Village, Workshop } from "../../model/village";
 import { ambientPlan, butterfliesOf, critterProps, drawBirds, drawButterflies, fireflyAt, pierProps, type Ambient } from "./ambient";
 import { buildingDepth, buildingHit, colorOf, drawBuilding, fp, screenGlows, solid, windowGlows, type Inside } from "./buildings";
-import { toScreen, type Camera, type Size } from "./camera";
+import { toScreen, type Camera, type Cover, type Size } from "./camera";
 import { CloudLayer, drawCloudBodies, drawCloudShadows } from "./clouds";
 import { noise } from "./colors";
 import { dayGrade, lanternsLit, nightFinish, vignetteAt, type Grade, type Light } from "./daylight";
@@ -99,6 +99,7 @@ export interface View {
   shown?: number;
   /** In px from each screen edge. */
   insets?: Insets;
+  cover?: Cover;
 }
 
 export interface Picks {
@@ -858,7 +859,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   for (const { plate, dy } of shown) plate.draw(dy);
   for (const { text, at, age } of rising) drawLevelUpLabel(ctx, text, asScreen(at), age);
 
-  const arrows = edgeArrows(away, size, view.insets);
+  const arrows = edgeArrows(away, size, view.insets, view.cover);
   for (const arrow of arrows) drawArrow(ctx, arrow, now, still);
 
   const hits = shown.flatMap(({ plate, dy }) => (plate.target ? [{ ...plate.box, top: plate.box.top + dy, target: plate.target }] : []));
