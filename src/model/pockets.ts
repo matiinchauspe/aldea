@@ -1,7 +1,7 @@
 import type { Activity } from "./activity";
 import { bandRadius, FORGE_BOX, outskirtsAt, polar, ringPlots, type Plot } from "./rings";
 
-export type Resource = "grove" | "forest" | "quarry" | "lake" | "gold";
+export type Resource = "grove" | "forest" | "quarry" | "lake" | "gold" | "hunting";
 
 export interface Pocket {
   id: string;
@@ -10,7 +10,7 @@ export interface Pocket {
   spots: number;
 }
 
-export const SPOTS: Record<Resource, number> = { grove: 2, forest: 4, quarry: 6, lake: 6, gold: 4 };
+export const SPOTS: Record<Resource, number> = { grove: 2, forest: 4, quarry: 6, lake: 6, gold: 4, hunting: 4 };
 
 export const MARKET: Plot = { x: 2.4, y: -2.4 };
 
@@ -42,7 +42,7 @@ const OUTSKIRTS_CLEAR = 10;
 const SITE_GAP = 7;
 const GOLDEN = Math.PI * (3 - Math.sqrt(5));
 const EXTRA_KINDS = ["forest", "quarry", "lake"] as const;
-type ExtraKind = (typeof EXTRA_KINDS)[number] | "gold";
+type ExtraKind = (typeof EXTRA_KINDS)[number] | "gold" | "hunting";
 
 function groveBlocked(at: Plot, band: number): boolean {
   if (at.x > FORGE_BOX.x0 - FORGE_MARGIN && at.x < FORGE_BOX.x1 + FORGE_MARGIN && at.y > FORGE_BOX.y0 - FORGE_MARGIN && at.y < FORGE_BOX.y1 + FORGE_MARGIN) {
@@ -112,15 +112,17 @@ export function pocketsFor(rings: number): Pocket[] {
   // Between the forests, in the gaps the water leaves, so a mine's trail runs in clear.
   const halfStep = Math.PI / Math.floor((2 * Math.PI * (outer + FOREST_BEYOND)) / FOREST_ARC);
   const gold = ringOfSites(outer + FOREST_BEYOND, FOREST_ARC, halfStep, rings, [...water, ...forest], () => "gold");
-  const pockets = [...FORGE_GROVES, ...groves(rings), ...water, ...forest, ...gold];
+  // Three quarters of a step round: the one phase that leaves room for a ground at every world size.
+  const hunting = ringOfSites(outer + FOREST_BEYOND, FOREST_ARC, 1.5 * halfStep, rings, [...water, ...forest, ...gold], () => "hunting");
+  const pockets = [...FORGE_GROVES, ...groves(rings), ...water, ...forest, ...gold, ...hunting];
   cache.set(rings, pockets);
   return pockets;
 }
 
 /** Opened once every site of its kind is full; a golden-angle spiral keeps the extras off each other. */
 export function extraSite(kind: ExtraKind, k: number, rings: number): Pocket {
-  // Gold takes the slot between a lake and the next forest, so adding it moves no other extra.
-  const j = k * EXTRA_KINDS.length + (kind === "gold" ? EXTRA_KINDS.length - 0.5 : EXTRA_KINDS.indexOf(kind));
+  // Gold and hunting take half-slots between the others, so adding them moves no other extra.
+  const j = k * EXTRA_KINDS.length + (kind === "gold" ? EXTRA_KINDS.length - 0.5 : kind === "hunting" ? 1.5 : EXTRA_KINDS.indexOf(kind));
   const radius = bandRadius(rings) + EXTRA_BEYOND + Math.floor(j / 9) * EXTRA_LAYER;
   let angle = 0.6 + j * GOLDEN;
   while (siteBlocked(polar(radius, angle), rings)) angle += 0.35;
@@ -128,7 +130,7 @@ export function extraSite(kind: ExtraKind, k: number, rings: number): Pocket {
 }
 
 export function pocketById(id: string, rings: number): Pocket | undefined {
-  const extra = id.match(/^extra\.(forest|quarry|lake|gold)\.(\d+)$/);
+  const extra = id.match(/^extra\.(forest|quarry|lake|gold|hunting)\.(\d+)$/);
   if (extra) return extraSite(extra[1] as ExtraKind, Number(extra[2]), rings);
   return pocketsFor(rings).find((p) => p.id === id);
 }
@@ -144,8 +146,8 @@ export function sitesInUse(rings: number, worked: Iterable<string>): Pocket[] {
 }
 
 /** The kinds of site a trade works, nearest first; read takes a grove among the houses as readily as the forest. */
-export const SITES_OF: Partial<Record<Activity, readonly Resource[]>> = { read: ["grove", "forest"], run: ["quarry"], web: ["lake"], git: ["gold"] };
-export const EXTRA_OF: Partial<Record<Activity, ExtraKind>> = { read: "forest", run: "quarry", web: "lake", git: "gold" };
+export const SITES_OF: Partial<Record<Activity, readonly Resource[]>> = { read: ["grove", "forest"], run: ["quarry"], web: ["lake"], git: ["gold"], hunt: ["hunting"] };
+export const EXTRA_OF: Partial<Record<Activity, ExtraKind>> = { read: "forest", run: "quarry", web: "lake", git: "gold", hunt: "hunting" };
 
 const FOREST_FRONT = 1.9;
 const FOREST_SPREAD = [0.25, -0.25, 0.75, -0.75];

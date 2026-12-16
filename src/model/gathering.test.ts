@@ -31,9 +31,12 @@ describe("activity mapping", () => {
     expect(activityOf(name, command)).toBe(expected as never);
   });
 
-  test("a tool the table does not name has no activity of its own", () => {
-    expect(activityOf("TodoWrite")).toBeUndefined();
-    expect(activityOf("mcp__linear__get_issue")).toBeUndefined();
+  test.each(["Agent", "Task", "Workflow", "SendMessage", "mcp__linear__get_issue", "mcp__plugin_playwright_playwright__browser_click"])("%s, work handed outside and waited on, is hunt", (name) => {
+    expect(activityOf(name)).toBe("hunt");
+  });
+
+  test.each(["ScheduleWakeup", "EnterWorktree", "CronCreate", "ListAgents", "TodoWrite", "Skill", "TaskCreate", "browser_navigate", "SomeFutureTool"])("%s, a tool no table names, has no activity", (name) => {
+    expect(activityOf(name)).toBeUndefined();
   });
 });
 
@@ -80,20 +83,21 @@ describe("apprentice activity from a board payload", () => {
     expect(v.apprentices.every((a) => a.activity === "read")).toBe(true);
   });
 
-  test("each activity gets its site: a grove or the forest, a quarry, a lake, a gold mine, the scaffold", () => {
+  test("each activity gets its site: a grove or the forest, a quarry, a lake, a gold mine, a hunting ground, the scaffold", () => {
     const v = village([
       { id: "a", project: "p", lastTool: tool("Read") },
       { id: "b", project: "p", lastTool: tool("Bash"), lastSignal: { kind: "shell", tool: "Bash", command: "bun test" } },
       { id: "c", project: "p", lastTool: tool("WebFetch") },
       { id: "d", project: "p", lastTool: tool("Bash"), lastSignal: { kind: "shell", tool: "Bash", command: "gh pr list" } },
       { id: "e", project: "p", lastTool: tool("Edit") },
+      { id: "f", project: "p", lastTool: tool("Agent") },
     ]);
     const kind = (id: string) => {
       const site = v.apprentices.find((a) => a.id === id)!.work!.site;
       return site.startsWith("scaffold") ? site : pocketById(site, v.rings)?.kind ?? site;
     };
     expect(["grove", "forest"]).toContain(kind("a"));
-    expect(["b", "c", "d", "e"].map(kind)).toEqual(["quarry", "lake", "gold", "scaffold:p"]);
+    expect(["b", "c", "d", "e", "f"].map(kind)).toEqual(["quarry", "lake", "gold", "scaffold:p", "hunting"]);
     expect(v.apprentices.find((a) => a.id === "d")!.work!.at).toBeDefined();
     expect(v.apprentices.find((a) => a.id === "e")!.work!.at).toBeUndefined();
   });
@@ -213,6 +217,31 @@ describe("gold mines", () => {
       for (let j = i + 1; j < MARKET_SPOTS.length; j++) expect(Math.hypot(MARKET_SPOTS[i]!.x - MARKET_SPOTS[j]!.x, MARKET_SPOTS[i]!.y - MARKET_SPOTS[j]!.y)).toBeGreaterThan(0.7);
     }
     for (const spot of MARKET_SPOTS) expect(spot.x).toBeGreaterThan(0);
+  });
+});
+
+describe("hunting grounds", () => {
+  const door = doorOf(ringPlots(1)[0]!);
+  const hunters = (n: number): Worker[] => Array.from({ length: n }, (_, i) => ({ id: `h${String(i).padStart(2, "0")}`, project: `p${i}`, activity: "hunt" as const, door }));
+  const away = (site: string) => {
+    const at = pocketById(site, 3)!.at;
+    return Math.hypot(at.x - door.x, at.y - door.y);
+  };
+
+  test("the nearest ground with a free spot fills first, and a new one opens further out once every ground is full", () => {
+    const grounds = pocketsFor(3).filter((p) => p.kind === "hunting");
+    const capacity = grounds.reduce((sum, g) => sum + g.spots, 0);
+    expect(assignWork(hunters(1), {}, 3).get("h00")!.site).toBe([...grounds].sort((a, b) => away(a.id) - away(b.id))[0]!.id);
+    const work = assignWork(hunters(capacity + 1), {}, 3);
+    for (const w of work.values()) expect(pocketById(w.site, 3)?.kind).toBe("hunting");
+    expect([...new Set([...work.values()].map((w) => w.site))].filter((s) => s.startsWith("extra."))).toEqual(["extra.hunting.0"]);
+  });
+
+  test("extra grounds open without moving any other extra", () => {
+    expect(pocketById("extra.hunting.1", 3)).toEqual(extraSite("hunting", 1, 3));
+    for (const kind of ["forest", "quarry", "lake", "gold"] as const) {
+      for (const k of [0, 1, 2]) expect(Math.hypot(extraSite(kind, k, 3).at.x - extraSite("hunting", k, 3).at.x, extraSite(kind, k, 3).at.y - extraSite("hunting", k, 3).at.y)).toBeGreaterThan(6.5);
+    }
   });
 });
 

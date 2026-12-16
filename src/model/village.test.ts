@@ -335,8 +335,8 @@ describe("sites", () => {
   test("every kind of site is there, each with a fixed number of work spots", () => {
     for (let rings = 1; rings <= 5; rings++) {
       const sites = pocketsFor(rings);
-      for (const kind of ["grove", "forest", "quarry", "lake", "gold"] as const) expect(sites.some((s) => s.kind === kind)).toBe(true);
-      for (const s of sites) expect(s.spots).toBe(s.kind === "grove" ? 2 : s.kind === "forest" || s.kind === "gold" ? 4 : 6);
+      for (const kind of ["grove", "forest", "quarry", "lake", "gold", "hunting"] as const) expect(sites.some((s) => s.kind === kind)).toBe(true);
+      for (const s of sites) expect(s.spots).toBe(s.kind === "grove" ? 2 : s.kind === "forest" || s.kind === "gold" || s.kind === "hunting" ? 4 : 6);
     }
   });
 
@@ -365,8 +365,8 @@ describe("sites", () => {
   test("a new site opens further out than every other, at the same place each time", () => {
     for (let rings = 1; rings <= 5; rings++) {
       const farthest = Math.max(...pocketsFor(rings).map((s) => Math.hypot(s.at.x, s.at.y)));
-      const extras = (["forest", "quarry", "lake"] as const).flatMap((kind) => [0, 1, 2].map((k) => extraSite(kind, k, rings)));
-      expect(extras).toEqual((["forest", "quarry", "lake"] as const).flatMap((kind) => [0, 1, 2].map((k) => extraSite(kind, k, rings))));
+      const extras = (["forest", "quarry", "lake", "gold", "hunting"] as const).flatMap((kind) => [0, 1, 2].map((k) => extraSite(kind, k, rings)));
+      expect(extras).toEqual((["forest", "quarry", "lake", "gold", "hunting"] as const).flatMap((kind) => [0, 1, 2].map((k) => extraSite(kind, k, rings))));
       for (const e of extras) {
         expect(Math.hypot(e.at.x, e.at.y)).toBeGreaterThan(farthest + 3);
         expect(e.at.x > 0 && Math.abs(e.at.x - e.at.y) / Math.SQRT2 < 4.5).toBe(false);
