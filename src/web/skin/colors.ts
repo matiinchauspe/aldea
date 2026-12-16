@@ -37,10 +37,17 @@ export function hueOf(color: string): number {
   return h * 60;
 }
 
-const EARTH = "#5e3d2b";
+const EARTH_HUE = 22;
 
-/** A saturated project colour on a whole roof shouts over the village; the roof keeps a hint of its hue in an earthy tile. */
-export const roofColor = (color: string) => mixHex(hslHex(hueOf(color), 28, 32), EARTH, 0.4);
+/**
+ * A saturated project colour on a whole roof shouts over the village. The roof keeps a hint of its
+ * hue, pulled into the band of the prototype's brown tiles: mixing toward brown in RGB greys the
+ * blues and greens out instead.
+ */
+export function roofColor(color: string): string {
+  const offset = ((hueOf(color) - EARTH_HUE + 540) % 360) - 180;
+  return hslHex((EARTH_HUE + offset / 7 + 360) % 360, 28, 32);
+}
 
 export function parseHex(color: string): Rgb {
   const raw = color.replace("#", "");

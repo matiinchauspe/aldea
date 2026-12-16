@@ -23,9 +23,17 @@ describe("roofColor", () => {
     }
   });
 
+  test("warms every hue into the prototype's earthy browns", () => {
+    for (let h = 0; h < 360; h += 15) {
+      const roof = hslOf(roofColor(hslHex(h, 38, 36)));
+      expect(roof.h >= 350 || roof.h <= 50).toBe(true);
+      expect(roof.s).toBeGreaterThan(20);
+    }
+  });
+
   test("still tells two projects apart", () => {
     const [magenta, lime] = [roofColor("#e040fb"), roofColor("#9ccc3a")];
     expect(magenta).not.toBe(lime);
-    expect(Math.abs(hslOf(magenta).h - hslOf(lime).h)).toBeGreaterThan(30);
+    expect(Math.abs(hslOf(magenta).h - hslOf(lime).h)).toBeGreaterThan(20);
   });
 });
