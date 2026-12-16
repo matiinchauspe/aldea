@@ -9,6 +9,7 @@ import { apprenticeSpots, footprintOf, grownRadius, islandBounds, islandRadius, 
 import { colorOf } from "./buildings";
 import { TRIBELESS } from "./colors";
 import { iso, type Pt } from "./iso";
+import { ownerOf } from "./owner";
 import { destinationOf, routeOf } from "./sites";
 import { advanceWalks, pruneWalks, type Seen, type WalkState } from "./walks";
 import { hovered, pick, reselect } from "./pick";
@@ -419,7 +420,8 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
         const workshop = workshops.get(apprentice.project);
         const { at, key } = destinationOf(village, apprentice, standing, new Date(now), workshops);
         state.spots.set(apprentice.id, at);
-        next.set(apprentice.id, { apprentice, at, dest: key, color: workshop ? colorOf(workshop) : TRIBELESS });
+        const door = apprentice.trained && ownerOf(village, apprentice)?.door;
+        next.set(apprentice.id, { apprentice, at, dest: key, color: workshop ? colorOf(workshop) : TRIBELESS, ...(door && { door }) });
       }
       state.walking = advanceWalks(state.walking, next, { x: 0, y: 0 }, rimPoint(village), now, routeOf(village));
       state.grown = levelUps(state.tiers, village.workshops, state.grown, now);

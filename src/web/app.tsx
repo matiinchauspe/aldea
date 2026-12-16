@@ -11,6 +11,8 @@ import { useJournal } from "./chrome/useJournal";
 import { colorOf } from "./skin/buildings";
 import { typing, VillageCanvas } from "./skin/canvas";
 import { WorkshopPanel } from "./workshop/WorkshopPanel";
+import { trainTarget } from "./workshop/train";
+import { useTrain } from "./workshop/useTrain";
 import type { Selection } from "./workshop/useWorkshop";
 import { hourOf, type Phase } from "./skin/daylight";
 import { devHourReducer, parseTime, skyView } from "./skin/devhour";
@@ -99,9 +101,16 @@ export function App() {
   };
   const step = useRef(() => {});
   step.current = () => dev({ kind: "step", real: hourOf(new Date()) });
+  const training = useTrain(selection?.project, terminal.show);
+  const trainKey = useRef((_event: KeyboardEvent) => {});
+  trainKey.current = (event) => {
+    const project = trainTarget({ key: event.key, typing: typing(event.target), selection, workshops: village?.workshops ?? [] });
+    if (project !== undefined) training.train(project);
+  };
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey || typing(event.target)) return;
+      trainKey.current(event);
       if (event.key === "t" || event.key === "T") step.current();
       if (event.key === "d" || event.key === "D") setScrubOpen((open) => !open);
       if (event.key === "n" || event.key === "N") jump.current();
@@ -256,6 +265,7 @@ export function App() {
             lang={lang}
             onSelectApprentice={openApprentice}
             onCreated={terminal.show}
+            training={selection.project === undefined ? undefined : training}
             onClose={() => setSelection(undefined)}
           />
         )}

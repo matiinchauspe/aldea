@@ -37,6 +37,18 @@ describe("apprentice walks", () => {
     expect(walkAt(walk, 100 + walk.duration + PLAZA_WAIT_MS).done).toBe(true);
   });
 
+  test("an agent trained at a workshop steps out of its door to its spot, never in through the gate", () => {
+    const first = advance(empty, seen("a"), 0);
+    const next = seen("a", "b");
+    const door = { x: 3, y: 4 };
+    next.set("b", { ...next.get("b")!, door });
+    const walk = advance(first, next, 100).walks.get("b")!;
+    expect(walk.path[0]).toEqual(door);
+    expect(walk.path.at(-1)).toEqual({ x: 5, y: 6 });
+    expect(walk.pause).toBeUndefined();
+    expect(walk.path).not.toContainEqual(GATE);
+  });
+
   test("an arrival skirts the fountain, though the road graph meets at its centre", () => {
     const viaFountain: Route = (from, to) => [from, SQUARE, to];
     const first = advance(empty, seen("a"), 0, viaFountain);

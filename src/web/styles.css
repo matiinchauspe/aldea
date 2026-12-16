@@ -348,7 +348,9 @@ kbd { font: 10.5px ui-monospace, monospace; padding: 1px 5px; border-radius: 4px
 .wp-title h2 { margin: 0; font-size: 20px; font-weight: 750; overflow-wrap: anywhere; }
 .wp-swatch { width: 14px; height: 14px; flex: none; border-radius: 4px; box-shadow: 0 0 0 2px #0006; }
 .wp-place { margin-top: 3px; color: var(--mute); font-size: 12.5px; }
-.wp-tools { display: flex; gap: 6px; margin-top: 10px; }
+.wp-tools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.wp-tools kbd { margin-left: 4px; font: 600 10.5px ui-monospace, monospace; opacity: 0.7; }
+.wp-train-why { flex-basis: 100%; order: 1; margin: 0; color: var(--mute); font-size: 12px; }
 .wp-pad { padding: 14px 18px; }
 .wp-section { padding: 14px 18px; border-bottom: 1px solid #2e241c; }
 .wp-section h3 {

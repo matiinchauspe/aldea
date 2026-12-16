@@ -116,6 +116,8 @@ export interface Seen {
   at: Spot;
   /** Keeps a spot that merely shifted from counting as a trip: only a change of destination walks. */
   dest: string;
+  /** A newcomer with a door was trained there, so it steps out of it instead of arriving through the gate. */
+  door?: Spot;
 }
 
 export interface WalkState {
@@ -162,7 +164,8 @@ export function advanceWalks(state: WalkState, next: Map<string, Seen>, square: 
     for (const [id, entry] of next) {
       const walk = walks.get(id);
       const was = state.seen.get(id);
-      if (!was) {
+      if (!was && entry.door) walks.set(id, { ...entry, ...walkTo(route(entry.door, entry.at), now), leaving: false });
+      else if (!was) {
         const { path, pause } = arrival(id, gate, square, entry.at, route);
         walks.set(id, { ...entry, ...walkTo(path, now), pause, leaving: false });
       }
