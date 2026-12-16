@@ -1,34 +1,50 @@
 import type { Activity } from "./activity";
-import { bandRadius, FORGE_BOX, polar, ringPlots, type Plot } from "./rings";
+import { bandRadius, FORGE_BOX, outskirtsAt, polar, ringPlots, type Plot } from "./rings";
 
-export type Resource = "grove" | "outcrop" | "pond";
-const RESOURCES: Resource[] = ["grove", "outcrop", "pond"];
+export type Resource = "grove" | "forest" | "quarry" | "lake";
 
 export interface Pocket {
   id: string;
   kind: Resource;
   at: Plot;
+  spots: number;
 }
+
+export const SPOTS: Record<Resource, number> = { grove: 2, forest: 4, quarry: 6, lake: 6 };
 
 export const MARKET: Plot = { x: 2.4, y: -2.4 };
 
-/** Pockets and workshops measure reach from the door, not the plot centre. */
 const DOOR_OFFSET = 2.4;
 export const doorOf = (plot: Plot): Plot => ({ x: plot.x, y: plot.y + DOOR_OFFSET });
 
-/** Arc length between neighbouring pocket sites, so each kind recurs every third pocket. */
-const POCKET_ARC = 4.2;
-/** Sites alternate either side of the ring lane that runs down the middle of a band. */
+/** The Forge's front door, where its members measure from: every member shares one building. */
+export const FORGE_DOOR: Plot = { x: -5.2, y: 0 };
+
+/** One grove per band: any more and the readers never leave the houses for the forest. */
+const GROVE_ARC = 4.2;
+/** Groves alternate either side of the ring lane that runs down the middle of a band. */
 const LANE_SIDE = 0.6;
-/** The footprint of the largest building plus the pocket's own radius. */
+/** The footprint of the largest building plus the grove's own radius. */
 const KEEP_OFF = { x: 2.9, y: 2.5 };
 const AVENUE_HALF_WIDTH = 1.8;
 const FORGE_MARGIN = 0.8;
 
-export const POCKET_SPOTS = 6;
-export const REACH = 10.5;
+/** Past the outermost lane: far enough that a lake's shore and a quarry's rock clear the last houses' yards. */
+const SITE_BEYOND = 5.5;
+const FOREST_BEYOND = 10.5;
+const EXTRA_BEYOND = 18;
+const EXTRA_LAYER = 7;
+const SITE_ARC = 10;
+const FOREST_ARC = 8;
+/** What a site keeps clear of the avenue, the Forge and its neighbours: its own reach plus a margin. */
+const SITE_ROOM = 3.2;
+const OUTSKIRTS_CLEAR = 10;
+const SITE_GAP = 7;
+const GOLDEN = Math.PI * (3 - Math.sqrt(5));
+const EXTRA_KINDS = ["forest", "quarry", "lake"] as const;
+type ExtraKind = (typeof EXTRA_KINDS)[number];
 
-function blocked(at: Plot, band: number): boolean {
+function groveBlocked(at: Plot, band: number): boolean {
   if (at.x > FORGE_BOX.x0 - FORGE_MARGIN && at.x < FORGE_BOX.x1 + FORGE_MARGIN && at.y > FORGE_BOX.y0 - FORGE_MARGIN && at.y < FORGE_BOX.y1 + FORGE_MARGIN) {
     return true;
   }
@@ -41,55 +57,122 @@ function blocked(at: Plot, band: number): boolean {
   return false;
 }
 
-/** Never behind the Forge: one depth key would paint the pocket over its roof. */
-const FORGE_POCKETS: Pocket[] = (
-  [
-    ["grove", -9, -7.6],
-    ["outcrop", -6.5, -7.6],
-    ["pond", -4, -7.6],
-    ["grove", -9, 7.6],
-    ["outcrop", -6.5, 7.6],
-    ["pond", -4, 7.6],
-  ] as const
-).map(([kind, x, y], i) => ({ id: `f.${i}`, kind, at: { x, y } }));
+function siteBlocked(at: Plot, rings: number): boolean {
+  if (at.x > 0 && Math.abs(at.x - at.y) / Math.SQRT2 < AVENUE_HALF_WIDTH + SITE_ROOM) return true;
+  const camp = outskirtsAt(rings);
+  if (Math.hypot(at.x - camp.x, at.y - camp.y) < OUTSKIRTS_CLEAR) return true;
+  return at.x > FORGE_BOX.x0 - SITE_ROOM && at.x < FORGE_BOX.x1 + SITE_ROOM && at.y > FORGE_BOX.y0 - SITE_ROOM && at.y < FORGE_BOX.y1 + SITE_ROOM;
+}
+
+/** Beside the Forge, never behind it: one depth key would paint the grove over its roof. */
+const FORGE_GROVES: Pocket[] = [
+  { id: "f.0", kind: "grove", at: { x: -9, y: -7.6 }, spots: SPOTS.grove },
+  { id: "f.3", kind: "grove", at: { x: -9, y: 7.6 }, spots: SPOTS.grove },
+];
+
+function groves(rings: number): Pocket[] {
+  const out: Pocket[] = [];
+  for (let band = 1; band <= rings; band++) {
+    const radius = bandRadius(band);
+    const candidates = Math.floor((2 * Math.PI * radius) / GROVE_ARC);
+    const free: Plot[] = [];
+    for (let i = 0; i < candidates; i++) {
+      const angle = (i / candidates) * 2 * Math.PI + (band % 2) * (Math.PI / candidates);
+      const at = polar(radius + (i % 2 === 0 ? -LANE_SIDE : LANE_SIDE), angle);
+      if (!groveBlocked(at, band)) free.push(at);
+    }
+    // A golden-angle turn per band, so the bands' groves spread round the village instead of lining up.
+    const at = free[Math.floor((((band * GOLDEN) / (2 * Math.PI)) % 1) * free.length)];
+    if (at) out.push({ id: `grove.${band}.0`, kind: "grove", at, spots: SPOTS.grove });
+  }
+  return out;
+}
+
+function ringOfSites(radius: number, arc: number, phase: number, rings: number, keepOff: readonly Pocket[], kindOf: (k: number) => Resource): Pocket[] {
+  const out: Pocket[] = [];
+  const count = Math.floor((2 * Math.PI * radius) / arc);
+  for (let i = 0; i < count; i++) {
+    const at = polar(radius, (i / count) * 2 * Math.PI + phase);
+    if (siteBlocked(at, rings) || keepOff.some((p) => Math.hypot(p.at.x - at.x, p.at.y - at.y) < SITE_GAP)) continue;
+    const kind = kindOf(out.length);
+    out.push({ id: `${kind}.${out.filter((p) => p.kind === kind).length}`, kind, at, spots: SPOTS[kind] });
+  }
+  return out;
+}
 
 const cache = new Map<number, Pocket[]>();
 
-/** They depend on the band alone, never on who has a plot, so a new project never moves one. */
+/** A pure function of the world's size, so a new project never moves a site unless it widens the world. */
 export function pocketsFor(rings: number): Pocket[] {
   const cached = cache.get(rings);
   if (cached) return cached;
-  const pockets: Pocket[] = [...FORGE_POCKETS];
-  for (let band = 1; band <= rings; band++) {
-    const radius = bandRadius(band);
-    const sites = Math.floor((2 * Math.PI * radius) / POCKET_ARC);
-    let kept = 0;
-    for (let i = 0; i < sites; i++) {
-      const angle = (i / sites) * 2 * Math.PI + (band % 2) * (Math.PI / sites);
-      const at = polar(radius + (i % 2 === 0 ? -LANE_SIDE : LANE_SIDE), angle);
-      if (blocked(at, band)) continue;
-      pockets.push({ id: `${band}.${kept}`, kind: RESOURCES[kept % RESOURCES.length]!, at });
-      kept++;
-    }
-  }
+  const outer = bandRadius(rings);
+  const water = ringOfSites(outer + SITE_BEYOND, SITE_ARC, 0.2, rings, [], (k) => (k % 2 === 0 ? "quarry" : "lake"));
+  const forest = ringOfSites(outer + FOREST_BEYOND, FOREST_ARC, 0, rings, water, () => "forest");
+  const pockets = [...FORGE_GROVES, ...groves(rings), ...water, ...forest];
   cache.set(rings, pockets);
   return pockets;
 }
 
-/** Only worked pockets get a trail and a clearing; the rest of the band stays forest. */
-export function reachedPockets(rings: number, plots: readonly Plot[]): Pocket[] {
-  const doors = plots.map(doorOf);
-  return pocketsFor(rings).filter((p) => doors.some((d) => Math.hypot(p.at.x - d.x, p.at.y - d.y) <= REACH));
+/** Opened once every site of its kind is full; a golden-angle spiral keeps the extras off each other. */
+export function extraSite(kind: ExtraKind, k: number, rings: number): Pocket {
+  const j = k * EXTRA_KINDS.length + EXTRA_KINDS.indexOf(kind);
+  const radius = bandRadius(rings) + EXTRA_BEYOND + Math.floor(j / 9) * EXTRA_LAYER;
+  let angle = 0.6 + j * GOLDEN;
+  while (siteBlocked(polar(radius, angle), rings)) angle += 0.35;
+  return { id: `extra.${kind}.${k}`, kind, at: polar(radius, angle), spots: SPOTS[kind] };
 }
 
-const OVERFLOW_ANGLE: Record<Resource, number> = { grove: 0, outcrop: Math.PI, pond: Math.PI / 2 };
-const OVERFLOW_BEYOND = 5.5;
-
-export function overflowFor(kind: Resource, rings: number): Pocket {
-  return { id: `edge.${kind}`, kind, at: polar(bandRadius(rings) + OVERFLOW_BEYOND, OVERFLOW_ANGLE[kind]) };
+export function pocketById(id: string, rings: number): Pocket | undefined {
+  const extra = id.match(/^extra\.(forest|quarry|lake)\.(\d+)$/);
+  if (extra) return extraSite(extra[1] as ExtraKind, Number(extra[2]), rings);
+  return pocketsFor(rings).find((p) => p.id === id);
 }
 
-export const RESOURCE_OF: Partial<Record<Activity, Resource>> = { read: "grove", run: "outcrop", web: "pond" };
+export function sitesInUse(rings: number, worked: Iterable<string>): Pocket[] {
+  const extras = new Map<string, Pocket>();
+  for (const id of worked) {
+    if (!id.startsWith("extra.") || extras.has(id)) continue;
+    const site = pocketById(id, rings);
+    if (site) extras.set(id, site);
+  }
+  return [...pocketsFor(rings), ...[...extras.values()].sort((a, b) => (a.id < b.id ? -1 : 1))];
+}
+
+/** The kinds of site a trade works, nearest first; read takes a grove among the houses as readily as the forest. */
+export const SITES_OF: Partial<Record<Activity, readonly Resource[]>> = { read: ["grove", "forest"], run: ["quarry"], web: ["lake"] };
+export const EXTRA_OF: Partial<Record<Activity, ExtraKind>> = { read: "forest", run: "quarry", web: "lake" };
+
+const FOREST_FRONT = 1.9;
+const FOREST_SPREAD = [0.25, -0.25, 0.75, -0.75];
+
+/** A forest is worked from the side facing the village, so the trees stand behind whoever fells them. */
+export function spotOf(site: Pocket, n: number): Plot {
+  if (site.kind === "grove") return groveSpot(site, n);
+  if (site.kind !== "forest") return spotAround(site.at, n);
+  const facing = Math.atan2(-site.at.y, -site.at.x) + FOREST_SPREAD[n % FOREST_SPREAD.length]!;
+  const radius = FOREST_FRONT + Math.floor(n / FOREST_SPREAD.length) * 0.8;
+  return { x: site.at.x + Math.cos(facing) * radius, y: site.at.y + Math.sin(facing) * radius };
+}
+
+const GROVE_STAND = 1.1;
+/** A building's half-footprint plus a step, which a grove's spot keeps off. */
+const HOUSE_CLEAR = { x: 2.5, y: 2.2 };
+const LANE_CLEAR = 0.9;
+
+/** Round the grove, off its band's lane and off every plot a house could stand on; the trees are what sits in the middle. */
+function groveSpot(site: Pocket, n: number): Plot {
+  const r = Math.hypot(site.at.x, site.at.y);
+  const band = Math.max(1, Math.round((r - bandRadius(0)) / (bandRadius(1) - bandRadius(0))));
+  const plots = [...ringPlots(band - 1), ...ringPlots(band)];
+  const free = Array.from({ length: 16 }, (_, k) => {
+    const angle = Math.atan2(site.at.y, site.at.x) + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (Math.PI / 8) + Math.PI / 2;
+    return { x: site.at.x + Math.cos(angle) * GROVE_STAND, y: site.at.y + Math.sin(angle) * GROVE_STAND };
+  }).filter((p) => Math.abs(Math.hypot(p.x, p.y) - bandRadius(band)) > LANE_CLEAR && !plots.some((q) => Math.abs(p.x - q.x) < HOUSE_CLEAR.x && Math.abs(p.y - q.y) < HOUSE_CLEAR.y));
+  const apart: Plot[] = [];
+  for (const p of free) if (apart.every((q) => Math.hypot(p.x - q.x, p.y - q.y) > 1)) apart.push(p);
+  return apart[n] ?? spotAround(site.at, n);
+}
 
 export function spotAround(center: Plot, n: number): Plot {
   if (n === 0) return { x: center.x + 0.9, y: center.y + 0.5 };

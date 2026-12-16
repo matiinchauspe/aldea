@@ -1,8 +1,8 @@
 import type { Board, BoardSession, Policy } from "./board";
 import { activityOf, type Activity } from "./activity";
 import { assignWork, type SpotBook, type Work } from "./gathering";
-import { doorOf } from "./pockets";
-import { FIRST_RING, RING_STEP, ringPlot, ringSlot, type Plot } from "./rings";
+import { doorOf, FORGE_DOOR, SITES_OF } from "./pockets";
+import { outskirtsAt, ringPlot, ringSlot, type Plot } from "./rings";
 import type { SessionStateFacts } from "./sessionstate";
 import type { Sheet } from "./sheet";
 import { recordCall, type TradeBook } from "./trade";
@@ -145,15 +145,6 @@ export function assignSlots(book: SlotBook, wanted: { project: string; forge: bo
   return next;
 }
 
-/** Beyond the outermost ring in use, so growth pushes the Outskirts out rather than into a plot. */
-function outskirtsPlot(slots: SlotBook): Plot {
-  let outer = 0;
-  for (const slot of Object.values(slots)) if (slot.zone === "ring") outer = Math.max(outer, ringSlot(slot.index).ring);
-  const radius = FIRST_RING + outer * RING_STEP + 12;
-  const angle = (3 * Math.PI) / 4;
-  return { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius };
-}
-
 export function sheetKey(project: string, sheet: Sheet): string | undefined {
   if (sheet.has(project)) return project;
   const folder = projectName(project);
@@ -275,10 +266,14 @@ export function buildVillage(board: Board, sources: Sources = NO_SOURCES): Villa
 
   const rings = Math.max(1, 1 + Math.max(-1, ...Object.values(slots).filter((slot) => slot.zone === "ring").map((slot) => ringSlot(slot.index).ring)));
   const byProject = new Map(workshops.map((w) => [w.project, w] as const));
+  const outskirts = outskirtsAt(rings);
   const work = assignWork(
     apprentices.flatMap((a) => {
+      if (!a.trade) return [];
+      if (a.place === "outskirts") return SITES_OF[a.trade] ? [{ id: a.id, project: a.project, activity: a.trade, door: outskirts }] : [];
       const workshop = a.place === "workshop" ? byProject.get(a.project) : undefined;
-      return workshop && a.trade ? [{ id: a.id, project: a.project, activity: a.trade, door: doorOf(workshop.plot) }] : [];
+      if (!workshop) return [];
+      return [{ id: a.id, project: a.project, activity: a.trade, door: workshop.inForge ? FORGE_DOOR : doorOf(workshop.plot) }];
     }),
     sources.spots ?? {},
     rings,
@@ -288,7 +283,7 @@ export function buildVillage(board: Board, sources: Sources = NO_SOURCES): Villa
     if (w) a.work = w;
   }
 
-  const village: Village = { workshops, apprentices, outskirts: outskirtsPlot(slots), policy: board.policy, rings };
+  const village: Village = { workshops, apprentices, outskirts, policy: board.policy, rings };
   tradeBooks.set(village, trades);
   return village;
 }

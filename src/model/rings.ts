@@ -62,3 +62,8 @@ export function bandRadius(band: number): number {
 export function polar(radius: number, angle: number): Plot {
   return { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius };
 }
+
+/** Beyond the outermost ring in use, so growth pushes the Outskirts out rather than into a plot. */
+export function outskirtsAt(rings: number): Plot {
+  return polar(FIRST_RING + (Math.max(1, rings) - 1) * RING_STEP + 12, (3 * Math.PI) / 4);
+}

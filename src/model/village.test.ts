@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { parseBoard } from "./board";
 import { board } from "./fixtures";
+import { extraSite, pocketsFor } from "./pockets";
+import { FIRST_RING, FORGE_BOX, outskirtsAt, RING_STEP, ringPlots } from "./rings";
 import { parseSheet } from "./sheet";
 import {
   assignSlots,
@@ -261,5 +263,85 @@ describe("an apprentice aldea started", () => {
     const one = village([session("old", ROOT), session("x", "reservee", "res/4"), session("y", ROOT)], twice);
     expect(one.apprentices.find((a) => a.id === "y")?.place).toBe("square");
     expect(one.apprentices.find((a) => a.id === "x")?.place).toBe("workshop");
+  });
+});
+
+describe("sites", () => {
+  const named = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => `[${prefix}-${String(i).padStart(2, "0")}]\n`).join("\n");
+  const villageOf = (sheetText: string) => buildVillage(parseBoard({ sessions: [] })!, sources(sheetText));
+
+  test("depend on the size of the world alone, never on who has a plot", () => {
+    const a = villageOf(named("alpha", 12));
+    const b = villageOf(named("beta", 14));
+    expect(a.rings).toBe(b.rings);
+    expect(pocketsFor(a.rings)).toEqual(pocketsFor(b.rings));
+  });
+
+  test("quarries, lakes and the forest lie beyond the houses; only groves sit among them", () => {
+    for (let rings = 1; rings <= 5; rings++) {
+      const outer = FIRST_RING + (rings - 1) * RING_STEP;
+      for (const site of pocketsFor(rings)) {
+        if (site.kind === "grove") continue;
+        expect(Math.hypot(site.at.x, site.at.y)).toBeGreaterThanOrEqual(outer + 6);
+      }
+      expect(pocketsFor(rings).filter((s) => s.kind === "grove").length).toBeGreaterThan(0);
+    }
+  });
+
+  test("groves stay a few, so readers spill out to the forest: one per band beside the Forge's two", () => {
+    for (let rings = 1; rings <= 5; rings++) {
+      const groves = pocketsFor(rings).filter((s) => s.kind === "grove");
+      expect(groves.length).toBe(rings + 2);
+      const forest = pocketsFor(rings).filter((s) => s.kind === "forest");
+      expect(forest.reduce((n, s) => n + s.spots, 0)).toBeGreaterThan(groves.reduce((n, s) => n + s.spots, 0) / 2);
+    }
+  });
+
+  test("every kind of site is there, each with a fixed number of work spots", () => {
+    for (let rings = 1; rings <= 5; rings++) {
+      const sites = pocketsFor(rings);
+      for (const kind of ["grove", "forest", "quarry", "lake"] as const) expect(sites.some((s) => s.kind === kind)).toBe(true);
+      for (const s of sites) expect(s.spots).toBe(s.kind === "grove" ? 2 : s.kind === "forest" ? 4 : 6);
+    }
+  });
+
+  test("no site sits on the avenue, the Outskirts camp, the Forge or a plot any project could hold", () => {
+    for (let rings = 1; rings <= 5; rings++) {
+      const camp = outskirtsAt(rings);
+      for (const site of pocketsFor(rings)) {
+        const { x, y } = site.at;
+        if (site.kind !== "grove") {
+          expect(x > 0 && Math.abs(x - y) / Math.SQRT2 < 4.5).toBe(false);
+          expect(Math.hypot(x - camp.x, y - camp.y)).toBeGreaterThan(9);
+          expect(x > FORGE_BOX.x0 - 3 && x < FORGE_BOX.x1 + 3 && y > FORGE_BOX.y0 - 3 && y < FORGE_BOX.y1 + 3).toBe(false);
+        }
+        for (let ring = 0; ring < rings; ring++) for (const plot of ringPlots(ring)) expect(Math.abs(x - plot.x) < 2.4 && Math.abs(y - plot.y) < 2).toBe(false);
+      }
+    }
+  });
+
+  test("no two sites crowd each other", () => {
+    for (let rings = 1; rings <= 5; rings++) {
+      const big = pocketsFor(rings).filter((s) => s.kind !== "grove");
+      for (let i = 0; i < big.length; i++) for (let j = i + 1; j < big.length; j++) expect(Math.hypot(big[i]!.at.x - big[j]!.at.x, big[i]!.at.y - big[j]!.at.y)).toBeGreaterThan(6.5);
+    }
+  });
+
+  test("a new site opens further out than every other, at the same place each time", () => {
+    for (let rings = 1; rings <= 5; rings++) {
+      const farthest = Math.max(...pocketsFor(rings).map((s) => Math.hypot(s.at.x, s.at.y)));
+      const extras = (["forest", "quarry", "lake"] as const).flatMap((kind) => [0, 1, 2].map((k) => extraSite(kind, k, rings)));
+      expect(extras).toEqual((["forest", "quarry", "lake"] as const).flatMap((kind) => [0, 1, 2].map((k) => extraSite(kind, k, rings))));
+      for (const e of extras) {
+        expect(Math.hypot(e.at.x, e.at.y)).toBeGreaterThan(farthest + 3);
+        expect(e.at.x > 0 && Math.abs(e.at.x - e.at.y) / Math.SQRT2 < 4.5).toBe(false);
+      }
+      for (let i = 0; i < extras.length; i++) for (let j = i + 1; j < extras.length; j++) expect(Math.hypot(extras[i]!.at.x - extras[j]!.at.x, extras[i]!.at.y - extras[j]!.at.y)).toBeGreaterThan(6.5);
+    }
+  });
+
+  test("the Outskirts camp stands where the model's sites expect it", () => {
+    const v = villageOf(named("p", 20));
+    expect(v.outskirts).toEqual(outskirtsAt(v.rings));
   });
 });
