@@ -4,7 +4,8 @@ import { buildVillage, NO_SOURCES, type Workshop } from "../../model/village";
 import { parseBoard } from "../../model/board";
 import { overflowFor } from "../../model/pockets";
 import { bandRadius } from "../../model/rings";
-import { destinationOf, entrance, gateOf, grownRadius, footprintOf, scaffoldSpot, islandRadius, OUTSKIRTS_HALF, SQUARE_HALF, squareSpot, standingSpot, styleFor, STYLES } from "./layout";
+import { entrance, gateOf, grownRadius, footprintOf, scaffoldSpot, islandRadius, OUTSKIRTS_HALF, SQUARE_HALF, squareSpot, standingSpot, styleFor, STYLES } from "./layout";
+import { destinationOf } from "./sites";
 
 const workshop = (over: Partial<Workshop>): Workshop => ({
   project: "yunque",

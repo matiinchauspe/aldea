@@ -3,6 +3,8 @@ import type { SessionState } from "../../model/sessionstate";
 import { contextBarOf, stateOf } from "../../model/states";
 import type { Plates } from "../usePlates";
 import type { Apprentice, Tier, Village, Workshop } from "../../model/village";
+import { drawLakeLife, mineMouth, siteProps } from "./siteprops";
+import { keepOffOf, piersOf, sitesOf, spotAt } from "./sites";
 import { ambientPlan, butterfliesOf, critterProps, drawBirds, drawButterflies, fireflyAt, pierProps, type Ambient } from "./ambient";
 import { buildingDepth, buildingHit, colorOf, drawBuilding, fp, screenGlows, solid, windowGlows, type Inside } from "./buildings";
 import { toScreen, type Camera, type Cover, type Size } from "./camera";
@@ -40,7 +42,7 @@ import { arrange, RANK, type Box, type Plate } from "./declutter";
 import { edgeArrows, type Arrow, type Insets, type Target } from "./edge";
 import { clusterBox, drawArrow, drawCaption, drawCluster, drawTag, drawWorkshopPlate, NEEDS_YOU, tagBox, workshopBox, type WorkshopSign } from "./plates";
 import { campOutline, campProps, drawClearing, forgeProps, sceneryPlan, sceneryProp, yardProps, type Foot, type Prop, type Scenery } from "./props";
-import { groundFeatures, keepOffOf, postsOf, signpostsOf, type Spot } from "./roads";
+import { groundFeatures, postsOf, signpostsOf, type Spot } from "./roads";
 import { OVEN, ovenMouth, plazaProps } from "./plaza";
 import { chimneyMouth, drawSmoke } from "./smoke";
 import { drawLevelUpLabel, drawScaffold } from "./levelup";
@@ -433,7 +435,9 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   const frame = groundFrame(bounds);
   const key = `${radius}|${village.rings}|${village.workshops.map((w) => `${w.plot.x.toFixed(2)},${w.plot.y.toFixed(2)},${w.tier},${w.building}`).join(";")}|${village.outskirts.x.toFixed(2)}`;
   if (scenery?.key !== key) {
-    const { roads, sites } = groundFeatures(village);
+    const ground = groundFeatures(village);
+    const roads = ground.roads;
+    const sites: Pt[] = [...ground.sites, ...[...sitesOf(village).values()].map((site): Pt => [site.at.x, site.at.y])];
     const plan = sceneryPlan(radius, keepClear(village), roads, sites, village.workshops.length);
     const yards = village.workshops
       .filter((w) => !w.inForge)
@@ -445,11 +449,9 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
         blocked,
         radius,
         roads,
-        clear: keepClear(village),
         yards,
         burrows: plan.filter((s) => s.kind === "bush").map((s): Pt => [s.x, s.y]),
-        ponds: reachedPockets(village.rings, village.workshops.map((w) => w.plot)).filter((p) => p.kind === "pond"),
-        overflowPond: overflowFor("pond", village.rings),
+        piers: piersOf(village),
         pockets: reachedPockets(village.rings, village.workshops.map((w) => w.plot)).map((p): Pt => [p.at.x, p.at.y]),
         overflows: (["grove", "outcrop", "pond"] as const).map((kind): Pt => [overflowFor(kind, village.rings).at.x, overflowFor(kind, village.rings).at.y]),
       });
@@ -491,6 +493,8 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   };
   const grounded = (p: Pt) => visible(p) && onGrown(p);
   drawCloudShadows(ctx, scenery.ambient.clouds, seconds, radius, light, lod, visible);
+  const worked = sitesOf(village);
+  if (!lod) drawLakeLife(ctx, worked.values(), seconds, light.night, visible);
 
   const lit = lanternsLit(light);
   const gate = gateOf(village);
@@ -638,6 +642,8 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     critterProps(scenery.ambient, seconds, grounded).forEach(stand);
     pierProps(scenery.ambient, grounded).forEach(stand);
   }
+  siteProps(worked.values(), visible).forEach(stand);
+  if (lit) for (const site of worked.values()) if (site.kind === "quarry" && visible(iso(site.at.x, site.at.y))) glows.push({ at: mineMouth(site), radius: 34 });
   scenery.plan.forEach((item, i) => {
     if (grounded(iso(item.x, item.y))) stand(sceneryProp(item, i));
   });
@@ -650,6 +656,11 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   const targetOf = (apprentice: Apprentice, workshop: Workshop | undefined): Pt | undefined => {
     const site = apprentice.work?.site;
     if (!site) return undefined;
+    const worksite = worked.get(site);
+    if (worksite) {
+      const { look } = spotAt(worksite, apprentice.work!.n);
+      return iso(look.x, look.y, worksite.kind === "quarry" ? 10 : 0);
+    }
     const center = centerOf(site, village.rings);
     if (center) return iso(center.x, center.y);
     if (!workshop) return undefined;

@@ -1,9 +1,8 @@
-import { MARKET, overflowFor, pocketsFor, reachedPockets, type Pocket } from "../../model/pockets";
+import { MARKET, overflowFor, pocketsFor, reachedPockets, type Pocket, type Resource } from "../../model/pockets";
 import { bandRadius, FIRST_RING, polar, RING_STEP, ringPlots } from "../../model/rings";
 import type { Village } from "../../model/village";
 import { noise } from "./colors";
-import { entrance, footprintOf, FORGE_BODY, FORGE_DOOR, FORGE_YARD, lanterns, rimPoint, standingSpot } from "./layout";
-import type { Keep } from "./props";
+import { entrance, footprintOf, FORGE_DOOR, FORGE_YARD, lanterns, rimPoint } from "./layout";
 
 export interface Spot {
   x: number;
@@ -29,9 +28,11 @@ const WANDER: readonly (readonly [amplitude: number, wavelength: number])[] = [
   [0.22, 13],
   [0.14, 7.5],
 ];
-const SWERVE = 0.5;
+/** A lane swings away from each pocket beside it, which is most of what makes it wander. */
+const SWERVE: Record<Resource, number> = { grove: 0.5, outcrop: 1, pond: 1 };
 const SWERVE_REACH = 1.6;
-const POCKET_GAP = 1.05;
+/** A lake or a quarry needs room for its shore and its rock, where a grove only needs its trees. */
+const POCKET_GAP: Record<Resource, number> = { grove: 1.05, outcrop: 1.6, pond: 1.6 };
 /** The avenue meets every ring at its angle, so the rings hold still there. */
 const AVENUE_ANGLE = Math.PI / 4;
 const AVENUE_CALM = 3.5;
@@ -77,7 +78,7 @@ function wander(band: number, angle: number, radius: number, pockets: readonly P
     const reach = dist(pocket.at, here);
     if (reach > SWERVE_REACH * 2.5) continue;
     const side = Math.sign(Math.hypot(pocket.at.x, pocket.at.y) - radius);
-    swerve -= side * SWERVE * Math.exp(-((reach / SWERVE_REACH) ** 2));
+    swerve -= side * SWERVE[pocket.kind] * Math.exp(-((reach / SWERVE_REACH) ** 2));
   }
   const fromAvenue = Math.abs(Math.atan2(Math.sin(angle - AVENUE_ANGLE), Math.cos(angle - AVENUE_ANGLE))) * radius;
   const calm = Math.min(1, fromAvenue / AVENUE_CALM);
@@ -178,7 +179,8 @@ function build(village: Village): Roads {
     const radius = bandRadius(band);
     const samples = Math.ceil((2 * Math.PI * radius) / LANE_STEP / 8) * 8;
     const beside = pockets.filter((p) => Math.abs(Math.hypot(p.at.x, p.at.y) - radius) < 2);
-    const fits = (p: Spot) => !nearPlot(p, [band - 1, band]) && beside.every((pocket) => dist(pocket.at, p) >= POCKET_GAP);
+    const offPlots = (p: Spot) => !nearPlot(p, [band - 1, band]);
+    const fits = (p: Spot) => offPlots(p) && beside.every((pocket) => dist(pocket.at, p) >= POCKET_GAP[pocket.kind]);
     const angles = Array.from({ length: samples }, (_, i) => (i / samples) * 2 * Math.PI);
     const choices = angles.map((angle) => wander(band, angle, radius, beside).map((o) => polar(radius + o, angle)));
     const pick = choices.map((options) => Math.max(0, options.findIndex(fits)));
@@ -188,7 +190,7 @@ function build(village: Village): Roads {
       let calmed = false;
       for (let i = 0; i < samples; i++) {
         const span = smooth([-1, 0, 1, 2].map((d) => ring[(i + d + samples) % samples]!), false).slice(SMOOTH + 1, SMOOTH * 2);
-        if (span.every(fits)) continue;
+        if (span.every(offPlots)) continue;
         for (const j of [i, (i + 1) % samples]) pick[j] = Math.min(choices[j]!.length - 1, pick[j]! + 1);
         calmed = true;
       }
@@ -458,19 +460,3 @@ export function strokesOf(village: Village): [[number, number], [number, number]
   return out;
 }
 
-export function keepOffOf(village: Village): Keep {
-  const strokes = strokesOf(village);
-  const bodies = [];
-  for (const w of village.workshops) {
-    if (w.inForge) continue;
-    const f = footprintOf(w);
-    bodies.push({ x0: f.x, y0: f.y, x1: f.x + f.w, y1: f.y + f.d });
-    for (let i = 0; i < 6; i++) {
-      const s = standingSpot(w, i);
-      strokes.push([[s.x, s.y], [s.x, s.y], 0.35]);
-    }
-  }
-  for (const s of signpostsOf(village)) strokes.push([[s.x, s.y], [s.x, s.y], 0.35]);
-  if (village.workshops.some((w) => w.inForge)) bodies.push({ x0: FORGE_BODY.x, y0: FORGE_BODY.y, x1: FORGE_BODY.x + FORGE_BODY.w, y1: FORGE_BODY.y + FORGE_BODY.d });
-  return { strokes, bodies };
-}
