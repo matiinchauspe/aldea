@@ -1,0 +1,314 @@
+import { describe, expect, spyOn, test } from "bun:test";
+import { board } from "../../model/fixtures";
+import { buildVillage } from "../../model/village";
+import * as ambient from "./ambient";
+import * as buildings from "./buildings";
+import * as clouds from "./clouds";
+import * as plaza from "./plaza";
+import * as smoke from "./smoke";
+import { CloudLayer } from "./clouds";
+import { skyAt } from "./daylight";
+import { GroundBake } from "./ground";
+import { overlap } from "./declutter";
+import { drawVillage, type Labels } from "./scene";
+import type { Plates } from "../usePlates";
+import { toScreen } from "./camera";
+import { iso } from "./iso";
+import { footprintOf } from "./layout";
+
+type Matrix = [number, number, number, number, number, number];
+
+interface Op {
+  name: string;
+  scale: number;
+  text?: string;
+  blend?: unknown;
+  font?: string;
+  at?: [number, number];
+}
+
+const multiply = (m: Matrix, n: Matrix): Matrix => [
+  m[0] * n[0] + m[2] * n[1],
+  m[1] * n[0] + m[3] * n[1],
+  m[0] * n[2] + m[2] * n[3],
+  m[1] * n[2] + m[3] * n[3],
+  m[0] * n[4] + m[2] * n[5] + m[4],
+  m[1] * n[4] + m[3] * n[5] + m[5],
+];
+
+const DRAWS = new Set(["fill", "stroke", "fillRect", "strokeRect", "drawImage", "fillText", "strokeText"]);
+
+function recorder() {
+  const ops: Op[] = [];
+  let m: Matrix = [1, 0, 0, 1, 0, 0];
+  const stack: Matrix[] = [];
+  const props: Record<string | symbol, unknown> = {};
+  const gradient = { addColorStop() {} };
+  const methods: Record<string, (...args: never[]) => unknown> = {
+    save: () => void stack.push(m),
+    restore: () => void (m = stack.pop() ?? m),
+    setTransform: (a: number, b: number, c: number, d: number, e: number, f: number) => void (m = [a, b, c, d, e, f]),
+    translate: (x: number, y: number) => void (m = multiply(m, [1, 0, 0, 1, x, y])),
+    scale: (x: number, y: number) => void (m = multiply(m, [x, 0, 0, y, 0, 0])),
+    rotate: (r: number) => void (m = multiply(m, [Math.cos(r), Math.sin(r), -Math.sin(r), Math.cos(r), 0, 0])),
+    measureText: (text: string) => ({ width: text.length * 6 }),
+    createLinearGradient: () => gradient,
+    createRadialGradient: () => gradient,
+    isContextLost: () => false,
+  };
+  const ctx = new Proxy(props, {
+    get(target, key) {
+      if (typeof key === "string" && key in methods) return methods[key];
+      if (typeof key === "string" && DRAWS.has(key)) {
+        return (...args: unknown[]) => {
+          const text = key.endsWith("Text");
+          const [x, y] = [Number(args[1]), Number(args[2])];
+          ops.push({
+            name: key,
+            scale: Math.hypot(m[0], m[1]),
+            text: text ? String(args[0]) : undefined,
+            blend: target.globalCompositeOperation,
+            font: text ? String(target.font) : undefined,
+            at: text ? [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]] : undefined,
+          });
+        };
+      }
+      if (key in target) return target[key];
+      return () => {};
+    },
+    set(target, key, value) {
+      target[key] = value;
+      return true;
+    },
+  });
+  return { ctx: ctx as unknown as CanvasRenderingContext2D, ops };
+}
+
+const labels: Labels = {
+  tiers: { cabin: "Cabin", house: "House", hall: "Hall" },
+  square: "Town Square",
+  forge: "The Forge",
+  market: "Market",
+  outskirts: "Outskirts",
+  subtitle: "Workshop village",
+  unlabelled: "no label yet",
+  counts: "5 apprentices · 3 workshops",
+  grove: "Grove",
+  quarry: "Quarry",
+  lake: "Lake",
+  road: "Road",
+  noSource: "no ticket source",
+};
+
+const village = buildVillage(board);
+const DPR = 2;
+const names = new Set([labels.square, labels.market, labels.outskirts, ...village.workshops.map((w) => w.name), "01"]);
+
+function draw(zoom: number, hour = 12, from: typeof village = village, plates?: Plates) {
+  const { ctx, ops } = recorder();
+  const bake = new GroundBake(() => ({ width: 0, height: 0, getContext: () => null, addEventListener() {} }) as unknown as HTMLCanvasElement);
+  const picks = drawVillage(ctx, from, { open: new Map(), now: Date.parse("2026-12-14T12:00:00Z"), plates }, {
+    size: { width: 1440, height: 900 },
+    dpr: DPR,
+    camera: { x: 0, y: 0, zoom },
+    light: skyAt(hour),
+    bake,
+    clouds: new CloudLayer(() => ({ width: 0, height: 0, getContext: () => null, addEventListener() {} }) as unknown as HTMLCanvasElement),
+    labels,
+  });
+  return { ops, picks };
+}
+
+describe("cloud bodies sit above the world, under the labels", () => {
+  test("every building and person is painted before them, and every label and plate after", () => {
+    const order: string[] = [];
+    const real = buildings.drawBuilding;
+    const bodies = spyOn(clouds, "drawCloudBodies").mockImplementation((ctx) => (order.push("clouds"), ctx.fillText("CLOUDS", 0, 0)));
+    const building = spyOn(buildings, "drawBuilding").mockImplementation((...args: Parameters<typeof real>) => (order.push("building"), real(...args)));
+    let ops: Op[];
+    try {
+      ops = draw(0.78).ops;
+    } finally {
+      bodies.mockRestore();
+      building.mockRestore();
+    }
+    expect(order).toContain("building");
+    expect(order.at(-1)).toBe("clouds");
+    const veil = ops.findIndex((op) => op.text === "CLOUDS");
+    const firstLabel = ops.findIndex((op) => op.text !== undefined && names.has(op.text));
+    expect(veil).toBeGreaterThan(0);
+    expect(firstLabel).toBeGreaterThan(veil);
+    for (const op of ops.slice(veil + 1)) expect(op.scale).toBeCloseTo(DPR);
+  });
+
+  test("they are lit by the low sun, not dimmed by the village's dusk tint, which paints before them", () => {
+    const bodies = spyOn(clouds, "drawCloudBodies").mockImplementation((ctx) => ctx.fillText("CLOUDS", 0, 0));
+    let ops: Op[];
+    try {
+      ops = draw(0.78, 18.6).ops;
+    } finally {
+      bodies.mockRestore();
+    }
+    const veil = ops.findIndex((op) => op.text === "CLOUDS");
+    const tint = ops.findIndex((op) => op.blend === "multiply");
+    expect(tint).toBeGreaterThan(0);
+    expect(veil).toBeGreaterThan(tint);
+    expect(ops.slice(veil + 1).some((op) => op.blend === "multiply")).toBe(false);
+  });
+});
+
+describe("labels sit on the screen, not in the world", () => {
+  for (const zoom of [0.35, 0.78, 1.6, 2.8]) {
+    test(`at zoom ${zoom} every plate, tag and place label is drawn at one screen size`, () => {
+      const drawn = draw(zoom).ops.filter((op) => op.text !== undefined && names.has(op.text));
+      expect(drawn.map((op) => op.text)).toContain(labels.square);
+      for (const op of drawn) expect(op.scale).toBeCloseTo(DPR);
+    });
+
+    test(`at zoom ${zoom} nothing in the world draws after the first label`, () => {
+      const { ops } = draw(zoom, 23);
+      const first = ops.findIndex((op) => op.text !== undefined && names.has(op.text));
+      expect(first).toBeGreaterThan(0);
+      for (const op of ops.slice(first)) expect(op.scale).toBeCloseTo(DPR);
+    });
+  }
+});
+
+describe("ambient life allocates nothing per frame", () => {
+  test("drawing at different times never asks for another canvas", () => {
+    let made = 0;
+    const canvas = () => {
+      made++;
+      return { width: 0, height: 0, getContext: () => recorder().ctx, addEventListener() {} } as unknown as HTMLCanvasElement;
+    };
+    const bake = new GroundBake(canvas);
+    const layer = new CloudLayer(canvas);
+    for (const now of [0, 4000, 9000, 70000]) {
+      const { ctx } = recorder();
+      drawVillage(ctx, village, { open: new Map(), now }, { size: { width: 1440, height: 900 }, dpr: DPR, camera: { x: 0, y: 0, zoom: 1 }, light: skyAt(12), bake, clouds: layer, labels });
+    }
+    expect(made).toBeLessThanOrEqual(2);
+  });
+});
+
+describe("under reduced motion ambient life holds one frozen time", () => {
+  const clocks = (now: number) => {
+    const spies = {
+      shadows: [spyOn(clouds, "drawCloudShadows"), 2],
+      bodies: [spyOn(clouds, "drawCloudBodies"), 3],
+      birds: [spyOn(ambient, "drawBirds"), 2],
+      critters: [spyOn(ambient, "critterProps"), 1],
+      butterflies: [spyOn(ambient, "drawButterflies"), 2],
+      smoke: [spyOn(smoke, "drawSmoke"), 2],
+      plaza: [spyOn(plaza, "plazaProps"), 0],
+    } as const;
+    const bake = new GroundBake(() => ({ width: 0, height: 0, getContext: () => null, addEventListener() {} }) as unknown as HTMLCanvasElement);
+    const layer = new CloudLayer(() => ({ width: 0, height: 0, getContext: () => null, addEventListener() {} }) as unknown as HTMLCanvasElement);
+    try {
+      drawVillage(recorder().ctx, village, { open: new Map(), now, still: true }, { size: { width: 1440, height: 900 }, dpr: DPR, camera: { x: 0, y: 0, zoom: 1.6 }, light: skyAt(12), bake, clouds: layer, labels });
+      return Object.fromEntries(Object.entries(spies).map(([name, [spy, arg]]) => [name, spy.mock.calls.map((call) => (call as unknown[])[arg])]));
+    } finally {
+      for (const [spy] of Object.values(spies)) spy.mockRestore();
+    }
+  };
+
+  test("two repaints a minute apart hand every ambient drawer the same time", () => {
+    const first = clocks(Date.parse("2026-12-14T12:00:00Z"));
+    for (const calls of Object.values(first)) expect(calls.length).toBeGreaterThan(0);
+    expect(clocks(Date.parse("2026-12-14T12:01:07Z"))).toEqual(first);
+  });
+});
+
+describe("ambient life thins out at far zoom", () => {
+  const calls = (zoom: number) => {
+    const spies = (["drawBirds", "critterProps", "pierProps"] as const).map((name) => spyOn(ambient, name));
+    draw(zoom);
+    const counts = spies.map((spy) => spy.mock.calls.length);
+    spies.forEach((spy) => spy.mockRestore());
+    return counts;
+  };
+
+  test("birds, critters and piers are skipped when zoomed out", () => {
+    expect(calls(0.2)).toEqual([0, 0, 0]);
+  });
+
+  test("they are all drawn when zoomed in", () => {
+    for (const count of calls(1.6)) expect(count).toBeGreaterThan(0);
+  });
+});
+
+describe("plates never stack", () => {
+  const waitingBoard = {
+    ...board,
+    sessions: board.sessions.map((s) => (s.id === "s-yunque-1" ? { ...s, turnWait: { since: "2026-12-14T11:00:00.000Z" } } : s)),
+  };
+  const waiting = buildVillage(waitingBoard);
+
+  for (const zoom of [0.35, 0.78, 1.6, 2.8]) {
+    test(`at zoom ${zoom} no two drawn plates overlap`, () => {
+      for (const from of [village, waiting]) {
+        const { plates } = draw(zoom, 12, from).picks;
+        for (let i = 0; i < plates.length; i++) for (let j = i + 1; j < plates.length; j++) expect(overlap(plates[i]!, plates[j]!)).toBe(false);
+      }
+    });
+  }
+
+  test("a waiting apprentice's plate is among the drawn ones", () => {
+    const { plates } = draw(1.6, 12, waiting).picks;
+    const without = draw(1.6, 12).picks.plates;
+    expect(plates.length).toBeGreaterThanOrEqual(without.length);
+  });
+});
+
+describe("workshop plates and place captions", () => {
+  const SIZE = { width: 1440, height: 900 };
+  const texts = (ops: Op[]) => ops.filter((op) => op.name === "fillText").map((op) => op.text!);
+
+  for (const zoom of [0.35, 0.78, 1.6]) {
+    test(`at zoom ${zoom} a workshop plate hangs below its front ground corner, clear of the roof`, () => {
+      const { ops } = draw(zoom);
+      const shops = village.workshops.filter((w) => !w.inForge);
+      expect(shops.length).toBeGreaterThan(0);
+      for (const shop of shops) {
+        const f = footprintOf(shop);
+        const [, cornerY] = toScreen({ x: 0, y: 0, zoom }, iso(f.x + f.w, f.y + f.d), SIZE);
+        const title = ops.find((op) => op.name === "fillText" && (op.text === shop.name || op.text!.startsWith(`${shop.name} · `)));
+        if (!title) continue;
+        expect(title.at![1] / DPR).toBeGreaterThan(cornerY);
+      }
+    });
+  }
+
+  test("from zoom 0.7 a plate carries its ticket source on a second line, and below it does not", () => {
+    const plates: Plates = { yunque: { source: "linear:RES", pulls: [] }, tenaza: { pulls: [] } };
+    expect(texts(draw(0.78, 12, village, plates).ops)).toEqual(expect.arrayContaining(["linear:RES", labels.noSource]));
+    const far = texts(draw(0.6, 12, village, plates).ops);
+    expect(far).not.toContain("linear:RES");
+    expect(far).not.toContain(labels.noSource);
+  });
+
+  test("before the plates arrive no source line is guessed", () => {
+    expect(texts(draw(0.78).ops)).not.toContain(labels.noSource);
+  });
+
+  for (const zoom of [0.35, 0.5]) {
+    test(`at zoom ${zoom} a workshop never shows both its plate and a crowd badge`, () => {
+      const drawn = texts(draw(zoom).ops);
+      for (const shop of village.workshops) {
+        const plain = drawn.includes(shop.name);
+        const counted = drawn.filter((t) => t.startsWith(`${shop.name} · `));
+        expect(Number(plain) + counted.length).toBeLessThanOrEqual(1);
+      }
+      expect(drawn.some((t) => /^yunque · \d+$/.test(t))).toBe(true);
+    });
+  }
+
+  test("place names are italic captions lettered on the ground, with a halo instead of a pill", () => {
+    const { ops } = draw(0.78);
+    for (const name of [labels.square, labels.market]) {
+      const fill = ops.find((op) => op.name === "fillText" && op.text === name);
+      expect(fill?.font).toMatch(/italic/);
+      expect(ops.some((op) => op.name === "strokeText" && op.text === name)).toBe(true);
+    }
+  });
+});

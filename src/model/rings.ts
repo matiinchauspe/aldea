@@ -12,7 +12,8 @@ const PLOT_SPACING = 7.5;
 /** The avenue is a ~1.2-tile street along x = y; a Hall's half-diagonal is about 3, plus a gap. */
 const AVENUE_CLEAR = 4.2;
 
-export const FORGE_BOX = { x0: -13, x1: 13, y0: -16.5, y1: -3.5 };
+/** The Forge and its yard, west of the Square, plus the reach of a Hall's yard either side of it. */
+export const FORGE_BOX = { x0: -14.5, x1: -1.5, y0: -9.5, y1: 9.5 };
 
 export function* ringSlots(): Generator<{ plot: Plot; ring: number }> {
   for (let ring = 0; ; ring++) {

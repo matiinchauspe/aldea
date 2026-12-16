@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { Board } from "../model/board";
 import { board } from "../model/fixtures";
 import { startServer, type ServerOptions, type VillageMessage } from "./server";
+import { fileCommitCount } from "./github";
 import { frameData, takeFrames } from "./tenaza";
 import type { TerminalHost, TerminalViewer, ViewerEvents } from "../terminal/host";
 import { resizeMessage } from "../terminal/protocol";
@@ -115,6 +116,28 @@ describe("the workshop sheet", () => {
       await Bun.sleep(30);
     }
     expect(yunque).toMatchObject({ inForge: true, tier: "hall", color: "#3a7bd5" });
+  });
+
+  test("a workshop grows a tier when its commit count crosses the next step", async () => {
+    const home = tempHome();
+    writeFileSync(join(home, "talleres.toml"), '[yunque]\nbarrio = "herreria"\nrepo = "me/yunque"\n');
+    const counts = join(home, "commits.json");
+    writeFileSync(counts, JSON.stringify({ "me/yunque": 50 }));
+    const server = aldea(fakeTenaza(), { home, commitCount: fileCommitCount(counts), pollMs: 20 });
+    const tierOnce = async (want: string) => {
+      const deadline = Date.now() + 3000;
+      let tier;
+      while (Date.now() < deadline) {
+        const message = await village(server);
+        if (message.status === "up") tier = message.village.workshops.find((w) => w.project === "yunque")?.tier;
+        if (tier === want) break;
+        await Bun.sleep(30);
+      }
+      return tier;
+    };
+    expect(await tierOnce("cabin")).toBe("cabin");
+    writeFileSync(counts, JSON.stringify({ "me/yunque": 1500 }));
+    expect(await tierOnce("hall")).toBe("hall");
   });
 
   test("a malformed sheet is reported with its line, and the village still draws", async () => {

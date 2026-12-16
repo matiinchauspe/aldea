@@ -6,15 +6,19 @@ import { t, type Lang } from "../../i18n";
 import type { TerminalWindow } from "../../terminal/host";
 import { KEYS } from "../../terminal/keys";
 import { resizeMessage } from "../../terminal/protocol";
+import type { SessionState } from "../../model/sessionstate";
+import { dotOf } from "./dot";
 
 interface Props {
   window: TerminalWindow;
   title: string;
   lang: Lang;
+  /** The session's state on the board, so the dot follows it while the terminal is open. */
+  state?: SessionState;
   onClose(): void;
 }
 
-export function TerminalPanel({ window: target, title, lang, onClose }: Props) {
+export function TerminalPanel({ window: target, title, lang, state, onClose }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const socket = useRef<WebSocket | undefined>(undefined);
   const term = useRef<Terminal | undefined>(undefined);
@@ -24,7 +28,7 @@ export function TerminalPanel({ window: target, title, lang, onClose }: Props) {
     const host = container.current;
     if (!host) return;
     setEnded(false);
-    const terminal = new Terminal({ fontSize: 13, cursorBlink: true, theme: { background: "#1b1b1b" } });
+    const terminal = new Terminal({ fontSize: 13, cursorBlink: true, theme: { background: "#0f0d0c", foreground: "#e2ddd5" } });
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(host);
@@ -66,9 +70,14 @@ export function TerminalPanel({ window: target, title, lang, onClose }: Props) {
   return (
     <aside className="terminal-panel">
       <div className="terminal-head">
-        <span>{title}</span>
-        <button onClick={onClose} aria-label={t(lang, "closeTerminal")}>
-          ×
+        <span className="terminal-dot" data-state={dotOf(state, ended)} aria-hidden="true" />
+        <b className="terminal-title">{title}</b>
+        <span className="terminal-sub">
+          {target.name} · {target.path}
+        </span>
+        <span className="spacer" />
+        <button className="close-button" onClick={onClose} aria-label={t(lang, "closeTerminal")}>
+          ✕
         </button>
       </div>
       <div className="terminal-body" ref={container} />

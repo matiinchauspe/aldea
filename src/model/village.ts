@@ -15,6 +15,8 @@ export interface Workshop {
   plot: Plot;
   inForge: boolean;
   tier: Tier;
+  /** Undefined when the sheet names no repo, or the count has not come in yet. */
+  commits?: number;
   color?: string;
   building?: string;
 }
@@ -76,7 +78,6 @@ export interface Spawn {
 
 export const NO_SOURCES: Sources = { sheet: new Map(), slots: {}, commits: {}, outside: new Set(), spawns: [] };
 
-const FORGE_COLUMNS = 4;
 const FORGE_CAPACITY = 8;
 
 const HOUSE_COMMITS = 200;
@@ -94,7 +95,7 @@ export function tierFor(commits: number | undefined): Tier {
 }
 
 export function forgePlot(index: number): Plot {
-  return { x: -7.5 + (index % FORGE_COLUMNS) * 5, y: -11.5 + Math.floor(index / FORGE_COLUMNS) * 4 };
+  return { x: -7.7, y: -4.8 + index * 1.35 };
 }
 
 export { ringPlot, type Plot };
@@ -220,6 +221,7 @@ export function buildVillage(board: Board, sources: Sources = NO_SOURCES): Villa
       plot: slotPlot(slot),
       inForge: slot.zone === "forge",
       tier: tierFor(commits),
+      ...(commits !== undefined && { commits }),
       color: entry?.color,
       building: entry?.building,
     };

@@ -1,5 +1,7 @@
 import type { Apprentice, Tier, Village, Workshop } from "../../model/village";
 import type { Work } from "../../model/gathering";
+import { overflowFor } from "../../model/pockets";
+import { bandRadius } from "../../model/rings";
 import { stateOf } from "../../model/states";
 import { hash } from "./colors";
 import { iso, type Rect } from "./iso";
@@ -27,8 +29,8 @@ export const STYLES: Record<StyleKey, Style> = {
   mill: { kind: "mill", w: 3.8, d: 3.6, H: 56, rh: 32, wall: "#eadcc0", tex: "plaster", roof: "pyramid", inner: "#d8c7a5", floor: "plank" },
   tower: { kind: "tower", w: 3.2, d: 3.2, H: 86, rh: 38, wall: "#d3c6ae", tex: "stone", roof: "pyramid", inner: "#c4b597", floor: "plank" },
   barn: { kind: "barn", w: 4.8, d: 4.0, H: 44, rh: 36, wall: "#a8442f", tex: "plank", roof: "gableX", inner: "#c99a6a", floor: "plank" },
-  hall: { kind: "hall", w: 4.8, d: 3.8, H: 48, rh: 18, wall: "#efe8d8", tex: "plaster", roof: "gableX", inner: "#e4dccb", floor: "stone" },
-  forge: { kind: "forge", w: 4.2, d: 3.6, H: 50, rh: 30, wall: "#958774", tex: "stone", roof: "gableX", inner: "#7d6f5f", floor: "stone" },
+  hall: { kind: "hall", w: 4.8, d: 3.8, H: 48, rh: 18, wall: "#efe8d8", tex: "plaster", roof: "gableX", inner: "#e4dccb", floor: "plank" },
+  forge: { kind: "forge", w: 4.2, d: 3.6, H: 50, rh: 30, wall: "#958774", tex: "stone", roof: "gableY", inner: "#7d6f5f", floor: "stone" },
 };
 
 const FREE_STYLES: StyleKey[] = ["house", "mill", "tower", "barn", "hall"];
@@ -40,8 +42,11 @@ export function styleFor(workshop: Workshop): Style {
   return STYLES[FREE_STYLES[hash(workshop.project) % FREE_STYLES.length]!];
 }
 
-/** Each tier is the same building bigger; a plot is sized for the Hall, so growth never reaches a neighbour. */
-export const TIER_SCALE: Record<Tier, number> = { cabin: 0.7, house: 0.8, hall: 0.92 };
+export const TIER_SCALE: Record<Tier, number> = { cabin: 0.64, house: 0.82, hall: 1 };
+/** The roof shrinks less than the walls, so a Cabin's roof reads steep and a Hall's reads tall. */
+const ROOF_SCALE: Record<Tier, number> = { cabin: 0.72, house: 0.85, hall: 1 };
+/** A plot is sized for a Hall at this fraction of its style's footprint: any wider and a Hall brushes the lanes. */
+const PLOT_FIT = 0.92;
 
 export interface Footprint {
   /** `x`, `y`, `w`, `d` in tiles; `H`, `rh` in pixels. */
@@ -56,9 +61,9 @@ export interface Footprint {
 export function footprintOf(workshop: Workshop): Footprint {
   const style = styleFor(workshop);
   const k = TIER_SCALE[workshop.tier];
-  const w = style.w * k;
-  const d = style.d * k;
-  return { x: workshop.plot.x - w / 2, y: workshop.plot.y - d / 2, w, d, H: style.H * k, rh: style.rh * k };
+  const w = style.w * k * PLOT_FIT;
+  const d = style.d * k * PLOT_FIT;
+  return { x: workshop.plot.x - w / 2, y: workshop.plot.y - d / 2, w, d, H: style.H * k, rh: style.rh * ROOF_SCALE[workshop.tier] };
 }
 
 /** Staggered so each nameplate sits on its own line instead of over its neighbour's. */
@@ -96,11 +101,11 @@ export function outskirtsSpot(at: { x: number; y: number }, index: number): { x:
   return { x: at.x - 1.5 + index * 0.6 + side, y: at.y - 1.5 + index * 0.6 - side };
 }
 
-/** Rows of six, so a crowd waiting for labels stays inside the Square's flagstones. */
+/** Rows of six south of the fountain, so a crowd waiting for labels stays on the flagstones and off the basin. */
 export function squareSpot(index: number): { x: number; y: number } {
   const col = index % 6;
   const row = Math.floor(index / 6);
-  return { x: -1.8 + col * 0.7, y: -0.9 + row * 0.8 + (col % 2) * 0.4 };
+  return { x: -1.8 + col * 0.7, y: 1.45 + row * 0.65 + (col % 2) * 0.3 };
 }
 
 /** The scene and the camera both read this, so they never disagree. */
@@ -128,39 +133,65 @@ export function apprenticeSpots(village: Village): Map<string, { x: number; y: n
 }
 
 export const SQUARE_HALF = 2.5;
-export const FORGE_YARD = { x0: -9.3, x1: 9.3, y0: -13, y1: -2.75 };
-
-export const FORGE_BODY: Footprint = { x: -7, y: -11.8, w: 14, d: 4.6, H: 56, rh: 32 };
-const FORGE_BAY_MAX = 3.2;
+export const FORGE_BODY: Footprint = { x: -10.2, y: -5.5, w: 5, d: 11, H: 58, rh: 34 };
+/** Body plus the cobbled front, which runs up to the Square. */
+export const FORGE_YARD = { x0: FORGE_BODY.x - 0.4, x1: FORGE_BODY.x + FORGE_BODY.w + 2.4, y0: FORGE_BODY.y - 0.4, y1: FORGE_BODY.y + FORGE_BODY.d + 0.4 };
+export const FORGE_DOOR = { x: FORGE_BODY.x + FORGE_BODY.w, y: FORGE_BODY.y + FORGE_BODY.d / 2 };
+const FORGE_BAY_MAX = 2.6;
 
 /** In slot order, the order the model hands out Forge plots in, so bays keep their order as tools arrive. */
 export function forgeMembers(workshops: readonly Workshop[]): Workshop[] {
   return workshops.filter((w) => w.inForge).sort((a, b) => a.plot.y - b.plot.y || a.plot.x - b.plot.x);
 }
 
-export function forgeBay(index: number, count: number): { x0: number; x1: number } {
-  const width = Math.min(FORGE_BAY_MAX, FORGE_BODY.w / Math.max(count, 1));
-  const start = FORGE_BODY.x + (FORGE_BODY.w - width * count) / 2;
-  return { x0: start + index * width, x1: start + (index + 1) * width };
+export function forgeBay(index: number, count: number): { y0: number; y1: number } {
+  const depth = Math.min(FORGE_BAY_MAX, FORGE_BODY.d / Math.max(count, 1));
+  const start = FORGE_BODY.y + (FORGE_BODY.d - depth * count) / 2;
+  return { y0: start + index * depth, y1: start + (index + 1) * depth };
 }
 
 export function forgeStandingSpot(index: number, count: number, person: number): { x: number; y: number } {
   const bay = forgeBay(index, count);
-  const front = FORGE_BODY.y + FORGE_BODY.d + 1;
-  return { x: (bay.x0 + bay.x1) / 2 - 0.3 + (person % 2) * 0.6, y: front + Math.floor(person / 2) * 0.7 + (person % 2) * 0.35 };
+  const front = FORGE_DOOR.x + 0.8;
+  return { x: front + Math.floor(person / 2) * 0.6 + (person % 2) * 0.3, y: (bay.y0 + bay.y1) / 2 - 0.3 + (person % 2) * 0.6 };
+}
+
+const LEAN_TO_HOME = FORGE_BODY.y + 2.6;
+
+/** Clear of the door and the bays' queues, or people stand inside the anvil. */
+export function leanToAt(count: number): { x: number; y: number } {
+  const queues = Array.from({ length: count }, (_, i) => [0, 1].map((p) => forgeStandingSpot(i, count, p).y)).flat();
+  const edges = Array.from({ length: count }, (_, i) => forgeBay(i, count).y1);
+  const clear = (y: number) => Math.abs(y - FORGE_DOOR.y) > 2.5 && queues.every((q) => Math.abs(q - y) > 0.55);
+  const y = [LEAN_TO_HOME, ...edges].filter(clear).sort((a, b) => Math.abs(a - LEAN_TO_HOME) - Math.abs(b - LEAN_TO_HOME))[0] ?? LEAN_TO_HOME;
+  return { x: FORGE_DOOR.x + 1.35, y };
 }
 
 export const OUTSKIRTS_HALF = 4;
 
-const ISLAND_MARGIN = 12;
-const MIN_ISLAND = 28;
+const ISLAND_MARGIN = 10;
+const MIN_ISLAND = 22;
+const PLOT_HALF = 3;
 const SOIL_DEPTH = 34;
+const GATE_IN = 5;
+const RIM_IN = 2.5;
+const GATE_BEYOND_LANE = 2;
+
+const chebyshev = (p: { x: number; y: number }) => Math.max(Math.abs(p.x), Math.abs(p.y));
+
+export function grownRadius(shown: number | undefined, target: number, seconds: number): number {
+  if (shown === undefined || shown >= target) return target;
+  const next = shown + (target - shown) * Math.min(1, seconds * 2.2);
+  return target - next < 0.05 ? target : next;
+}
 
 export function islandRadius(village: Village): number {
-  let reach = 0;
-  for (const w of village.workshops) reach = Math.max(reach, Math.abs(w.plot.x), Math.abs(w.plot.y));
-  reach = Math.max(reach, Math.abs(village.outskirts.x) + OUTSKIRTS_HALF, Math.abs(village.outskirts.y) + OUTSKIRTS_HALF);
-  return Math.max(MIN_ISLAND, Math.ceil(reach + ISLAND_MARGIN));
+  const rings = village.rings ?? 0;
+  let reach = chebyshev(village.outskirts) + OUTSKIRTS_HALF;
+  for (const w of village.workshops) reach = Math.max(reach, chebyshev(w.plot) + PLOT_HALF);
+  for (const kind of ["grove", "outcrop", "pond"] as const) reach = Math.max(reach, chebyshev(overflowFor(kind, rings).at));
+  const gate = (bandRadius(rings) + GATE_BEYOND_LANE) * Math.SQRT1_2 + GATE_IN;
+  return Math.max(MIN_ISLAND, Math.ceil(reach + ISLAND_MARGIN), Math.ceil(gate));
 }
 
 export function islandBounds(radius: number): Rect {
@@ -169,25 +200,58 @@ export function islandBounds(radius: number): Rect {
   return { minX: left[0], maxX: right[0], minY: iso(-radius, -radius)[1], maxY: iso(radius, radius)[1] + SOIL_DEPTH };
 }
 
+/** The south corner, nearest the camera. */
 export function entrance(village: Village): { x: number; y: number } {
-  const radius = islandRadius(village) - 5;
-  return { x: radius * Math.SQRT1_2, y: radius * Math.SQRT1_2 };
+  const radius = islandRadius(village) - GATE_IN;
+  return { x: radius, y: radius };
+}
+
+/** Arrivals start here and leavers end here. */
+export function rimPoint(village: Village): { x: number; y: number } {
+  const radius = islandRadius(village) - RIM_IN;
+  return { x: radius, y: radius };
+}
+
+type Spot = { x: number; y: number };
+
+export interface Gate {
+  g: Spot;
+  posts: [Spot, Spot];
+  walls: [[Spot, Spot], [Spot, Spot]];
+  lamps: [Spot, Spot];
+}
+
+/** Everything is placed along the line across the avenue, so the gate faces the camera square on. */
+export function gateOf(village: Village): Gate {
+  const g = entrance(village);
+  const at = (k: number) => ({ x: g.x + Math.SQRT1_2 * k, y: g.y - Math.SQRT1_2 * k });
+  return {
+    g,
+    posts: [at(-1.5), at(1.5)],
+    walls: [
+      [at(-1.85), at(-3.6)],
+      [at(1.85), at(3.6)],
+    ],
+    lamps: [at(-4), at(4)],
+  };
 }
 
 export function lanterns(village: Village): { x: number; y: number }[] {
   const posts: { x: number; y: number }[] = [];
   const c = SQUARE_HALF + 0.4;
-  for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) posts.push({ x: sx * c, y: sy * c });
-  const gate = entrance(village);
-  for (const side of [-1, 1]) posts.push({ x: gate.x + side * 1.6, y: gate.y - side * 1.6 });
+  for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
+    // The avenue runs the x = y diagonal, so the south corner steps off it instead of standing on the road.
+    const off = sx === 1 && sy === 1 ? 0.6 : 0;
+    posts.push({ x: sx * c + off, y: sy * c - off });
+  }
+  posts.push(...gateOf(village).lamps);
   for (const w of village.workshops) {
     if (w.inForge) continue;
     const f = footprintOf(w);
     posts.push({ x: w.plot.x + f.w / 2 + 0.6, y: w.plot.y + f.d / 2 + 0.3 });
   }
   if (village.workshops.some((w) => w.inForge)) {
-    const front = FORGE_BODY.y + FORGE_BODY.d + 0.7;
-    for (const x of [FORGE_BODY.x - 0.4, 0, FORGE_BODY.x + FORGE_BODY.w + 0.4]) posts.push({ x, y: front });
+    for (const y of [FORGE_YARD.y0 - 0.3, FORGE_YARD.y1 + 0.3]) posts.push({ x: FORGE_YARD.x1 - 0.3, y });
   }
   return posts;
 }
@@ -200,27 +264,7 @@ export function keepClear(village: Village): { x0: number; y0: number; x1: numbe
   if (village.workshops.some((w) => w.inForge)) {
     boxes.push({ x0: FORGE_YARD.x0 - 1, y0: FORGE_YARD.y0 - 1, x1: FORGE_YARD.x1 + 1, y1: FORGE_YARD.y1 + 1 });
   }
+  const g = entrance(village);
+  boxes.push({ x0: g.x - 4, y0: g.y - 4, x1: g.x + 4, y1: g.y + 4 });
   return boxes;
-}
-
-/** The camera's first framing: every plot, the Square and the sign, not the whole island. */
-export function villageBounds(village: Village): Rect {
-  const xs: number[] = [];
-  const ys: number[] = [];
-  const reach = (x: number, y: number) => {
-    for (const [px, py] of [iso(x - 3, y - 3), iso(x + 3, y + 3), iso(x - 3, y + 4), iso(x + 3, y - 3, 100)]) {
-      xs.push(px);
-      ys.push(py);
-    }
-  };
-  reach(0, 0);
-  const gate = entrance(village);
-  reach(gate.x, gate.y);
-  reach(village.outskirts.x, village.outskirts.y);
-  for (const w of village.workshops) reach(w.plot.x, w.plot.y);
-  if (village.workshops.some((w) => w.inForge)) {
-    reach(FORGE_YARD.x0, FORGE_YARD.y0);
-    reach(FORGE_YARD.x1, FORGE_YARD.y1);
-  }
-  return { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
 }

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Sheet } from "../../model/sheet";
 import { buildVillage, type Village } from "../../model/village";
-import { FORGE_BODY, footprintOf } from "./layout";
+import { FORGE_BODY, FORGE_DOOR, footprintOf } from "./layout";
 import { roadsOf, type Spot } from "./roads";
 
 /** A lane is about half a tile wide and a footpath a quarter, so these keep the stroke off the wall. */
@@ -16,6 +16,7 @@ function city(n: number, commits: number): Village {
     sheet.set(name, { forge: false, repo: `o/${name}` });
     counts[`o/${name}`] = commits;
   }
+  for (const tool of ["yunque", "tenaza", "crisol", "buril"]) sheet.set(tool, { forge: true });
   const sessions = [...sheet.keys()].map((project, i) => ({ id: `s${i}`, project }));
   return buildVillage({ sessions }, { sheet, slots: {}, commits: counts, outside: new Set() });
 }
@@ -50,7 +51,8 @@ function offenders(v: Village): string[] {
       for (const body of bodies) if (crosses(line[i - 1]!, line[i]!, body.rect, LANE_CLEARANCE)) bad.push(`${body.project} at ${line[i]!.x.toFixed(1)},${line[i]!.y.toFixed(1)}`);
     }
   }
-  const doors = new Map(v.workshops.map((w) => [`${w.plot.x},${w.plot.y + footprintOf(w).d / 2 + 0.4}`, w.project]));
+  const doors = new Map(v.workshops.filter((w) => !w.inForge).map((w) => [`${w.plot.x},${w.plot.y + footprintOf(w).d / 2 + 0.4}`, w.project]));
+  doors.set(`${FORGE_DOOR.x + 0.8},${FORGE_DOOR.y}`, "the Forge");
   for (const [door, lane] of roads.footpaths) {
     const own = doors.get(`${door.x},${door.y}`);
     for (const body of bodies) {

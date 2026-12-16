@@ -5,6 +5,8 @@ export interface Ticket {
   title: string;
   status: string;
   url?: string;
+  /** Undefined where the source does not say, which reads as HITL. */
+  afk?: boolean;
 }
 
 export type Namespace = "decision" | "implementation";
@@ -24,6 +26,7 @@ export interface FileTicket {
   title: string;
   status: string;
   blockedBy: string[];
+  afk: boolean;
 }
 
 const TERMINAL = new Set(["resolved", "out-of-scope"]);
@@ -45,7 +48,12 @@ export function parseFileTicket(file: ArtifactFile): FileTicket | undefined {
   const title = heading ? heading.replace(/^#\s+\d+\s*[—–-]\s*/, "").trim() : name.replace(/\.md$/, "");
   const blocked = field(file.text, "Blocked by") ?? "";
   const blockedBy = /^none/i.test(blocked) ? [] : (blocked.match(/\b\d+\b/g) ?? []);
-  return { feature: file.feature, namespace: file.kind, number, title, status, blockedBy };
+  return { feature: file.feature, namespace: file.kind, number, title, status, blockedBy, afk: isAfk(file.kind, field(file.text, "Type")) };
+}
+
+function isAfk(namespace: Namespace, type: string | undefined): boolean {
+  if (namespace === "implementation") return true;
+  return type !== undefined && (/^research\b/i.test(type) || /\(AFK\)/i.test(type));
 }
 
 export function parseArtifacts(files: ArtifactFile[]): { tickets: FileTicket[]; charted: Set<string> } {
@@ -67,6 +75,7 @@ export function openTickets(tickets: FileTicket[]): Ticket[] {
       id: `${t.feature}/${t.namespace === "decision" ? "D" : ""}${t.number}`,
       title: t.title,
       status: t.status,
+      afk: t.afk,
     }));
 }
 

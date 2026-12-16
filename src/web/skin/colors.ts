@@ -28,6 +28,27 @@ export function workshopColor(project: string): string {
 
 export type Rgb = [number, number, number];
 
+export function hueOf(color: string): number {
+  const [r, g, b] = parseHex(color).map((v) => v / 255) as Rgb;
+  const max = Math.max(r, g, b);
+  const span = max - Math.min(r, g, b);
+  if (span === 0) return 0;
+  const h = max === r ? ((g - b) / span + 6) % 6 : max === g ? (b - r) / span + 2 : (r - g) / span + 4;
+  return h * 60;
+}
+
+const EARTH_HUE = 22;
+
+/**
+ * A saturated project colour on a whole roof shouts over the village. The roof keeps a hint of its
+ * hue, pulled into the band of the prototype's brown tiles: mixing toward brown in RGB greys the
+ * blues and greens out instead.
+ */
+export function roofColor(color: string): string {
+  const offset = ((hueOf(color) - EARTH_HUE + 540) % 360) - 180;
+  return hslHex((EARTH_HUE + offset / 7 + 360) % 360, 28, 32);
+}
+
 export function parseHex(color: string): Rgb {
   const raw = color.replace("#", "");
   const full = raw.length === 3 ? [...raw].map((c) => c + c).join("") : raw;

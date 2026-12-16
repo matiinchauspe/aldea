@@ -4,14 +4,21 @@ import type { Effort } from "../../model/notebook";
 import { refusal, type ChecksState, type Pull, type PullAction } from "../../model/pulls";
 import type { Source } from "../../model/source";
 import type { Ticket } from "../../model/tickets";
-import type { Apprentice } from "../../model/village";
+import type { SessionState } from "../../model/sessionstate";
+import type { Apprentice, Tier } from "../../model/village";
 import type { WorkshopPayload } from "../../server/workshop";
 import type { TerminalWindow } from "../../terminal/host";
 import { useWorkshop, type Selection } from "./useWorkshop";
 
+export type Place = "workshop" | "station" | "camp";
+
 interface Props {
   selection: Selection;
   title: string;
+  place: Place;
+  tier?: Tier;
+  color?: string;
+  stateOf(apprentice: Apprentice): SessionState;
   apprentices: Apprentice[];
   lang: Lang;
   onSelectApprentice(apprentice: Apprentice): void;
@@ -24,6 +31,15 @@ const CHECK_KEY: Record<ChecksState, Key> = {
   fail: "checkFail",
   pending: "checkPending",
   none: "checkNone",
+};
+
+const PLACE_KEY: Record<Place, Key> = { workshop: "placeWorkshop", station: "placeStation", camp: "placeCamp" };
+const TIER_KEY: Record<Tier, Key> = { cabin: "tierCabin", house: "tierHouse", hall: "tierHall" };
+const STATE_KEY: Record<SessionState, Key> = {
+  working: "stateWorking",
+  waiting: "stateWaiting",
+  stalled: "stateStalled",
+  ended: "stateEnded",
 };
 
 const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
@@ -39,13 +55,20 @@ function age(lang: Lang, ms: number): string {
   return format.format(0, "minute");
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({ title, count, children }: { title: string; count?: number; children: ReactNode }) {
   return (
     <section className="wp-section">
-      <h3>{title}</h3>
+      <h3>
+        {title}
+        {count !== undefined && <span className="wp-count">{count}</span>}
+      </h3>
       {children}
     </section>
   );
+}
+
+function countOf<T>(source: Source<T[]>): number | undefined {
+  return source.status === "ok" ? source.items.length : undefined;
 }
 
 function Unavailable({ lang, reason }: { lang: Lang; reason: string }) {
@@ -135,39 +158,47 @@ function PullRow({
 
   return (
     <li className="wp-pr">
-      <span>
-        #{pull.number} {pull.title}
-      </span>
-      <span className={`wp-check wp-${pull.checks}`}>
-        {t(lang, "checks")}: {t(lang, CHECK_KEY[pull.checks])}
-      </span>
-      {pull.fragua !== "none" && (
-        <span className={`wp-check wp-${pull.fragua}`}>
-          {t(lang, "fragua")}: {t(lang, CHECK_KEY[pull.fragua])}
+      <div className="wp-pr-title">
+        <span className="wp-num">#{pull.number}</span>
+        <span>{pull.title}</span>
+      </div>
+      <div className="wp-checks">
+        <span className={`wp-${pull.checks}`}>
+          {t(lang, "checks")}: {t(lang, CHECK_KEY[pull.checks])}
         </span>
-      )}
-      <span className="wp-actions">
-        <button disabled={busy || refusal(pull, "fragua") !== undefined} onClick={() => void run("fragua")}>
+        {pull.fragua !== "none" && (
+          <span className={`wp-${pull.fragua}`}>
+            {" · "}
+            {t(lang, "fragua")}: {t(lang, CHECK_KEY[pull.fragua])}
+          </span>
+        )}
+      </div>
+      <div className="wp-actions">
+        <button className="btn" disabled={busy || refusal(pull, "fragua") !== undefined} onClick={() => void run("fragua")}>
           {t(lang, "sendToFragua")}
         </button>
         {confirming ? (
           <>
-            <button disabled={busy} onClick={() => void run("merge")}>
+            <button className="btn btn-gold" disabled={busy} onClick={() => void run("merge")}>
               {t(lang, "confirmMerge")}
             </button>
-            <button disabled={busy} onClick={() => setConfirming(false)}>
+            <button className="btn" disabled={busy} onClick={() => setConfirming(false)}>
               {t(lang, "cancel")}
             </button>
           </>
         ) : (
-          <button disabled={busy || refusal(pull, "merge") !== undefined} onClick={() => setConfirming(true)}>
+          <button
+            className={refusal(pull, "merge") === undefined ? "btn btn-gold" : "btn"}
+            disabled={busy || refusal(pull, "merge") !== undefined}
+            onClick={() => setConfirming(true)}
+          >
             {t(lang, "mergePr")}
           </button>
         )}
-        <a href={pull.url} target="_blank" rel="noreferrer">
-          {t(lang, "openInGithub")}
+        <a className="btn" href={pull.url} target="_blank" rel="noreferrer">
+          {t(lang, "openInGithub")} ↗
         </a>
-      </span>
+      </div>
       {error && (
         <p className="wp-unavailable" role="alert">
           <b>{t(lang, "actionFailed")}</b> {error}
@@ -213,16 +244,18 @@ function TicketRow({
   };
 
   return (
-    <li>
-      <code>{ticket.id}</code>{" "}
-      {ticket.url ? (
-        <a href={ticket.url} target="_blank" rel="noreferrer">
-          {ticket.title}
-        </a>
-      ) : (
-        ticket.title
-      )}{" "}
-      <button disabled={busy} onClick={() => void create()}>
+    <li className="wp-ticket">
+      <span className="wp-num">{ticket.id}</span>
+      <span className="wp-ticket-title">
+        {ticket.url ? (
+          <a href={ticket.url} target="_blank" rel="noreferrer">
+            {ticket.title}
+          </a>
+        ) : (
+          ticket.title
+        )}
+      </span>
+      <button className="btn" disabled={busy} onClick={() => void create()}>
         {t(lang, "createApprentice")}
       </button>
       {error && (
@@ -234,79 +267,119 @@ function TicketRow({
   );
 }
 
+function initials(nameplate: string): string {
+  return nameplate.replace(/^#/, "").slice(0, 3);
+}
+
+function ApprenticeRow({
+  apprentice,
+  state,
+  color,
+  lang,
+  onSelect,
+}: {
+  apprentice: Apprentice;
+  state: SessionState;
+  color?: string;
+  lang: Lang;
+  onSelect(apprentice: Apprentice): void;
+}) {
+  return (
+    <li>
+      <button className="wp-apprentice" data-state={state} onClick={() => onSelect(apprentice)}>
+        <span className="wp-avatar" style={{ background: color ?? "#8a8178" }} aria-hidden="true">
+          {initials(apprentice.nameplate)}
+        </span>
+        <span className="wp-apprentice-name">
+          <b>{apprentice.nameplate}</b>
+          {apprentice.ticket && <small>{apprentice.ticket}</small>}
+        </span>
+        <span className={`wp-state wp-state-${state}`}>{t(lang, STATE_KEY[state])}</span>
+      </button>
+    </li>
+  );
+}
+
 function Panel({
   payload,
   apprentices,
+  color,
   lang,
+  stateOf,
   onSelectApprentice,
   onCreated,
   onChanged,
-}: Omit<Props, "selection" | "title" | "onClose"> & { payload: WorkshopPayload; onChanged(): void }) {
+}: Omit<Props, "selection" | "title" | "place" | "tier" | "onClose"> & { payload: WorkshopPayload; onChanged(): void }) {
   const { notebook } = payload;
   return (
-    <div className="wp-columns">
+    <>
       <Section title={t(lang, "notebook")}>
-        <h4>{t(lang, "openEfforts")}</h4>
-        <Body lang={lang} source={notebook.efforts} empty={t(lang, "noEfforts")}>
-          {(efforts) =>
-            efforts.length === 0 ? (
-              <p className="wp-empty">{t(lang, "noEfforts")}</p>
-            ) : (
-              <ul>
-                {efforts.map((effort) => (
-                  <Baton key={effort.file} effort={effort} lang={lang} />
-                ))}
-              </ul>
-            )
-          }
-        </Body>
-        {payload.project !== undefined && (
-          <>
-            <h4>{t(lang, "nextTicket")}</h4>
-            <Body lang={lang} source={notebook.next} empty={t(lang, "noNextTicket")}>
-              {(next) =>
-                next ? (
-                  <p>
-                    <code>
-                      {next.feature} #{next.number}
-                    </code>{" "}
-                    {next.title}
-                  </p>
+        <div className="wp-notebook">
+          <Body lang={lang} source={notebook.efforts} empty={t(lang, "noEfforts")}>
+            {(efforts) =>
+              efforts.length === 0 ? (
+                <p className="wp-empty">{t(lang, "noEfforts")}</p>
+              ) : (
+                <ul>
+                  {efforts.map((effort) => (
+                    <Baton key={effort.file} effort={effort} lang={lang} />
+                  ))}
+                </ul>
+              )
+            }
+          </Body>
+          {payload.project !== undefined && (
+            <>
+              <div className="wp-kv">
+                {t(lang, "nextTicket")}:{" "}
+                <Body lang={lang} source={notebook.next} empty={t(lang, "noNextTicket")}>
+                  {(next) =>
+                    next ? (
+                      <b>
+                        {next.feature} #{next.number} {next.title}
+                      </b>
+                    ) : (
+                      <span className="wp-empty">{t(lang, "noNextTicket")}</span>
+                    )
+                  }
+                </Body>
+              </div>
+              <div className="wp-kv">
+                {t(lang, "lastActivity")}:{" "}
+                {notebook.lastActivity ? (
+                  <b>
+                    {age(lang, Date.parse(notebook.lastActivity.ts))}
+                    {notebook.lastActivity.ticket && ` · ${notebook.lastActivity.ticket}`}
+                  </b>
                 ) : (
-                  <p className="wp-empty">{t(lang, "noNextTicket")}</p>
-                )
-              }
-            </Body>
-            <h4>{t(lang, "lastActivity")}</h4>
-            {notebook.lastActivity ? (
-              <p>
-                {age(lang, Date.parse(notebook.lastActivity.ts))}
-                {notebook.lastActivity.ticket && <code> {notebook.lastActivity.ticket}</code>}
-              </p>
-            ) : (
-              <p className="wp-empty">{t(lang, "noActivity")}</p>
-            )}
-          </>
-        )}
+                  <span className="wp-empty">{t(lang, "noActivity")}</span>
+                )}
+              </div>
+            </>
+          )}
+        </div>
       </Section>
       {payload.project !== undefined && (
         <>
-          <Section title={t(lang, "tickets")}>
-            <Body lang={lang} source={payload.tickets} empty={t(lang, "noTickets")}>
-              {(tickets) =>
-                tickets.length === 0 ? (
-                  <p className="wp-empty">{t(lang, "noTickets")}</p>
-                ) : (
-                  <ul>
-                    {tickets.map((ticket) => (
-                      <TicketRow key={ticket.id} ticket={ticket} project={payload.project!} lang={lang} onCreated={onCreated} />
-                    ))}
-                  </ul>
-                )
-              }
-            </Body>
+          <Section title={t(lang, "apprenticesHeading")} count={apprentices.length}>
+            {apprentices.length === 0 ? (
+              <p className="wp-empty">{t(lang, "noApprentices")}</p>
+            ) : (
+              <ul>
+                {apprentices.map((apprentice) => (
+                  <ApprenticeRow
+                    key={apprentice.id}
+                    apprentice={apprentice}
+                    state={stateOf(apprentice)}
+                    color={color}
+                    lang={lang}
+                    onSelect={onSelectApprentice}
+                  />
+                ))}
+              </ul>
+            )}
           </Section>
-          <Section title={t(lang, "pullRequests")}>
+          <Section title={t(lang, "pullRequests")} count={countOf(payload.pulls)}>
             <Body lang={lang} source={payload.pulls} empty={t(lang, "noPullRequests")}>
               {(pulls) =>
                 pulls.length === 0 ? (
@@ -321,53 +394,79 @@ function Panel({
               }
             </Body>
           </Section>
-          <Section title={t(lang, "apprenticesHeading")}>
-            {apprentices.length === 0 ? (
-              <p className="wp-empty">{t(lang, "noApprentices")}</p>
-            ) : (
-              <ul>
-                {apprentices.map((apprentice) => (
-                  <li key={apprentice.id}>
-                    <button className="wp-link" onClick={() => onSelectApprentice(apprentice)}>
-                      {apprentice.nameplate}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
+          <Section title={t(lang, "tickets")} count={countOf(payload.tickets)}>
+            <Body lang={lang} source={payload.tickets} empty={t(lang, "noTickets")}>
+              {(tickets) =>
+                tickets.length === 0 ? (
+                  <p className="wp-empty">{t(lang, "noTickets")}</p>
+                ) : (
+                  <ul>
+                    {tickets.map((ticket) => (
+                      <TicketRow key={ticket.id} ticket={ticket} project={payload.project!} lang={lang} onCreated={onCreated} />
+                    ))}
+                  </ul>
+                )
+              }
+            </Body>
           </Section>
         </>
       )}
-    </div>
+    </>
   );
 }
 
-export function WorkshopPanel({ selection, title, apprentices, lang, onSelectApprentice, onCreated, onClose }: Props) {
+export function WorkshopPanel({
+  selection,
+  title,
+  place,
+  tier,
+  color,
+  stateOf,
+  apprentices,
+  lang,
+  onSelectApprentice,
+  onCreated,
+  onClose,
+}: Props) {
   const { state, refresh } = useWorkshop(selection);
   return (
-    <section className="workshop-panel" aria-label={title}>
-      <div className="wp-head">
-        <b>{title}</b>
-        <span className="spacer" />
-        <button onClick={refresh}>{t(lang, "refresh")}</button>
-        <button onClick={onClose} aria-label={t(lang, "closePanel")}>
-          ×
+    <aside className="workshop-panel" aria-label={title}>
+      <header className="wp-head">
+        <div className="wp-title">
+          {color && <span className="wp-swatch" style={{ background: color }} aria-hidden="true" />}
+          <h2>{title}</h2>
+        </div>
+        <div className="wp-place">
+          {t(lang, PLACE_KEY[place])}
+          {tier && ` · ${t(lang, TIER_KEY[tier])}`}
+        </div>
+        <div className="wp-tools">
+          <button className="btn" onClick={refresh}>
+            ↻ {t(lang, "refresh")}
+          </button>
+        </div>
+        <button className="close-button" onClick={onClose} aria-label={t(lang, "closePanel")}>
+          ✕
         </button>
-      </div>
-      <div className="wp-body">
-        {state.status === "loading" && <p className="wp-empty">{t(lang, "loading")}</p>}
-        {state.status === "error" && <Unavailable lang={lang} reason="aldea" />}
-        {state.status === "ready" && (
-          <Panel
-            payload={state.payload}
-            apprentices={apprentices}
-            lang={lang}
-            onSelectApprentice={onSelectApprentice}
-            onCreated={onCreated}
-            onChanged={refresh}
-          />
-        )}
-      </div>
-    </section>
+      </header>
+      {state.status === "loading" && <p className="wp-empty wp-pad">{t(lang, "loading")}</p>}
+      {state.status === "error" && (
+        <div className="wp-pad">
+          <Unavailable lang={lang} reason="aldea" />
+        </div>
+      )}
+      {state.status === "ready" && (
+        <Panel
+          payload={state.payload}
+          apprentices={apprentices}
+          color={color}
+          lang={lang}
+          stateOf={stateOf}
+          onSelectApprentice={onSelectApprentice}
+          onCreated={onCreated}
+          onChanged={refresh}
+        />
+      )}
+    </aside>
   );
 }

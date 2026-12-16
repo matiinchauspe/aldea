@@ -13,6 +13,12 @@ describe("dictionary", () => {
     expect(t("en", "townSquare")).toBe("Town Square");
     expect(t("es", "townSquare")).toBe("Plaza");
   });
+
+  test("fills the named slots a line carries, and leaves an unfilled one visible", () => {
+    expect(t("en", "logArrivedWorkshop", { who: "#31", workshop: "tenaza" })).toBe("#31: new apprentice, goes to tenaza");
+    expect(t("es", "logOpened", { count: 12 })).toBe("aldea abierta · 12 aprendices");
+    expect(t("en", "logLeft")).toBe("{who}: walks off down the road");
+  });
 });
 
 describe("language choice", () => {

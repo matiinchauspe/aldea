@@ -3,7 +3,7 @@ import type { Apprentice } from "../../model/village";
 import type { TerminalWindow } from "../../terminal/host";
 import { linkFor, type TerminalLink } from "../../terminal/link";
 
-export type OpenTerminal = TerminalLink & { title: string };
+export type OpenTerminal = TerminalLink & { title: string; apprenticeId?: string };
 
 /** A miss opens the panel with the reason, so a touch never looks ignored. */
 export function useTerminalPanel() {
@@ -17,7 +17,7 @@ export function useTerminalPanel() {
           return (await response.json()) as TerminalWindow[];
         }),
       );
-      setOpen({ ...linkFor(apprentice.dir ?? apprentice.project, own!, elsewhere!), title: apprentice.nameplate });
+      setOpen({ ...linkFor(apprentice.dir ?? apprentice.project, own!, elsewhere!), title: apprentice.nameplate, apprenticeId: apprentice.id });
     } catch {
       // aldea's own server is unreachable; the village's connecting state already says so.
     }

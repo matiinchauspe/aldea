@@ -1,7 +1,9 @@
 import type { Tier, Workshop } from "../../model/village";
-import { lerp, noise, shade, workshopColor } from "./colors";
+import { lerp, noise, roofColor, shade, workshopColor } from "./colors";
+import { BOARD_CARDS, cardFill, DESKS, screenFill, screenGlow, type Screen } from "./desks";
 import { iso, type Pt } from "./iso";
 import { footprintOf, styleFor, type Footprint, type Style } from "./layout";
+import type { BuildingHit } from "./pick";
 
 type Ctx = CanvasRenderingContext2D;
 export type Face = (u: number, v: number) => Pt;
@@ -16,7 +18,13 @@ export interface BuildingLook {
   lit: boolean;
   lod: boolean;
   highlight: "none" | "hover" | "selected";
-  occupants: number;
+  inside?: Inside;
+}
+
+export interface Inside {
+  desks: readonly Screen[];
+  board: readonly boolean[];
+  seconds: number;
 }
 
 export const colorOf = (workshop: Workshop) => workshop.color ?? workshopColor(workshop.project);
@@ -183,6 +191,17 @@ export function roof(ctx: Ctx, f: Footprint, style: Style, color: string, lod: b
     ctx.strokeStyle = shade(color, 0.55);
     ctx.lineWidth = 3;
     seg(ctx, iso(x - o, y + d / 2, top), iso(x + w, y + d / 2, top));
+    ctx.stroke();
+  } else if (style.roof === "gableY") {
+    slope(ctx, iso(x - o, y - o, H - 4), iso(x - o, y + d, H - 4), iso(x + w / 2, y + d, top), iso(x + w / 2, y - o, top), color, 0.9, lod);
+    fp(ctx, [iso(x, y + d, H), iso(x + w, y + d, H), iso(x + w / 2, y + d, top - 1)], shade(style.wall, 0.88), OUTLINE);
+    const vent = iso(x + w / 2, y + d, H + rh * 0.45);
+    ellipse(ctx, vent[0], vent[1], 5, 5, "#3b2616");
+    slope(ctx, iso(x + w + o, y - o, H - 4), iso(x + w + o, y + d, H - 4), iso(x + w / 2, y + d, top), iso(x + w / 2, y - o, top), color, 0.68, lod);
+    ctx.beginPath();
+    ctx.strokeStyle = shade(color, 0.5);
+    ctx.lineWidth = 3;
+    seg(ctx, iso(x + w / 2, y - o, top), iso(x + w / 2, y + d, top));
     ctx.stroke();
   } else {
     const apex = iso(x + w / 2, y + d / 2, top);
@@ -369,6 +388,9 @@ export function floor(ctx: Ctx, f: Footprint, style: Style) {
     ctx.strokeStyle = "rgba(70,40,15,.35)";
     ctx.lineWidth = 1;
     for (let yy = y + 0.28; yy < y + d; yy += 0.28) seg(ctx, iso(x, yy), iso(x + w, yy));
+    for (let j = 0; j < d / 0.28; j++) {
+      for (let xx = x + noise(j + x) * 1.5; xx < x + w; xx += 1.5) seg(ctx, iso(xx, y + j * 0.28), iso(xx, y + (j + 1) * 0.28));
+    }
     ctx.stroke();
     ctx.restore();
   }
@@ -395,34 +417,103 @@ function shelves(ctx: Ctx, f: Footprint) {
   }
 }
 
-function desk(ctx: Ctx, dx: number, dy: number, occupied: boolean) {
-  solid(ctx, dx - 0.45, dy - 0.3, 0, 0.9, 0.6, 13, "#8a5a34");
-  solid(ctx, dx - 0.34, dy - 0.22, 13, 0.08, 0.44, 2, "#333");
-  solid(ctx, dx - 0.3, dy - 0.22, 15, 0.06, 0.44, 11, "#2a2a2e");
-  if (!occupied) return;
-  const s0 = iso(dx - 0.24, dy - 0.19, 16.5);
-  const s1 = iso(dx - 0.24, dy + 0.19, 16.5);
-  const s2 = iso(dx - 0.24, dy + 0.19, 24.5);
-  const s3 = iso(dx - 0.24, dy - 0.19, 24.5);
-  fp(ctx, [s0, s1, s2, s3], "#86d6ff");
+function wallCaps(ctx: Ctx, f: Footprint, style: Style) {
+  const { x, y, w, d, H } = f;
+  fp(ctx, [iso(x, y, H), iso(x + w, y, H), iso(x + w, y + 0.14, H), iso(x + 0.14, y + 0.14, H), iso(x + 0.14, y + d, H), iso(x, y + d, H)], shade(style.wall, 1.15), "rgba(0,0,0,.3)");
 }
 
-function interior(ctx: Ctx, f: Footprint, style: Style, occupants: number, lod: boolean) {
+function lightPool(ctx: Ctx, f: Footprint) {
   const { x, y, w, d } = f;
-  floor(ctx, f, style);
-  backWalls(ctx, f, style, lod);
-  const rug: Pt[] = [iso(x + w * 0.25, y + d * 0.45), iso(x + w * 0.8, y + d * 0.45), iso(x + w * 0.8, y + d * 0.95), iso(x + w * 0.25, y + d * 0.95)];
-  fp(ctx, rug, "rgba(150,50,40,.55)", "rgba(240,200,120,.5)", 2);
+  const [cx, cy] = iso(x + w / 2, y + d / 2);
+  const pool = ctx.createRadialGradient(cx, cy, 4, cx, cy, w * 30);
+  pool.addColorStop(0, "rgba(255,220,160,.22)");
+  pool.addColorStop(1, "rgba(255,220,160,0)");
+  fp(ctx, [iso(x, y), iso(x + w, y), iso(x + w, y + d), iso(x, y + d)], pool);
+}
+
+function ticketBoard(ctx: Ctx, f: Footprint, board: readonly boolean[]) {
+  const { x, y, w } = f;
+  const u0 = w * 0.42;
+  const uw = Math.min(1.9, w * 0.5);
+  const wall = faceY(x, y + 0.03);
+  fp(ctx, [wall(u0 - 0.06, 16), wall(u0 + uw + 0.06, 16), wall(u0 + uw + 0.06, 38), wall(u0 - 0.06, 38)], "#5a3a22");
+  fp(ctx, [wall(u0, 18), wall(u0 + uw, 18), wall(u0 + uw, 36), wall(u0, 36)], "#c99a5c");
+  board.slice(0, BOARD_CARDS).forEach((afk, i) => {
+    const cu = u0 + 0.12 + (i % 4) * ((uw - 0.2) / 4);
+    const cv = i < 4 ? 27 : 19;
+    fp(ctx, [wall(cu, cv), wall(cu + 0.3, cv), wall(cu + 0.3, cv + 7), wall(cu, cv + 7)], cardFill(afk), "rgba(0,0,0,.25)");
+    const pin = wall(cu + 0.15, cv + 6.5);
+    ellipse(ctx, pin[0], pin[1], 1.3, 1.3, "#c0392b");
+  });
+}
+
+function plant(ctx: Ctx, px: number, py: number) {
+  solid(ctx, px - 0.12, py - 0.12, 0, 0.24, 0.24, 8, "#a0522d");
+  const [sx, sy] = iso(px, py, 8);
+  ellipse(ctx, sx, sy - 7, 8, 8, "#3f7d34");
+  ellipse(ctx, sx - 3, sy - 10, 5, 5, "#56a044");
+}
+
+const screenQuad = (dx: number, dy: number): Pt[] => [iso(dx - 0.24, dy - 0.19, 16.5), iso(dx - 0.24, dy + 0.19, 16.5), iso(dx - 0.24, dy + 0.19, 24.5), iso(dx - 0.24, dy - 0.19, 24.5)];
+
+function desk(ctx: Ctx, dx: number, dy: number, screen: Screen, seconds: number) {
+  solid(ctx, dx - 0.45, dy - 0.3, 0, 0.9, 0.6, 13, "#8a5a34");
+  solid(ctx, dx - 0.4, dy - 0.25, 0, 0.06, 0.06, 12, "#5a3a22");
+  solid(ctx, dx - 0.34, dy - 0.22, 13, 0.08, 0.44, 2, "#333");
+  solid(ctx, dx - 0.3, dy - 0.22, 15, 0.06, 0.44, 11, "#2a2a2e");
+  fp(ctx, screenQuad(dx, dy), screenFill(screen, seconds, dx));
+  if (screen === "working") {
+    ctx.strokeStyle = "rgba(20,60,90,.6)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let i = 0; i < 3; i++) {
+      const v = 18.5 + i * 2;
+      seg(ctx, iso(dx - 0.24, dy - 0.15, v), iso(dx - 0.24, dy - 0.03 + noise(i + Math.floor(seconds * 4)) * 0.18, v));
+    }
+    ctx.stroke();
+  }
+  fp(ctx, [iso(dx - 0.05, dy - 0.17, 13), iso(dx + 0.18, dy - 0.17, 13), iso(dx + 0.18, dy + 0.17, 13), iso(dx - 0.05, dy + 0.17, 13)], "#e9e3d6", "rgba(0,0,0,.2)");
+  const [mx, my] = iso(dx + 0.3, dy + 0.2, 13);
+  ellipse(ctx, mx, my, 2.5, 1.5, "#f2efe8");
+}
+
+function deskSpots(f: Footprint, style: Style): Pt[] {
+  const { x, y, w, d } = f;
+  if (style.kind === "tower") return [[x + 1, y + 1], [x + 1, y + Math.max(1.6, d - 0.85)]];
   const cols = [x + 0.95, x + 0.95 + Math.max(0.9, Math.min(1.75, w - 2.1))];
   const rows = [y + d * 0.33, y + d * 0.72];
-  const spots: Pt[] = [
+  return [
     [cols[0]!, rows[0]!],
     [cols[1]!, rows[0]!],
     [cols[0]!, rows[1]!],
     [cols[1]!, rows[1]!],
   ];
-  const items: { depth: number; draw: () => void }[] = [{ depth: x + y + 0.8, draw: () => shelves(ctx, f) }];
-  spots.forEach(([dx, dy], i) => items.push({ depth: dx + dy, draw: () => desk(ctx, dx, dy, i < occupants) }));
+}
+
+export function screenGlows(workshop: Workshop, desks: readonly Screen[]): { at: Pt; rgb: string }[] {
+  return deskSpots(footprintOf(workshop), styleFor(workshop)).flatMap(([dx, dy], i) => {
+    const rgb = screenGlow(desks[i] ?? "off");
+    return rgb ? [{ at: lp(iso(dx - 0.24, dy - 0.19, 16.5), iso(dx - 0.24, dy + 0.19, 24.5), 0.5), rgb }] : [];
+  });
+}
+
+function interior(ctx: Ctx, f: Footprint, style: Style, inside: Inside | undefined, lod: boolean) {
+  const { x, y, w, d } = f;
+  floor(ctx, f, style);
+  lightPool(ctx, f);
+  backWalls(ctx, f, style, lod);
+  wallCaps(ctx, f, style);
+  ticketBoard(ctx, f, inside?.board ?? []);
+  const rug: Pt[] = [iso(x + w * 0.25, y + d * 0.45), iso(x + w * 0.8, y + d * 0.45), iso(x + w * 0.8, y + d * 0.95), iso(x + w * 0.25, y + d * 0.95)];
+  fp(ctx, rug, "rgba(150,50,40,.55)", "rgba(240,200,120,.5)", 2);
+  const seconds = inside?.seconds ?? 0;
+  const items: { depth: number; draw: () => void }[] = [
+    { depth: x + y + 0.8, draw: () => shelves(ctx, f) },
+    { depth: x + w + y, draw: () => plant(ctx, x + w - 0.35, y + 0.35) },
+  ];
+  deskSpots(f, style)
+    .slice(0, DESKS)
+    .forEach(([dx, dy], i) => items.push({ depth: dx + dy, draw: () => desk(ctx, dx, dy, inside?.desks[i] ?? "off", seconds) }));
   items.sort((a, b) => a.depth - b.depth).forEach((item) => item.draw());
 }
 
@@ -472,12 +563,20 @@ export function drawShell(ctx: Ctx, f: Footprint, style: Style, look: BuildingLo
   }
 }
 
-export function outlineOf(workshop: Workshop, open: number): Pt[] {
-  return boxOutline(footprintOf(workshop), open);
+/** An open house takes a click only on its low walls, so what shows behind its cut-away top can be clicked. */
+export const OPEN_STUB = 28;
+const HOVER_REACH = 12;
+
+/**
+ * `reach` is the closed silhouette at any openness: an outline that shrank with the roof would drop
+ * the pointer as the roof opened, close it again, and flicker on every move.
+ */
+export function buildingHit(workshop: Workshop, f: Footprint, open: number): BuildingHit {
+  const closed = f.H + f.rh;
+  return { workshop, outline: boxOutline(f, open > 0.5 ? OPEN_STUB : closed), reach: boxOutline(f, closed + HOVER_REACH) };
 }
 
-export function boxOutline(f: Footprint, open: number): Pt[] {
-  const top = lerp(f.H + f.rh, 9, open);
+function boxOutline(f: Footprint, top: number): Pt[] {
   const { x, y, w, d } = f;
   return [iso(x, y, top), iso(x + w, y, top), iso(x + w, y, 0), iso(x + w, y + d, 0), iso(x, y + d, 0), iso(x, y + d, top)];
 }
@@ -493,10 +592,10 @@ export function drawBuilding(ctx: Ctx, workshop: Workshop, look: BuildingLook) {
   const color = colorOf(workshop);
   const { x, y, w, d, H } = f;
   drawShell(ctx, f, style, look, {
-    interior: () => interior(ctx, f, style, look.occupants, look.lod),
+    interior: () => interior(ctx, f, style, look.inside, look.lod),
     decorate: () => decorate(ctx, f, style, color, look, workshop.tier),
     crown: () => {
-      roof(ctx, f, style, color, look.lod);
+      roof(ctx, f, style, roofColor(color), look.lod);
       if (style.kind !== "hall") chimney(ctx, f, x + w * 0.78, y + d * 0.3);
       if (style.kind === "mill" && !look.lod) sails(ctx, f);
       flag(ctx, iso(x + w * 0.22, y + d / 2, H + f.rh), color);

@@ -10,7 +10,7 @@ export interface Pocket {
   at: Plot;
 }
 
-export const MARKET: Plot = { x: -4.4, y: 2.4 };
+export const MARKET: Plot = { x: 2.4, y: -2.4 };
 
 /** Pockets and workshops measure reach from the door, not the plot centre. */
 const DOOR_OFFSET = 2.4;
@@ -41,21 +41,15 @@ function blocked(at: Plot, band: number): boolean {
   return false;
 }
 
-/** The Forge's yard leaves no room between its buildings, so its pockets ring the yard, and the plots in it reach them. */
+/** Never behind the Forge: one depth key would paint the pocket over its roof. */
 const FORGE_POCKETS: Pocket[] = (
   [
-    ["grove", -11.9, -13],
-    ["outcrop", -11.9, -9.5],
-    ["pond", -11.9, -6],
-    ["outcrop", 11.9, -13],
-    ["pond", 11.9, -9.5],
-    ["grove", 11.9, -6],
-    ["pond", -4, -17.6],
-    ["grove", 0, -17.6],
-    ["outcrop", 4, -17.6],
-    ["grove", -6.5, -4.2],
-    ["outcrop", 0, -4.2],
-    ["pond", 6.5, -4.2],
+    ["grove", -9, -7.6],
+    ["outcrop", -6.5, -7.6],
+    ["pond", -4, -7.6],
+    ["grove", -9, 7.6],
+    ["outcrop", -6.5, 7.6],
+    ["pond", -4, 7.6],
   ] as const
 ).map(([kind, x, y], i) => ({ id: `f.${i}`, kind, at: { x, y } }));
 
@@ -80,6 +74,12 @@ export function pocketsFor(rings: number): Pocket[] {
   }
   cache.set(rings, pockets);
   return pockets;
+}
+
+/** Only worked pockets get a trail and a clearing; the rest of the band stays forest. */
+export function reachedPockets(rings: number, plots: readonly Plot[]): Pocket[] {
+  const doors = plots.map(doorOf);
+  return pocketsFor(rings).filter((p) => doors.some((d) => Math.hypot(p.at.x - d.x, p.at.y - d.y) <= REACH));
 }
 
 const OVERFLOW_ANGLE: Record<Resource, number> = { grove: 0, outcrop: Math.PI, pond: Math.PI / 2 };

@@ -25,6 +25,18 @@ export const ghCommitCount: CommitCounter = async (repo) => {
   }
 };
 
+/** Reads a `{ "owner/name": count }` file on every call, so a preview can serve mixed tiers and grow one by editing it. */
+export function fileCommitCount(path: string): CommitCounter {
+  return async (repo) => {
+    try {
+      const count = JSON.parse(await Bun.file(path).text())[repo];
+      return typeof count === "number" ? count : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+}
+
 /** Throws a short reason on failure, so the panel can say why the PRs are unavailable. */
 export type PullLister = (repo: string) => Promise<unknown>;
 

@@ -17,7 +17,7 @@ export interface PlateSpot {
 
 export type Clustered =
   | { kind: "single"; spot: PlateSpot }
-  | { kind: "cluster"; label: string; count: number; x: number; y: number; colors: string[]; ids: string[] };
+  | { kind: "cluster"; place: string; label: string; count: number; x: number; y: number; colors: string[]; ids: string[] };
 
 const MAX_DOTS = 6;
 
@@ -35,7 +35,7 @@ export function clusterPlates(spots: readonly PlateSpot[], zoom: number): Cluste
     if (group) group.push(spot);
     else groups.set(spot.place, [spot]);
   }
-  for (const group of groups.values()) {
+  for (const [place, group] of groups) {
     if (group.length === 1) {
       out.push({ kind: "single", spot: group[0]! });
       continue;
@@ -43,6 +43,7 @@ export function clusterPlates(spots: readonly PlateSpot[], zoom: number): Cluste
     const n = group.length;
     out.push({
       kind: "cluster",
+      place,
       label: `${group[0]!.label} · ${n}`,
       count: n,
       x: group.reduce((sum, s) => sum + s.x, 0) / n,
@@ -76,7 +77,8 @@ export function placeOf(input: { apprentice: Apprentice; workshop?: Workshop; at
   const { apprentice, workshop, at } = input;
   if (input.walking) return { key: `road:${Math.floor(at.x / ROAD_CELL)},${Math.floor(at.y / ROAD_CELL)}`, label: names.road };
   if (input.site && apprentice.work) {
-    const named = SITE_NAME[apprentice.work.activity];
+    // A git worker the full market sent home works at its scaffold, so the site names it, not the tool.
+    const named = input.site.startsWith("scaffold:") ? undefined : SITE_NAME[apprentice.work.activity];
     return { key: input.site, label: named ? names[named] : (workshop?.name ?? apprentice.project) };
   }
   if (apprentice.place === "square") return { key: "square", label: names.square };

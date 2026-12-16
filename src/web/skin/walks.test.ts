@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Apprentice } from "../../model/village";
-import { advanceWalks, gaitAt, pruneWalks, walkAt, walkHeading, WALK_SPEED, type Route, type Seen, type Spot, type WalkState } from "./walks";
+import { FOUNTAIN_REACH } from "./plaza";
+import { advanceWalks, gaitAt, PLAZA_WAIT_MS, plazaSpot, pruneWalks, walkAt, walkHeading, WALK_SPEED, type Route, type Seen, type Spot, type WalkState } from "./walks";
 
 const person = (id: string): Apprentice => ({ id, project: "p", place: "workshop", nameplate: id, facts: { ended: false, waitingForHuman: false } });
 const seen = (...ids: string[]) => new Map<string, Seen>(ids.map((id) => [id, { apprentice: person(id), color: "#fff", at: { x: 5, y: 6 }, dest: "stand" }]));
@@ -16,23 +17,47 @@ describe("apprentice walks", () => {
     expect(advance(empty, seen("a"), 0).walks.size).toBe(0);
   });
 
-  test("a new session arrives at the Square and walks to its spot", () => {
+  test("a new session walks in through the gate, waits on the Square, then walks to its spot", () => {
     const first = advance(empty, seen("a"), 0);
     const walk = advance(first, seen("a", "b"), 100).walks.get("b")!;
-    expect(walk).toMatchObject({ leaving: false, path: [SQUARE, { x: 5, y: 6 }] });
-    expect(walkAt(walk, 100).at).toEqual(SQUARE);
-    expect(walkAt(walk, 100 + walk.duration / 2).at).toEqual({ x: 2.5, y: 3 });
-    expect(walkAt(walk, 100 + walk.duration).done).toBe(true);
+    expect(walk.leaving).toBe(false);
+    expect(walk.path[0]).toEqual(GATE);
+    expect(walk.path.at(-1)).toEqual({ x: 5, y: 6 });
+    expect(walkAt(walk, 100).at).toEqual(GATE);
+    const reach = 100 + (walk.pause!.at / length(walk.path)) * walk.duration;
+    const stop = plazaSpot("b", SQUARE);
+    for (const t of [reach + 1, reach + PLAZA_WAIT_MS - 1]) {
+      const here = walkAt(walk, t);
+      expect(here.paused).toBe(true);
+      expect(here.at.x).toBeCloseTo(stop.x, 6);
+      expect(here.at.y).toBeCloseTo(stop.y, 6);
+    }
+    expect(walkAt(walk, reach + PLAZA_WAIT_MS + 200).paused).toBe(false);
+    expect(walkAt(walk, 100 + walk.duration).done).toBe(false);
+    expect(walkAt(walk, 100 + walk.duration + PLAZA_WAIT_MS).done).toBe(true);
+  });
+
+  test("an arrival skirts the fountain, though the road graph meets at its centre", () => {
+    const viaFountain: Route = (from, to) => [from, SQUARE, to];
+    const first = advance(empty, seen("a"), 0, viaFountain);
+    for (const id of ["b", "c", "d", "e", "f", "g"]) {
+      const walk = advance(first, seen("a", id), 0, viaFountain).walks.get(id)!;
+      for (let t = 0; t <= walk.duration + PLAZA_WAIT_MS; t += 20) {
+        const { at } = walkAt(walk, t);
+        expect(Math.hypot(at.x, at.y)).toBeGreaterThan(FOUNTAIN_REACH);
+      }
+    }
   });
 
   test("a walk follows the roads it was routed along, at a steady speed", () => {
     const corner: Route = (from, to) => [from, { x: 10, y: 0 }, to];
-    const walk = advance(advance(empty, seen("a"), 0), seen("a", "b"), 0, corner).walks.get("b")!;
+    const walk = advance(advance(empty, seen("a", "b"), 0), seen("a"), 0, corner).walks.get("b")!;
     const around = length(walk.path);
     expect(walk.duration).toBeCloseTo((around / WALK_SPEED) * 1000, 3);
-    const quarter = walkAt(walk, walk.duration * (10 / around)).at;
-    expect(quarter.x).toBeCloseTo(10, 6);
-    expect(quarter.y).toBeCloseTo(0, 6);
+    const leg = Math.hypot(5, 6);
+    const there = walkAt(walk, walk.duration * (leg / around)).at;
+    expect(there.x).toBeCloseTo(10, 6);
+    expect(there.y).toBeCloseTo(0, 6);
   });
 
   test("a session that ended walks from its spot out along the entry road", () => {

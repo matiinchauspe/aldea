@@ -60,4 +60,27 @@ describe("artifact tickets", () => {
     const uncharted = parseArtifacts([ticket("v1", "decision", "01-a.md", "open", "None")]);
     expect(nextTakeable(uncharted.tickets, uncharted.charted)).toBeUndefined();
   });
+
+  test("a ticket is AFK when no human is in its loop: research, a task stamped AFK, or an implementation ticket", () => {
+    const typed = (kind: "decision" | "implementation", file: string, type?: string) =>
+      ({ feature: "v1", kind, file, text: `# ${file.slice(0, 2)} — T\n\n${type ? `**Type:** ${type}\n\n` : ""}**Status:** open\n` }) satisfies ArtifactFile;
+    const { tickets } = parseArtifacts([
+      typed("decision", "01-a.md", "research"),
+      typed("decision", "02-a.md", "task (AFK)"),
+      typed("decision", "03-a.md", "task (HITL)"),
+      typed("decision", "04-a.md", "grilling"),
+      typed("decision", "05-a.md", "prototype"),
+      typed("decision", "06-a.md"),
+      typed("implementation", "01-a.md"),
+    ]);
+    expect(openTickets(tickets).map((t) => [t.id, t.afk])).toEqual([
+      ["v1/D01", true],
+      ["v1/D02", true],
+      ["v1/D03", false],
+      ["v1/D04", false],
+      ["v1/D05", false],
+      ["v1/D06", false],
+      ["v1/01", true],
+    ]);
+  });
 });

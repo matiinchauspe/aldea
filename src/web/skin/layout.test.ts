@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { board } from "../../model/fixtures";
 import { buildVillage, NO_SOURCES, type Workshop } from "../../model/village";
-import { destinationOf, entrance, footprintOf, scaffoldSpot, islandRadius, SQUARE_HALF, squareSpot, standingSpot, styleFor, STYLES } from "./layout";
+import { parseBoard } from "../../model/board";
+import { overflowFor } from "../../model/pockets";
+import { bandRadius } from "../../model/rings";
+import { destinationOf, entrance, gateOf, grownRadius, footprintOf, scaffoldSpot, islandRadius, OUTSKIRTS_HALF, SQUARE_HALF, squareSpot, standingSpot, styleFor, STYLES } from "./layout";
 
 const workshop = (over: Partial<Workshop>): Workshop => ({
   project: "yunque",
@@ -27,12 +30,31 @@ describe("styles", () => {
     expect(styleFor(workshop({ inForge: true })).kind).toBe("forge");
   });
 
+  test("every workshop style lays a plank floor; only the Forge is stone", () => {
+    for (const style of Object.values(STYLES)) expect(style.floor).toBe(style.kind === "forge" ? "stone" : "plank");
+  });
+
   test("a project keeps its style across tiers while the building grows", () => {
     const cabin = footprintOf(workshop({ tier: "cabin", building: "house" }));
     const hall = footprintOf(workshop({ tier: "hall", building: "house" }));
     expect(styleFor(workshop({ tier: "cabin", building: "house" }))).toBe(styleFor(workshop({ tier: "hall", building: "house" })));
     expect(hall.w).toBeGreaterThan(cabin.w);
     expect(hall.H).toBeGreaterThan(cabin.H);
+  });
+
+  test("a tier scales the walls by 0.64, 0.82 and 1, and lifts the roof further than the walls", () => {
+    const fit = 0.92;
+    for (const kind of Object.keys(STYLES) as (keyof typeof STYLES)[]) {
+      const style = STYLES[kind];
+      const sized = (tier: Workshop["tier"]) => footprintOf(workshop({ tier, building: kind }));
+      for (const [tier, k, roof] of [["cabin", 0.64, 0.72], ["house", 0.82, 0.85], ["hall", 1, 1]] as const) {
+        const f = sized(tier);
+        expect(f.w).toBeCloseTo(style.w * k * fit);
+        expect(f.d).toBeCloseTo(style.d * k * fit);
+        expect(f.H).toBeCloseTo(style.H * k);
+        expect(f.rh).toBeCloseTo(style.rh * roof);
+      }
+    }
   });
 });
 
@@ -65,6 +87,34 @@ describe("the way in", () => {
   });
 });
 
+describe("the island", () => {
+  const sized = (n: number) =>
+    buildVillage(parseBoard({ sessions: Array.from({ length: n }, (_, i) => ({ id: `s${i}`, project: `proj-${String(i).padStart(2, "0")}` })) })!, NO_SOURCES);
+
+  test("is little more than the village it holds, and grows as workshops arrive", () => {
+    const radii = [1, 4, 12, 30, 60].map((n) => islandRadius(sized(n)));
+    expect(radii[2]).toBeLessThanOrEqual(35);
+    for (let i = 1; i < radii.length; i++) expect(radii[i]).toBeGreaterThanOrEqual(radii[i - 1]!);
+    expect(radii[4]).toBeGreaterThan(radii[2]!);
+  });
+
+  for (const n of [1, 4, 12, 30, 60]) {
+    test(`still holds every plot, the Outskirts and the overflow sites of ${n}, with the gate beyond the outer lane`, () => {
+      const v = sized(n);
+      const R = islandRadius(v);
+      for (const w of v.workshops) expect(Math.max(Math.abs(w.plot.x), Math.abs(w.plot.y)) + 3).toBeLessThan(R);
+      expect(Math.max(Math.abs(v.outskirts.x), Math.abs(v.outskirts.y)) + OUTSKIRTS_HALF).toBeLessThan(R);
+      for (const kind of ["grove", "outcrop", "pond"] as const) {
+        const at = overflowFor(kind, v.rings).at;
+        expect(Math.max(Math.abs(at.x), Math.abs(at.y)) + 2).toBeLessThan(R);
+      }
+      expect(Math.hypot(entrance(v).x, entrance(v).y)).toBeGreaterThanOrEqual(bandRadius(v.rings) + 2);
+      // The scene stands the gate up only once its lamps are 1.5 inside the drawn island.
+      for (const lamp of gateOf(v).lamps) expect(Math.max(Math.abs(lamp.x), Math.abs(lamp.y)) + 1.5).toBeLessThanOrEqual(R);
+    });
+  }
+});
+
 describe("where an apprentice is", () => {
   const live = buildVillage(
     { sessions: [{ id: "a", project: "yunque", lastTool: { name: "Edit", ts: "t" }, lastEventTs: new Date().toISOString() }], policy: { stallMinutes: 30, contextThresholdTokens: 200000 } },
@@ -89,5 +139,26 @@ describe("where an apprentice is", () => {
     const w = live.workshops[0]!;
     const spots = [0, 1, 2, 3, 4, 5].map((n) => scaffoldSpot(w, n));
     for (let i = 0; i < spots.length; i++) for (let j = i + 1; j < spots.length; j++) expect(Math.hypot(spots[i]!.x - spots[j]!.x, spots[i]!.y - spots[j]!.y)).toBeGreaterThan(0.7);
+  });
+});
+
+describe("the island growing", () => {
+  test("a first sight shows the island at its size", () => {
+    expect(grownRadius(undefined, 32, 0.016)).toBe(32);
+  });
+
+  test("it eases out toward a bigger island without overshooting, then settles on it", () => {
+    let shown = 32;
+    const seen: number[] = [];
+    for (let i = 0; i < 180; i++) seen.push((shown = grownRadius(shown, 40, 1 / 60)));
+    expect(seen[0]).toBeGreaterThan(32);
+    expect(seen[0]).toBeLessThan(33);
+    for (let i = 1; i < seen.length; i++) expect(seen[i]).toBeGreaterThanOrEqual(seen[i - 1]!);
+    expect(Math.max(...seen)).toBeLessThanOrEqual(40);
+    expect(seen.at(-1)).toBe(40);
+  });
+
+  test("a smaller island is shown at once, since the ground is painted only to its size", () => {
+    expect(grownRadius(40, 32, 1 / 60)).toBe(32);
   });
 });
