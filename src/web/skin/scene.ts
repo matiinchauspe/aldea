@@ -338,8 +338,8 @@ function drawWelcomeBoard(ctx: Ctx, at: Pt, labels: Labels, scale: number, hover
 }
 
 const PULSE_MS = 1400;
-/** A standing figure's height in world pixels, so a tag sits just above the head. */
-const HEAD = 60;
+/** Tallest dwarf's height in world pixels, crown included. */
+const HEAD = 54;
 
 function facingOf(at: Pt, target: Pt | undefined, working: boolean): Dir {
   return working && target ? (target[0] >= at[0] ? "right" : "left") : "front";
@@ -356,7 +356,7 @@ interface Standing {
   target?: Pt;
 }
 
-function drawApprentice(ctx: Ctx, s: Standing, zoom: number, now: number, still: boolean) {
+function drawApprentice(ctx: Ctx, s: Standing, zoom: number, now: number, still: boolean, lamps?: number[]) {
   const at = iso(s.spot.x, s.spot.y);
   const { apprentice, walk, state } = s;
   const seconds = still ? 0 : now / 1000;
@@ -370,8 +370,9 @@ function drawApprentice(ctx: Ctx, s: Standing, zoom: number, now: number, still:
   const phase = phaseOf(apprentice.id);
   const pose = poseOf(mode, seconds, walk ? gaitAt(walk, now) : (carry?.gait ?? 0), phase);
   const look = lookOf(apprentice.id);
+  const pit = apprentice.work?.activity === "run" || apprentice.work?.activity === "git";
   if (zoom < LOD_ZOOM) {
-    drawFarFigure(ctx, at, look, s.color, pose);
+    drawFarFigure(ctx, at, look, s.color, pose, pit, lamps);
     return;
   }
   if (state === "waiting" && !walk) {
@@ -385,7 +386,7 @@ function drawApprentice(ctx: Ctx, s: Standing, zoom: number, now: number, still:
     ctx.globalAlpha = 1;
   }
   const dir = walk && !paused ? walkHeading(walk, now) : carry ? walkHeading(carry.track, now) : facingOf(at, s.target, working);
-  drawFigure(ctx, at, { look, color: s.color, pose, dir, clock: seconds + phase * 10, target: s.target });
+  drawFigure(ctx, at, { look, color: s.color, pose, dir, clock: seconds + phase * 10, target: s.target, pit, glows: lamps });
 }
 
 function drawNight(ctx: Ctx, size: Size, light: Light) {
@@ -524,6 +525,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   const forgeCrew = forgeMembers(village.workshops);
   const glows: { at: Pt; radius: number; haze?: false; alpha?: number; rgb?: string; squash?: number }[] = [];
   const screens: { at: Pt; rgb: string; k: number }[] = [];
+  const lamps: number[] = [];
   const asScreen = (p: Pt) => toScreen(camera, p, size);
   /** Keyed by project, or `FORGE_CROWD` for the plaque. */
   const crowdAt = new Map<string, number>();
@@ -699,10 +701,10 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     items.push({
       depth: spot.x + spot.y + 0.01,
       draw: () => {
-        drawApprentice(ctx, standing, zoom, now, still);
+        drawApprentice(ctx, standing, zoom, now, still, lit ? lamps : undefined);
         if (!pickable) return;
         const [sx, sy] = asScreen(p);
-        people.push({ apprentice, left: sx - 11 * zoom, right: sx + 11 * zoom, top: sy - 58 * zoom, bottom: sy + 4 * zoom });
+        people.push({ apprentice, left: sx - 14 * zoom, right: sx + 14 * zoom, top: sy - 52 * zoom, bottom: sy + 4 * zoom });
       },
       plate: () => {
         if (folded.has(apprentice.id)) return undefined;
@@ -804,6 +806,16 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     // A lantern hazes from its ground pool only: hazing its head too washes the dense square out at close zoom.
     for (const { at, radius: r, haze, alpha, rgb, squash } of glows) spot(at, r, (alpha ?? 0.34) * n, rgb ?? "255,190,100", squash ?? 1, haze ?? true);
     for (const f of bugs) spot(iso(f.x, f.y, f.z), 12, 0.5 * f.k * n, "200,255,120");
+    for (let i = 0; i < lamps.length; i += 2) {
+      const sx = lamps[i]! / dpr;
+      const sy = lamps[i + 1]! / dpr;
+      const rr = 14 * zoom;
+      if (sx < -rr || sy < -rr || sx > size.width + rr || sy > size.height + rr) continue;
+      ctx.save();
+      ctx.translate(sx, sy);
+      fill(rr, 0.55 * n, "255,205,120");
+      ctx.restore();
+    }
     const { pool, head } = lamplight(n);
     for (const post of postsOf(village)) {
       spot(iso(post.x, post.y), pool.radius, pool.alpha, "255,170,90", pool.squash, true);

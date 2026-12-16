@@ -53,6 +53,7 @@ function recorder() {
     translate: (x: number, y: number) => void (m = multiply(m, [1, 0, 0, 1, x, y])),
     scale: (x: number, y: number) => void (m = multiply(m, [x, 0, 0, y, 0, 0])),
     rotate: (r: number) => void (m = multiply(m, [Math.cos(r), Math.sin(r), -Math.sin(r), Math.cos(r), 0, 0])),
+    getTransform: () => ({ a: m[0], b: m[1], c: m[2], d: m[3], e: m[4], f: m[5] }),
     measureText: (text: string) => ({ width: text.length * 6 }),
     createLinearGradient: () => gradient,
     createRadialGradient: () => gradient,
