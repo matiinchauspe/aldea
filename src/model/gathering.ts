@@ -1,5 +1,5 @@
 import type { Activity } from "./activity";
-import { doorOf, EXTRA_OF, extraSite, MARKET, pocketById, pocketsFor, SITES_OF, spotOf } from "./pockets";
+import { doorOf, EXTRA_OF, extraSite, MARKET_SPOTS, marketsFor, pocketById, pocketsFor, SITES_OF, spotOf, type Market } from "./pockets";
 import type { Plot } from "./scatter";
 
 export interface Work {
@@ -8,9 +8,15 @@ export interface Work {
   n: number;
   /** Absent at a scaffold: only the skin knows the building it stands against. */
   at?: Plot;
+  drop?: Drop;
 }
 
-export type SpotBook = Record<string, { site: string; n: number }>;
+export interface Drop {
+  market: string;
+  n: number;
+}
+
+export type SpotBook = Record<string, { site: string; n: number; drop?: Drop }>;
 
 export interface Worker {
   id: string;
@@ -18,21 +24,6 @@ export interface Worker {
   activity: Activity;
   door: Plot;
 }
-
-/**
- * Where a gold carrier stands to hand over its load. Hand-placed: a ring put people on the
- * Market label, just below this point.
- */
-export const MARKET_SPOTS: Plot[] = (
-  [
-    [4.8, -1.0],
-    [3.5, -1.0],
-    [6.1, -1.0],
-    [4.15, -2.7],
-    [5.45, -2.7],
-    [6.75, -2.7],
-  ] as const
-).map(([across, up]) => ({ x: MARKET.x + (across - 4.8 + up) / 2, y: MARKET.y + (up - across + 4.8) / 2 }));
 
 function siteFits(site: string, worker: Worker, world: number): boolean {
   switch (worker.activity) {
@@ -79,7 +70,7 @@ export function assignWork(workers: Worker[], book: SpotBook, world: number): Ma
     while (set?.has(n)) n++;
     return n;
   };
-  const assigned = new Map<string, { site: string; n: number }>();
+  const assigned = new Map<string, { site: string; n: number; drop?: Drop }>();
 
   for (const worker of sorted) {
     const kept = Object.hasOwn(book, worker.id) ? book[worker.id]! : undefined;
@@ -109,14 +100,66 @@ export function assignWork(workers: Worker[], book: SpotBook, world: number): Ma
     assigned.set(worker.id, { site, n });
   }
 
+  assignDrops(sorted, assigned, book, world);
+
   const work = new Map<string, Work>();
   for (const worker of sorted) {
-    const { site, n } = assigned.get(worker.id)!;
+    const { site, n, drop } = assigned.get(worker.id)!;
     const pocket = site.startsWith("scaffold:") ? undefined : pocketById(site, world);
     const at = pocket && spotOf(pocket, n);
-    work.set(worker.id, { activity: worker.activity, site, n, ...(at ? { at } : {}) });
+    work.set(worker.id, { activity: worker.activity, site, n, ...(at ? { at } : {}), ...(drop ? { drop } : {}) });
   }
   return work;
+}
+
+/** With every Market full, a carrier queues in the nearest one's overflow row. */
+function assignDrops(sorted: Worker[], assigned: Map<string, { site: string; n: number; drop?: Drop }>, book: SpotBook, world: number) {
+  const markets = marketsFor(world);
+  if (markets.length === 0) return;
+  const carriers = sorted.filter((w) => w.activity === "git");
+  const byNearness = new Map<string, Market[]>();
+  const nearestTo = (site: string) => {
+    let order = byNearness.get(site);
+    if (!order) {
+      const mine = centerOf(site, world) ?? { x: 0, y: 0 };
+      const away = (m: Market) => Math.hypot(m.at.x - mine.x, m.at.y - mine.y);
+      order = [...markets].sort((a, b) => away(a) - away(b) || (a.id < b.id ? -1 : 1));
+      byNearness.set(site, order);
+    }
+    return order;
+  };
+  const taken = new Map<string, Set<number>>();
+  const claim = (drop: Drop) => {
+    const set = taken.get(drop.market) ?? new Set<number>();
+    set.add(drop.n);
+    taken.set(drop.market, set);
+  };
+  const lowestFree = (market: string) => {
+    const set = taken.get(market);
+    let n = 0;
+    while (set?.has(n)) n++;
+    return n;
+  };
+
+  for (const worker of carriers) {
+    const kept = Object.hasOwn(book, worker.id) ? book[worker.id]!.drop : undefined;
+    const entry = assigned.get(worker.id)!;
+    if (!kept || kept.n >= MARKET_SPOTS || taken.get(kept.market)?.has(kept.n)) continue;
+    if (nearestTo(entry.site)[0]!.id !== kept.market) continue;
+    claim(kept);
+    entry.drop = kept;
+  }
+
+  for (const worker of carriers) {
+    const entry = assigned.get(worker.id)!;
+    if (entry.drop) continue;
+    const order = nearestTo(entry.site);
+    const open = order.find((m) => lowestFree(m.id) < MARKET_SPOTS);
+    const market = (open ?? order[0]!).id;
+    const drop = { market, n: lowestFree(market) };
+    claim(drop);
+    entry.drop = drop;
+  }
 }
 
 export { doorOf };

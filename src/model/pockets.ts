@@ -17,8 +17,6 @@ export function kindOfSite(site: string): Resource | undefined {
   return Object.hasOwn(SPOTS, kind) ? (kind as Resource) : undefined;
 }
 
-export const MARKET: Plot = { x: 2.4, y: -2.4 };
-
 const DOOR_OFFSET = 2.4;
 export const doorOf = (plot: Plot): Plot => ({ x: plot.x, y: plot.y + DOOR_OFFSET });
 
@@ -51,7 +49,7 @@ const GOLDEN = Math.PI * (3 - Math.sqrt(5));
 const EXTRA_KINDS = ["forest", "quarry", "lake"] as const;
 type ExtraKind = (typeof EXTRA_KINDS)[number] | "gold" | "hunting";
 
-const platesAround = (band: number): Plot[] => [band - 1, band, band + 1].flatMap((b) => (b < 0 ? [] : scatterPlots(b)));
+const platesAround = (band: number): Plot[] => [band - 2, band - 1, band, band + 1].flatMap((b) => (b < 0 ? [] : scatterPlots(b)));
 
 function groveBlocked(at: Plot, band: number): boolean {
   if (inForgeBox(at, FORGE_MARGIN)) return true;
@@ -95,6 +93,107 @@ export function groveOf(band: number): Pocket | undefined {
 
 function groves(world: number): Pocket[] {
   return Array.from({ length: world }, (_, i) => groveOf(i + 1)).filter((g): g is Pocket => g !== undefined);
+}
+
+export interface Market {
+  id: string;
+  at: Plot;
+}
+
+interface Box {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+export const MARKET_BODY = { w: 3.4, d: 2.2 };
+export const MARKET_SPOTS = 8;
+const SPOT_ROWS = [
+  { y: 1.6, xs: [-1.2, -0.4, 0.4, 1.2] },
+  { y: 2.25, xs: [-0.8, 0, 0.8, 1.6] },
+];
+const OVERFLOW = { y: 2.9, step: 0.75, per: 5, from: -1.5 };
+/** The body and both rows of hand-over spots in front of it, which nothing else may stand on. */
+const MARKET_RESERVE = { x0: -1.9, y0: -1.3, x1: 1.9, y1: 2.6 };
+
+/** Inside the band's inner edge, so the ring of sites beyond the last band keeps its room. */
+const MARKET_IN = 4;
+const MARKET_SPAN = 4;
+const MARKET_THROWS = 800;
+/** The avenue's stroke plus its lantern posts and a step. */
+const MARKET_AVENUE = 2.4;
+/** Keeps off a plot's building and its door; the yard's props make way for the Market. */
+const MARKET_YARD = { x0: -3.9, y0: -3.5, x1: 3.9, y1: 4 };
+const MARKET_GROVE = 2.4;
+const MARKET_APART = 6;
+const SQUARE_CLEAR = 4.5;
+
+export const marketBox = (m: Market, pad = 0): Box => ({
+  x0: m.at.x + MARKET_RESERVE.x0 - pad,
+  y0: m.at.y + MARKET_RESERVE.y0 - pad,
+  x1: m.at.x + MARKET_RESERVE.x1 + pad,
+  y1: m.at.y + MARKET_RESERVE.y1 + pad,
+});
+
+export const marketBody = (m: Market): Box => ({
+  x0: m.at.x - MARKET_BODY.w / 2,
+  y0: m.at.y - MARKET_BODY.d / 2,
+  x1: m.at.x + MARKET_BODY.w / 2,
+  y1: m.at.y + MARKET_BODY.d / 2,
+});
+
+const overlaps = (a: Box, b: Box, pad = 0) => a.x0 < b.x1 + pad && a.x1 > b.x0 - pad && a.y0 < b.y1 + pad && a.y1 > b.y0 - pad;
+const gapTo = (b: Box, p: Plot) => Math.hypot(Math.max(b.x0 - p.x, 0, p.x - b.x1), Math.max(b.y0 - p.y, 0, p.y - b.y1));
+
+function marketBlocked(box: Box, band: number, before: readonly Market[]): boolean {
+  const corners = [[box.x0, box.y0], [box.x1, box.y0], [box.x0, box.y1], [box.x1, box.y1]] as const;
+  const across = corners.map(([x, y]) => (x - y) / Math.SQRT2);
+  if (corners.some(([x]) => x > 0) && Math.min(...across) < MARKET_AVENUE && Math.max(...across) > -MARKET_AVENUE) return true;
+  if (overlaps(box, FORGE_BOX, FORGE_MARGIN)) return true;
+  if (overlaps(box, { x0: -SQUARE_CLEAR, y0: -SQUARE_CLEAR, x1: SQUARE_CLEAR, y1: SQUARE_CLEAR })) return true;
+  const plots = [band - 2, band - 1, band, band + 1].flatMap((b) => (b < 0 ? [] : scatterPlots(b)));
+  if (plots.some((p) => overlaps(box, { x0: p.x + MARKET_YARD.x0, y0: p.y + MARKET_YARD.y0, x1: p.x + MARKET_YARD.x1, y1: p.y + MARKET_YARD.y1 }))) return true;
+  const groves = [...FORGE_GROVES, ...Array.from({ length: band + 1 }, (_, i) => groveOf(i + 1)).filter((g): g is Pocket => g !== undefined)];
+  if (groves.some((g) => gapTo(box, g.at) < MARKET_GROVE)) return true;
+  return before.some((m) => overlaps(box, marketBox(m), MARKET_APART));
+}
+
+const marketCache = new Map<number, Market | null>();
+
+/** Depends on the band alone, so a Market never moves as projects arrive. */
+export function marketOf(band: number): Market | undefined {
+  const cached = marketCache.get(band);
+  if (cached !== undefined) return cached ?? undefined;
+  const rnd = seeded(band * 6007 + 29);
+  const before = Array.from({ length: band - 1 }, (_, i) => marketOf(i + 1)).filter((m): m is Market => m !== undefined);
+  for (let t = 0; t < MARKET_THROWS; t++) {
+    const at = polar(bandRadius(band) - MARKET_IN + rnd() * MARKET_SPAN, rnd() * 2 * Math.PI);
+    const market: Market = { id: `market.${band}`, at };
+    if (marketBlocked(marketBox(market), band, before)) continue;
+    marketCache.set(band, market);
+    return market;
+  }
+  marketCache.set(band, null);
+  return undefined;
+}
+
+export function marketsFor(world: number): Market[] {
+  return Array.from({ length: world }, (_, i) => marketOf(i + 1)).filter((m): m is Market => m !== undefined);
+}
+
+export function marketById(id: string): Market | undefined {
+  const band = Number(/^market\.(\d+)$/.exec(id)?.[1]);
+  return Number.isInteger(band) ? marketOf(band) : undefined;
+}
+
+export function marketSpot(market: Market, n: number): Plot {
+  if (n < MARKET_SPOTS) {
+    const row = SPOT_ROWS[Math.floor(n / 4)]!;
+    return { x: market.at.x + row.xs[n % 4]!, y: market.at.y + row.y };
+  }
+  const k = n - MARKET_SPOTS;
+  return { x: market.at.x + OVERFLOW.from + (k % OVERFLOW.per) * OVERFLOW.step, y: market.at.y + OVERFLOW.y + Math.floor(k / OVERFLOW.per) * 0.6 };
 }
 
 function ringOfSites(radius: number, arc: number, phase: number, world: number, keepOff: readonly Pocket[], kindOf: (k: number) => Resource): Pocket[] {

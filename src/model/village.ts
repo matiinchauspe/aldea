@@ -116,7 +116,7 @@ export function rememberGathering(village: Village): Pick<Sources, "activities" 
   const spots: SpotBook = {};
   for (const a of village.apprentices) {
     if (a.activity) activities[a.id] = a.activity;
-    if (a.work) spots[a.id] = { site: a.work.site, n: a.work.n };
+    if (a.work) spots[a.id] = { site: a.work.site, n: a.work.n, ...(a.work.drop ? { drop: a.work.drop } : {}) };
   }
   return { activities, spots, trades: tradeBooks.get(village) ?? {} };
 }

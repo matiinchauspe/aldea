@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { activityOf } from "./activity";
 import { parseBoard } from "./board";
-import { assignWork, MARKET_SPOTS, type Worker } from "./gathering";
-import { doorOf, extraSite, FORGE_DOOR, kindOfSite, MARKET, pocketById, pocketsFor } from "./pockets";
+import { assignWork, type Worker } from "./gathering";
+import { doorOf, extraSite, FORGE_DOOR, kindOfSite, MARKET_SPOTS, marketById, marketOf, marketsFor, marketSpot, pocketById, pocketsFor } from "./pockets";
 import { scatterPlots } from "./scatter";
 import { parseSheet } from "./sheet";
 import { stateOf } from "./states";
@@ -210,13 +210,75 @@ describe("gold mines", () => {
     expect(pocketById("extra.gold.1", 3)).toEqual(extraSite("gold", 1, 3));
     expect(extraSite("lake", 1, 3).at).toEqual(pocketById("extra.lake.1", 3)!.at);
   });
+});
 
-  test("the Market's delivery spots stand behind its label, apart from each other and off the Square's well", () => {
-    for (const spot of MARKET_SPOTS) expect(spot.x + spot.y).toBeLessThan(MARKET.x + MARKET.y - 0.8);
-    for (let i = 0; i < MARKET_SPOTS.length; i++) {
-      for (let j = i + 1; j < MARKET_SPOTS.length; j++) expect(Math.hypot(MARKET_SPOTS[i]!.x - MARKET_SPOTS[j]!.x, MARKET_SPOTS[i]!.y - MARKET_SPOTS[j]!.y)).toBeGreaterThan(0.7);
+describe("markets", () => {
+  const door = doorOf(scatterPlots(1)[0]!);
+  const traders = (n: number, world: number): Worker[] =>
+    Array.from({ length: n }, (_, i) => ({ id: `g${String(i).padStart(3, "0")}`, project: `p${i}`, activity: "git" as const, door: doorOf(scatterPlots(i % world)[i % 3] ?? scatterPlots(0)[0]!) }));
+  const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
+  const nearest = (site: string, world: number) => [...marketsFor(world)].sort((a, b) => dist(a.at, pocketById(site, world)!.at) - dist(b.at, pocketById(site, world)!.at))[0]!;
+
+  test("there is one Market per band in use, so their number grows with the village", () => {
+    for (let world = 1; world <= 9; world++) expect(marketsFor(world)).toHaveLength(world);
+    expect(marketsFor(1)[0]!.id).toBe("market.1");
+  });
+
+  test("a Market never moves as the village grows", () => {
+    const small = marketsFor(3);
+    expect(marketsFor(8).slice(0, 3)).toEqual(small);
+    for (const m of small) expect(marketById(m.id)).toEqual(m);
+    expect(marketOf(2)).toEqual(small[1]);
+  });
+
+  test("Markets stand off the Square and apart from each other", () => {
+    const all = marketsFor(9);
+    for (const m of all) expect(Math.max(Math.abs(m.at.x), Math.abs(m.at.y))).toBeGreaterThan(6);
+    for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) expect(dist(all[i]!.at, all[j]!.at)).toBeGreaterThan(6);
+  });
+
+  test("hand-over spots stand in front of the stalls, apart from each other", () => {
+    const m = marketOf(1)!;
+    const spots = Array.from({ length: MARKET_SPOTS + 6 }, (_, n) => marketSpot(m, n));
+    for (const s of spots) expect(s.y - m.at.y).toBeGreaterThan(1.2);
+    for (let i = 0; i < spots.length; i++) for (let j = i + 1; j < spots.length; j++) expect(dist(spots[i]!, spots[j]!)).toBeGreaterThan(0.5);
+  });
+
+  test("each gold carrier hands over at the Market nearest its mine", () => {
+    for (const world of [1, 2, 5]) {
+      for (const w of assignWork(traders(4, world), {}, world).values()) expect(w.drop?.market).toBe(nearest(w.site, world).id);
     }
-    for (const spot of MARKET_SPOTS) expect(spot.x).toBeGreaterThan(0);
+  });
+
+  test("no two carriers share a hand-over spot, and a full Market sends the next to the next-nearest", () => {
+    const world = 3;
+    const crowd = traders(20, 1).map((w) => ({ ...w, door }));
+    const work = [...assignWork(crowd, {}, world).values()];
+    const near = (w: (typeof work)[number]) => nearest(w.site, world).id;
+    const inSpots = work.filter((w) => w.drop!.n < MARKET_SPOTS).map((w) => `${w.drop!.market}.${w.drop!.n}`);
+    expect(new Set(inSpots).size).toBe(inSpots.length);
+    const spilled = work.filter((w) => w.drop!.market !== near(w));
+    expect(spilled.length).toBeGreaterThan(0);
+    for (const w of spilled) expect(work.filter((o) => o.drop!.market === near(w) && o.drop!.n < MARKET_SPOTS)).toHaveLength(MARKET_SPOTS);
+  });
+
+  test("with every Market full the rest wait in an overflow row, still one to a spot", () => {
+    const work = [...assignWork(traders(30, 1), {}, 1).values()];
+    const at = work.map((w) => marketSpot(marketById(w.drop!.market)!, w.drop!.n));
+    for (let i = 0; i < at.length; i++) for (let j = i + 1; j < at.length; j++) expect(dist(at[i]!, at[j]!)).toBeGreaterThan(0.5);
+  });
+
+  test("a carrier keeps its hand-over spot when others come and go", () => {
+    const world = 3;
+    const first = assignWork(traders(6, world), {}, world);
+    const book = Object.fromEntries([...first].map(([id, w]) => [id, { site: w.site, n: w.n, drop: w.drop }]));
+    const again = assignWork(traders(6, world).slice(2), book, world);
+    for (const [id, w] of again) expect(w.drop).toEqual(first.get(id)!.drop);
+  });
+
+  test("only gold carriers are given a Market", () => {
+    const reader: Worker = { id: "r", project: "p", activity: "read", door };
+    expect(assignWork([reader], {}, 2).get("r")!.drop).toBeUndefined();
   });
 });
 

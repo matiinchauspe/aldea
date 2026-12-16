@@ -8,7 +8,7 @@ export const FORGE_BOX = { x0: -14.5, x1: -1.5, y0: -9.5, y1: 9.5 };
 
 const BAND_START = 5.5;
 const BAND_WIDTH = 7;
-/** Clear of the Town Square, which spans about 5, and of the Market's label. */
+/** Clear of the Town Square, which spans about 5. */
 const INNERMOST = 8.5;
 /** Centre to centre: a Hall's yard, the lane beside it and a neighbour's yard all fit between two plots. */
 export const MIN_SEPARATION = 8.4;
