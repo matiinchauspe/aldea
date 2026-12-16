@@ -1,5 +1,5 @@
 import type { Tier, Village, Workshop } from "../../model/village";
-import { overflowFor } from "../../model/pockets";
+import { sitesInUse } from "../../model/pockets";
 import { bandRadius } from "../../model/rings";
 import { hash } from "./colors";
 import { iso, type Rect } from "./iso";
@@ -150,6 +150,9 @@ export function leanToAt(count: number): { x: number; y: number } {
 export const OUTSKIRTS_HALF = 4;
 
 const ISLAND_MARGIN = 10;
+/** A site's shore, rock or trees past its centre; the woods round the sites are what the margin above is for. */
+const SITE_REACH = 3;
+const SITE_MARGIN = 2;
 const MIN_ISLAND = 22;
 const PLOT_HALF = 3;
 const SOIL_DEPTH = 34;
@@ -169,9 +172,10 @@ export function islandRadius(village: Village): number {
   const rings = village.rings ?? 0;
   let reach = chebyshev(village.outskirts) + OUTSKIRTS_HALF;
   for (const w of village.workshops) reach = Math.max(reach, chebyshev(w.plot) + PLOT_HALF);
-  for (const kind of ["grove", "outcrop", "pond"] as const) reach = Math.max(reach, chebyshev(overflowFor(kind, rings).at));
+  let sites = 0;
+  for (const site of sitesInUse(rings, (village.apprentices ?? []).flatMap((a) => (a.work ? [a.work.site] : [])))) sites = Math.max(sites, chebyshev(site.at) + SITE_REACH);
   const gate = (bandRadius(rings) + GATE_BEYOND_LANE) * Math.SQRT1_2 + GATE_IN;
-  return Math.max(MIN_ISLAND, Math.ceil(reach + ISLAND_MARGIN), Math.ceil(gate));
+  return Math.max(MIN_ISLAND, Math.ceil(reach + ISLAND_MARGIN), Math.ceil(sites + SITE_MARGIN), Math.ceil(gate));
 }
 
 export function islandBounds(radius: number): Rect {

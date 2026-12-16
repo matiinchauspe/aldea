@@ -1,5 +1,5 @@
-import { MARKET, overflowFor, pocketsFor, reachedPockets, type Pocket, type Resource } from "../../model/pockets";
-import { bandRadius, FIRST_RING, polar, RING_STEP, ringPlots } from "../../model/rings";
+import { MARKET, pocketsFor, sitesInUse, type Pocket, type Resource } from "../../model/pockets";
+import { bandRadius, FIRST_RING, FORGE_BOX, polar, RING_STEP, ringPlots } from "../../model/rings";
 import type { Village } from "../../model/village";
 import { noise } from "./colors";
 import { entrance, footprintOf, FORGE_DOOR, FORGE_YARD, lanterns, rimPoint } from "./layout";
@@ -29,10 +29,10 @@ const WANDER: readonly (readonly [amplitude: number, wavelength: number])[] = [
   [0.14, 7.5],
 ];
 /** A lane swings away from each pocket beside it, which is most of what makes it wander. */
-const SWERVE: Record<Resource, number> = { grove: 0.5, outcrop: 1, pond: 1 };
+const SWERVE: Record<Resource, number> = { grove: 0.5, forest: 1, quarry: 1, lake: 1 };
 const SWERVE_REACH = 1.6;
 /** A lake or a quarry needs room for its shore and its rock, where a grove only needs its trees. */
-const POCKET_GAP: Record<Resource, number> = { grove: 1.05, outcrop: 1.6, pond: 1.6 };
+const POCKET_GAP: Record<Resource, number> = { grove: 1.05, forest: 1.6, quarry: 1.6, lake: 1.6 };
 /** The avenue meets every ring at its angle, so the rings hold still there. */
 const AVENUE_ANGLE = Math.PI / 4;
 const AVENUE_CALM = 3.5;
@@ -329,12 +329,15 @@ function build(village: Village): Roads {
     footpaths.push([door, graph.nodes[target]!]);
   }
 
-  const sites = [...reachedPockets(village.rings, village.workshops.map((w) => w.plot)), overflowFor("grove", village.rings), overflowFor("outcrop", village.rings), overflowFor("pond", village.rings)];
+  const sites = sitesOf(village);
+  const blocked = trailBlocks(village, sites);
   for (const site of sites) {
-    const id = add(site.at);
-    const target = nearest(graph, site.at, laneNodes);
+    const from = trailEnd(site);
+    const id = add(from);
+    const byDistance = [...laneNodes].sort((a, b) => dist(graph.nodes[a]!, from) - dist(graph.nodes[b]!, from));
+    const target = byDistance.find((n) => !blocked(from, graph.nodes[n]!, site)) ?? byDistance[0]!;
     connect(graph, id, target);
-    trails.push([site.at, graph.nodes[target]!]);
+    trails.push([from, graph.nodes[target]!]);
   }
   const marketId = add(MARKET);
   connect(graph, marketId, 0);
@@ -355,19 +358,61 @@ function build(village: Village): Roads {
   };
 }
 
+const sitesOf = (village: Village) => sitesInUse(village.rings, village.apprentices.flatMap((a) => (a.work ? [a.work.site] : [])));
+
+const FOREST_FRONT = 2.6;
+
+/** A forest is entered from the side facing the village, so its trail stops at the treeline rather than running into it. */
+export function trailEnd(site: Pocket): Spot {
+  if (site.kind !== "forest") return site.at;
+  const r = Math.hypot(site.at.x, site.at.y);
+  return { x: site.at.x * (1 - FOREST_FRONT / r), y: site.at.y * (1 - FOREST_FRONT / r) };
+}
+
+const SITE_KEEP_OFF = 3.4;
+const CAMP_KEEP_OFF = 4;
+
+function trailBlocks(village: Village, sites: readonly Pocket[]): (a: Spot, b: Spot, self: Pocket) => boolean {
+  const feet = village.workshops.filter((w) => !w.inForge).map((w) => footprintOf(w));
+  const water = sites.filter((s) => s.kind === "quarry" || s.kind === "lake");
+  return (a, b, self) => {
+    const steps = Math.ceil(dist(a, b) / 0.5);
+    for (let k = 1; k < steps; k++) {
+      const p = { x: a.x + ((b.x - a.x) * k) / steps, y: a.y + ((b.y - a.y) * k) / steps };
+      if (feet.some((f) => p.x > f.x - 0.3 && p.x < f.x + f.w + 0.3 && p.y > f.y - 0.3 && p.y < f.y + f.d + 0.3)) return true;
+      if (p.x > FORGE_BOX.x0 && p.x < FORGE_BOX.x1 && p.y > FORGE_BOX.y0 && p.y < FORGE_BOX.y1 && !self.id.startsWith("f.")) return true;
+      if (dist(p, village.outskirts) < CAMP_KEEP_OFF) return true;
+      if (water.some((s) => s !== self && dist(p, s.at) < SITE_KEEP_OFF)) return true;
+    }
+    return false;
+  };
+}
+
 type Pair = [number, number];
 
-const featureCache = new WeakMap<Village, { roads: [Pair, Pair][]; sites: Pair[] }>();
+interface Features {
+  roads: [Pair, Pair][];
+  sites: Pair[];
+  /** The forest sites and their trails: the woods grow round them, so they clear no meadow. */
+  woods: { trails: [Pair, Pair][]; sites: Pair[] };
+}
 
-export function groundFeatures(village: Village): { roads: [Pair, Pair][]; sites: Pair[] } {
+const featureCache = new WeakMap<Village, Features>();
+
+export function groundFeatures(village: Village): Features {
   const cached = featureCache.get(village);
   if (cached) return cached;
   const net = roadsOf(village);
-  const roads: [Pair, Pair][] = [...net.footpaths, ...net.trails].map(([a, b]) => [[a.x, a.y], [b.x, b.y]]);
+  const all = sitesOf(village);
+  const fronts = all.filter((p) => p.kind === "forest").map(trailEnd);
+  const inWoods = ([a]: [Spot, Spot]) => fronts.some((f) => f.x === a.x && f.y === a.y);
+  const pair = ([a, b]: [Spot, Spot]): [Pair, Pair] => [[a.x, a.y], [b.x, b.y]];
+  const roads: [Pair, Pair][] = [...net.footpaths, ...net.trails.filter((t) => !inWoods(t))].map(pair);
   for (const line of [net.avenue, ...net.lanes]) for (let i = 1; i < line.length; i++) roads.push([[line[i - 1]!.x, line[i - 1]!.y], [line[i]!.x, line[i]!.y]]);
-  const sites: Pair[] = [...reachedPockets(village.rings, village.workshops.map((w) => w.plot)), ...(["grove", "outcrop", "pond"] as const).map((k) => overflowFor(k, village.rings))].map((p) => [p.at.x, p.at.y]);
+  const sites: Pair[] = all.filter((p) => p.kind !== "forest").map((p) => [p.at.x, p.at.y]);
   sites.push([MARKET.x, MARKET.y]);
-  const features = { roads, sites };
+  const woods = { trails: net.trails.filter(inWoods).map(pair), sites: all.filter((p) => p.kind === "forest").map((p): Pair => [p.at.x, p.at.y]) };
+  const features = { roads, sites, woods };
   featureCache.set(village, features);
   return features;
 }

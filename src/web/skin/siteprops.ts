@@ -28,7 +28,6 @@ function drawBoulder(ctx: Ctx, b: Block) {
   solid(ctx, b.x + b.w * 0.25, b.y + b.d * 0.3, b.h, b.w * 0.5, b.d * 0.5, 5, "#a39e94");
 }
 
-/** A hill of rock with a timbered adit in its camera-facing side, rails and a loaded cart before it. */
 function drawMine(ctx: Ctx, m: Block) {
   solid(ctx, m.x, m.y, 0, m.w, m.d, m.h, "#7f7a70");
   solid(ctx, m.x + m.w * 0.12, m.y + m.d * 0.1, m.h, m.w * 0.7, m.d * 0.7, m.h * 0.25, "#8c8679");

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { board } from "../../model/fixtures";
 import { buildVillage, NO_SOURCES, type Workshop } from "../../model/village";
 import { parseBoard } from "../../model/board";
-import { overflowFor } from "../../model/pockets";
+import { pocketsFor } from "../../model/pockets";
 import { bandRadius } from "../../model/rings";
 import { entrance, gateOf, grownRadius, footprintOf, scaffoldSpot, islandRadius, OUTSKIRTS_HALF, SQUARE_HALF, squareSpot, standingSpot, styleFor, STYLES } from "./layout";
 import { destinationOf } from "./sites";
@@ -100,15 +100,12 @@ describe("the island", () => {
   });
 
   for (const n of [1, 4, 12, 30, 60]) {
-    test(`still holds every plot, the Outskirts and the overflow sites of ${n}, with the gate beyond the outer lane`, () => {
+    test(`still holds every plot, the Outskirts and every site of ${n}, with the gate beyond the outer lane`, () => {
       const v = sized(n);
       const R = islandRadius(v);
       for (const w of v.workshops) expect(Math.max(Math.abs(w.plot.x), Math.abs(w.plot.y)) + 3).toBeLessThan(R);
       expect(Math.max(Math.abs(v.outskirts.x), Math.abs(v.outskirts.y)) + OUTSKIRTS_HALF).toBeLessThan(R);
-      for (const kind of ["grove", "outcrop", "pond"] as const) {
-        const at = overflowFor(kind, v.rings).at;
-        expect(Math.max(Math.abs(at.x), Math.abs(at.y)) + 2).toBeLessThan(R);
-      }
+      for (const { at } of pocketsFor(v.rings)) expect(Math.max(Math.abs(at.x), Math.abs(at.y)) + 2).toBeLessThan(R);
       expect(Math.hypot(entrance(v).x, entrance(v).y)).toBeGreaterThanOrEqual(bandRadius(v.rings) + 2);
       // The scene stands the gate up only once its lamps are 1.5 inside the drawn island.
       for (const lamp of gateOf(v).lamps) expect(Math.max(Math.abs(lamp.x), Math.abs(lamp.y)) + 1.5).toBeLessThanOrEqual(R);

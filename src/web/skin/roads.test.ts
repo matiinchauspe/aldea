@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { parseBoard } from "../../model/board";
-import { MARKET, overflowFor, pocketsFor, reachedPockets } from "../../model/pockets";
+import { MARKET, pocketsFor } from "../../model/pockets";
+import { trailEnd } from "./roads";
 import { bandRadius, FIRST_RING, RING_STEP } from "../../model/rings";
 import { buildVillage, NO_SOURCES, type Village } from "../../model/village";
 import { entrance, rimPoint } from "./layout";
@@ -69,15 +70,10 @@ describe("roads", () => {
     }
   });
 
-  test("a trail runs to each pocket a door can reach and to every overflow site, never to a pocket nobody reaches", () => {
+  test("a trail runs to every site, a forest's stopping at its treeline", () => {
     const v = village(12);
     const ends = roadsOf(v).trails.map(([site]) => `${site.x},${site.y}`);
-    const all = pocketsFor(v.rings);
-    const reached = reachedPockets(v.rings, v.workshops.map((w) => w.plot));
-    expect(reached.length).toBeGreaterThan(0);
-    expect(reached.length).toBeLessThan(all.length);
-    for (const p of all) expect(ends.includes(`${p.at.x},${p.at.y}`)).toBe(reached.includes(p));
-    for (const kind of ["grove", "outcrop", "pond"] as const) expect(ends).toContain(`${overflowFor(kind, v.rings).at.x},${overflowFor(kind, v.rings).at.y}`);
+    for (const p of pocketsFor(v.rings)) expect(ends).toContain(`${trailEnd(p).x},${trailEnd(p).y}`);
   });
 
   test("the roads are built once per village", () => {

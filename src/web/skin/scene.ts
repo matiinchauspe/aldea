@@ -5,7 +5,7 @@ import { contextBarOf, stateOf } from "../../model/states";
 import type { Plates } from "../usePlates";
 import type { Apprentice, Tier, Village, Workshop } from "../../model/village";
 import { drawLakeLife, mineMouth, siteProps } from "./siteprops";
-import { keepOffOf, piersOf, sitesOf, spotAt } from "./sites";
+import { fireflySites, keepOffOf, piersOf, sitesOf, spotAt } from "./sites";
 import { ambientPlan, butterfliesOf, critterProps, drawBirds, drawButterflies, fireflyAt, pierProps, type Ambient } from "./ambient";
 import { buildingDepth, buildingHit, colorOf, drawBuilding, fp, screenGlows, solid, windowGlows, type Inside } from "./buildings";
 import { toScreen, type Camera, type Cover, type Size } from "./camera";
@@ -33,7 +33,7 @@ import {
   apprenticeSpots,
 } from "./layout";
 import type { BuildingHit, PersonHit, Picked, PlateHit } from "./pick";
-import { MARKET, overflowFor, reachedPockets } from "../../model/pockets";
+import { MARKET } from "../../model/pockets";
 import { centerOf } from "../../model/gathering";
 import { clusterPlates, placeOf, type PlateSpot } from "./clusters";
 import { drawFarFigure, drawFigure } from "./figure";
@@ -454,8 +454,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
         yards,
         burrows: plan.filter((s) => s.kind === "bush").map((s): Pt => [s.x, s.y]),
         piers: piersOf(village),
-        pockets: reachedPockets(village.rings, village.workshops.map((w) => w.plot)).map((p): Pt => [p.at.x, p.at.y]),
-        overflows: (["grove", "outcrop", "pond"] as const).map((kind): Pt => [overflowFor(kind, village.rings).at.x, overflowFor(kind, village.rings).at.y]),
+        ...fireflySites(village),
       });
     // Piers do not depend on the props, so planning them first lets the yards keep off them.
     const taken: Foot[] = plazaProps(0).flatMap((p) => (p.foot ? [p.foot] : []));

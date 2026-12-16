@@ -443,7 +443,7 @@ export function sceneryPlan(radius: number, clear: readonly Box[], roads: readon
   let seed = 0;
   for (const [kind, count] of want) {
     let made = 0;
-    for (let tries = 0; made < count && tries < (kind === "field" ? 400 : 80); tries++, seed++) {
+    for (let tries = 0; made < count && tries < (kind === "field" ? 800 : 80); tries++, seed++) {
       const span = SPAN[kind];
       const reach = radius - SCENERY_INSET;
       const [x, y] = kind === "field" ? besideRoad(roads, seed, span) : around(seed, reach);

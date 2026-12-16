@@ -1,4 +1,4 @@
-import { overflowFor, reachedPockets, type Pocket } from "../../model/pockets";
+import { sitesInUse, spotOf, type Pocket } from "../../model/pockets";
 import type { Village } from "../../model/village";
 import { noise } from "./colors";
 import type { GroundFrame } from "./ground";
@@ -273,8 +273,9 @@ function forestDepth(R: number, village: Village, fields: readonly { x: number; 
 /** So a small village sits in a clearing. */
 export function forestPlan(R: number, village: Village, fields: readonly { x: number; y: number }[]): Tree[] {
   const clear = keepClear(village);
-  const { roads, sites } = groundFeatures(village);
+  const { roads, sites, woods } = groundFeatures(village);
   const worked = [...sitesOf(village).values()];
+  const fellers = inUse(village).filter((p) => p.kind === "forest").flatMap((p) => Array.from({ length: p.spots }, (_, n) => spotOf(p, n)));
   const depth = forestDepth(R, village, fields);
   const trees: Tree[] = [];
   const step = FOREST_STEP;
@@ -288,6 +289,8 @@ export function forestPlan(R: number, village: Village, fields: readonly { x: nu
       if (clear.some((b) => x > b.x0 && x < b.x1 && y > b.y0 && y < b.y1)) continue;
       if (roads.some(([p, q]) => distToSegment(x, y, p, q) < 2.2)) continue;
       if (sites.some((p) => Math.hypot(p[0] - x, p[1] - y) < 2.6)) continue;
+      if (woods.trails.some(([p, q]) => distToSegment(x, y, p, q) < 1.2)) continue;
+      if (fellers.some((f) => Math.hypot(f.x - x, f.y - y) < 1.1)) continue;
       if (worked.some((site) => Math.hypot(site.at.x - x, site.at.y - y) < site.reach + 1)) continue;
       if (fields.some((f) => Math.hypot(f.x - x, f.y - y) < 2.4)) continue;
       trees.push({ x, y, size: 0.8 + noise(n + 3) * 0.6, kind: Math.floor(noise(n + 4) * 4) });
@@ -298,20 +301,35 @@ export function forestPlan(R: number, village: Village, fields: readonly { x: nu
 
 function paintForest(ctx: Ctx, R: number, village: Village, fields: readonly { x: number; y: number }[]) {
   for (const tr of forestPlan(R, village, fields)) tree(ctx, tr.x, tr.y, tr.size, tr.kind);
-  const groves = [...reachedPockets(village.rings, village.workshops.map((w) => w.plot)), overflowFor("grove", village.rings)].filter((p) => p.kind === "grove");
+  const groves = inUse(village).filter((p) => p.kind === "grove" || p.kind === "forest");
   groves.sort((p, q) => p.at.x + p.at.y - (q.at.x + q.at.y));
-  for (const grove of groves) paintGrove(ctx, grove);
+  for (const grove of groves) (grove.kind === "grove" ? paintGrove : paintWoods)(ctx, grove);
   for (const site of sitesOf(village).values()) {
     if (site.kind === "lake") paintLake(ctx, site);
     else paintQuarry(ctx, site);
   }
 }
 
+const inUse = (village: Village) => sitesInUse(village.rings, village.apprentices.flatMap((a) => (a.work ? [a.work.site] : [])));
+
 function paintGrove(ctx: Ctx, site: Pocket) {
   const { x, y } = site.at;
-  const big = site.id.startsWith("edge.") ? 1.5 : 1;
   const seed = Math.round(x * 31 + y * 17);
-  for (let i = 0; i < 4; i++) tree(ctx, x + (noise(seed + i) - 0.5) * 2.2 * big, y + (noise(seed + i + 9) - 0.5) * 1.6 * big, 0.75 + noise(seed + i + 3) * 0.3, Math.floor(noise(seed + i + 5) * 4));
+  for (let i = 0; i < 4; i++) tree(ctx, x + (noise(seed + i) - 0.5) * 2.2, y + (noise(seed + i + 9) - 0.5) * 1.6, 0.75 + noise(seed + i + 3) * 0.3, Math.floor(noise(seed + i + 5) * 4));
+}
+
+/** A dense stand on the far side of the forest site, so whoever fells it works at the treeline with the woods behind. */
+function paintWoods(ctx: Ctx, site: Pocket) {
+  const { x, y } = site.at;
+  const seed = Math.round(x * 31 + y * 17);
+  const out = Math.atan2(y, x);
+  const trees = Array.from({ length: 9 }, (_, i) => {
+    const angle = out + (noise(seed + i) - 0.5) * 2.4;
+    const r = 0.3 + noise(seed + i + 9) * 1.6;
+    return { x: x + Math.cos(angle) * r, y: y + Math.sin(angle) * r, size: 0.85 + noise(seed + i + 3) * 0.35, kind: Math.floor(noise(seed + i + 5) * 4) };
+  });
+  trees.sort((p, q) => p.x + p.y - (q.x + q.y));
+  for (const t of trees) tree(ctx, t.x, t.y, t.size, t.kind);
 }
 
 const ring = (cx: number, cy: number, radius: (angle: number) => number, n: number): Pt[] =>
@@ -393,7 +411,6 @@ function paintLake(ctx: Ctx, lake: Lake) {
   }
 }
 
-/** A worn floor: pale where feet and carts go, with grit, chips and the cracks of cut stone. */
 function paintQuarry(ctx: Ctx, q: Quarry) {
   const { x, y } = q.at;
   const seed = Math.round(x * 31 + y * 17);
