@@ -20,7 +20,8 @@ export function drawSmoke(ctx: Ctx, mouth: Pt, now: number, seed: number, puffs:
   const body = dark ? "#6a645d" : "#e4e1da";
   const rim = dark ? "rgba(30,26,22,.55)" : "rgba(60,54,48,.55)";
   for (let i = 0; i < puffs; i++) {
-    const k = (now / CYCLE_MS + seed + i / puffs) % 1;
+    const t = now / CYCLE_MS + seed + i / puffs;
+    const k = t - Math.floor(t);
     const alpha = (dark ? 0.9 : 0.92) * (1 - k) * Math.min(1, k / 0.1);
     const x = mouth[0] + k * 30 + Math.sin(k * 6 + seed * 9) * 4;
     const y = mouth[1] - k * RISE;
