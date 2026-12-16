@@ -15,7 +15,7 @@ afterEach(() => {
   while (cleanup.length) cleanup.pop()!();
 });
 
-function fakeTenaza(frame: Board = board) {
+function fakeTenaza(frame: Board = board, ...more: Board[]) {
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -24,7 +24,7 @@ function fakeTenaza(frame: Board = board) {
       if (new URL(request.url).pathname !== "/events") return new Response("no", { status: 404 });
       const body = new ReadableStream({
         start(controller) {
-          controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ v: 1, ...frame })}\n\n`));
+          for (const f of [frame, ...more]) controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ v: 1, ...f })}\n\n`));
         },
       });
       return new Response(body, { headers: { "content-type": "text/event-stream" } });
@@ -70,6 +70,19 @@ describe("server", () => {
     if (message.status !== "up") return;
     expect(message.village.workshops.map((w) => w.name)).toEqual(["tenaza", "yunque"]);
     expect(message.village.apprentices).toHaveLength(5);
+  });
+
+  test("a reload keeps every apprentice's trade: the server holds it, not the page", async () => {
+    const at = (s: number) => new Date(Date.parse("2026-12-14T10:00:00Z") + s * 1000).toISOString();
+    const call = (s: number, name: string): Board => ({ sessions: [{ id: "a", project: "p", lastTool: { name, ts: at(s) } }] });
+    const frames = [...Array.from({ length: 20 }, (_, i) => call(i * 3, "Read")), call(60, "Edit")];
+    const server = aldea(fakeTenaza(...frames));
+    let message = await village(server);
+    while (message.status !== "up" || message.village.apprentices[0]?.activity !== "edit") message = await village(server);
+    for (const reload of [message, await village(server)]) {
+      if (reload.status !== "up") throw new Error("down");
+      expect(reload.village.apprentices[0]).toMatchObject({ activity: "edit", trade: "read" });
+    }
   });
 
   test("says Tenaza is down instead of an empty village when the daemon is unreachable", async () => {

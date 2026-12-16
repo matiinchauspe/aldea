@@ -5,6 +5,7 @@ import { doorOf } from "./pockets";
 import { FIRST_RING, RING_STEP, ringPlot, ringSlot, type Plot } from "./rings";
 import type { SessionStateFacts } from "./sessionstate";
 import type { Sheet } from "./sheet";
+import { recordCall, type TradeBook } from "./trade";
 
 export type Tier = "cabin" | "house" | "hall";
 
@@ -34,7 +35,9 @@ export interface Apprentice {
   parentId?: string;
   facts: SessionStateFacts;
   contextTokens?: number;
+  /** The current tool's activity, which the tooltip shows; where it works follows `trade`. */
   activity?: Activity;
+  trade?: Activity;
   work?: Work;
 }
 
@@ -64,6 +67,7 @@ export interface Sources {
   /** A tool the mapping does not name leaves the apprentice doing what it last showed. */
   activities?: Readonly<Record<string, Activity>>;
   spots?: Readonly<SpotBook>;
+  trades?: Readonly<TradeBook>;
 }
 
 /** One "+ Create apprentice" press, remembered until it expires. */
@@ -100,14 +104,20 @@ export function forgePlot(index: number): Plot {
 
 export { ringPlot, type Plot };
 
-export function rememberGathering(village: Village): Pick<Sources, "activities" | "spots"> {
+/**
+ * The call history behind each trade, kept off the Village itself: the village is streamed to every
+ * page, and the history would weigh more than the rest of it.
+ */
+const tradeBooks = new WeakMap<Village, TradeBook>();
+
+export function rememberGathering(village: Village): Pick<Sources, "activities" | "spots" | "trades"> {
   const activities: Record<string, Activity> = {};
   const spots: SpotBook = {};
   for (const a of village.apprentices) {
     if (a.activity) activities[a.id] = a.activity;
     if (a.work) spots[a.id] = { site: a.work.site, n: a.work.n };
   }
-  return { activities, spots };
+  return { activities, spots, trades: tradeBooks.get(village) ?? {} };
 }
 
 export function slotPlot(slot: Slot): Plot {
@@ -227,6 +237,12 @@ export function buildVillage(board: Board, sources: Sources = NO_SOURCES): Villa
     };
   });
 
+  const trades: TradeBook = {};
+  for (const session of live) {
+    const memory = recordCall(sources.trades?.[session.id], sessionActivity(session), session.lastTool?.ts);
+    if (memory) trades[session.id] = memory;
+  }
+
   const apprentices: Apprentice[] = live.map((session) => {
     const common = {
       id: session.id,
@@ -240,6 +256,7 @@ export function buildVillage(board: Board, sources: Sources = NO_SOURCES): Villa
       },
       contextTokens: session.contextTokens,
       activity: sessionActivity(session) ?? sources.activities?.[session.id],
+      trade: trades[session.id]?.trade,
     };
     if (held.has(session.id)) {
       return { ...common, project: session.project, place: "square" as const, nameplate: projectName(session.project) };
@@ -261,7 +278,7 @@ export function buildVillage(board: Board, sources: Sources = NO_SOURCES): Villa
   const work = assignWork(
     apprentices.flatMap((a) => {
       const workshop = a.place === "workshop" ? byProject.get(a.project) : undefined;
-      return workshop && a.activity ? [{ id: a.id, project: a.project, activity: a.activity, door: doorOf(workshop.plot) }] : [];
+      return workshop && a.trade ? [{ id: a.id, project: a.project, activity: a.trade, door: doorOf(workshop.plot) }] : [];
     }),
     sources.spots ?? {},
     rings,
@@ -271,5 +288,7 @@ export function buildVillage(board: Board, sources: Sources = NO_SOURCES): Villa
     if (w) a.work = w;
   }
 
-  return { workshops, apprentices, outskirts: outskirtsPlot(slots), policy: board.policy, rings };
+  const village: Village = { workshops, apprentices, outskirts: outskirtsPlot(slots), policy: board.policy, rings };
+  tradeBooks.set(village, trades);
+  return village;
 }

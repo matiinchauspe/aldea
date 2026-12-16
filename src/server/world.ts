@@ -55,7 +55,7 @@ export function createWorld(options: WorldOptions) {
   let sheetError: SheetError | undefined;
   const now = options.now ?? Date.now;
   let spawns: { spawn: Spawn; at: number }[] = [];
-  let gathering: Pick<Sources, "activities" | "spots"> = {};
+  let gathering: Pick<Sources, "activities" | "spots" | "trades"> = {};
   let latest: { village: Village; board: Board; sheet: Sheet } | undefined;
 
   function loadSheet() {
