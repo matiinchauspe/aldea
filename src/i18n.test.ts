@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { dictionary, loadLang, saveLang, t } from "./i18n";
+import { BRAND, dictionary, loadLang, saveLang, t } from "./i18n";
 
 describe("dictionary", () => {
   test("both languages carry the same keys, each with its own text", () => {
@@ -15,9 +15,29 @@ describe("dictionary", () => {
   });
 
   test("fills the named slots a line carries, and leaves an unfilled one visible", () => {
-    expect(t("en", "logArrivedWorkshop", { who: "#31", workshop: "tenaza" })).toBe("#31: new apprentice, goes to tenaza");
-    expect(t("es", "logOpened", { count: 12 })).toBe("aldea abierta · 12 aprendices");
+    expect(t("en", "logArrivedWorkshop", { who: "#31", workshop: "tenaza" })).toBe("#31: new agent, goes to tenaza");
+    expect(t("es", "logOpened", { count: 12 })).toBe("Age of Agents abierto · 12 agentes");
     expect(t("en", "logLeft")).toBe("{who}: walks off down the road");
+  });
+});
+
+describe("Age of Agents copy", () => {
+  test("no visible line in either language calls an agent an apprentice", () => {
+    for (const lang of ["en", "es"] as const) {
+      for (const text of Object.values(dictionary[lang])) expect(text).not.toMatch(/apprentice|aprendi[zc]/i);
+    }
+  });
+
+  test("the product is Age of Agents, while the tmux session keeps its aldea name", () => {
+    expect(BRAND).toBe("Age of Agents");
+    expect(t("en", "connecting")).toBe("Connecting to Age of Agents…");
+    expect(t("es", "tenazaDownHint")).toStartWith("Age of Agents dibuja");
+    expect(t("en", "noTerminalElsewhere")).toContain("`aldea` session");
+  });
+
+  test("names a tribe with its size", () => {
+    expect(t("en", "tribeOf", { count: 4 })).toBe("tribe of 4");
+    expect(t("es", "tribeOf", { count: 4 })).toBe("tribu de 4");
   });
 });
 
