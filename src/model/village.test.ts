@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { parseBoard } from "./board";
 import { board } from "./fixtures";
 import { extraSite, pocketsFor } from "./pockets";
-import { FIRST_RING, FORGE_BOX, outskirtsAt, RING_STEP, ringPlots } from "./rings";
+import { bandRadius, FORGE_BOX, MIN_SEPARATION, outskirtsAt, PLOT_BOX, scatterPlots } from "./scatter";
 import { parseSheet } from "./sheet";
 import {
   assignSlots,
@@ -10,7 +10,7 @@ import {
   forgePlot,
   NO_SOURCES,
   projectName,
-  ringPlot,
+  scatterPlot,
   slotPlot,
   ticketsHeld,
   tierFor,
@@ -80,7 +80,7 @@ describe("plots", () => {
   const names = Array.from({ length: 60 }, (_, i) => `project-${String(i).padStart(2, "0")}`);
   const wanted = (list: string[], forge: string[] = []) => list.map((project) => ({ project, forge: forge.includes(project) }));
 
-  test("no two of 60 plots overlap, none sits on the Square, and the Forge's bays clear every ring plot", () => {
+  test("no two of 60 plots overlap, none sits on the Square, and the Forge's bays clear every scatter plot", () => {
     const book = assignSlots({}, wanted(names, names.slice(0, 5)));
     const slots = names.map((n) => book[n]!);
     for (const [i, a] of slots.entries()) {
@@ -106,22 +106,50 @@ describe("plots", () => {
     expect(after["aaa-newcomer"]).toBeDefined();
   });
 
-  test("a ring opens only once the one before it is full", () => {
-    const rings = names.map((_, i) => Math.round(Math.hypot(ringPlot(i).x, ringPlot(i).y)));
-    expect(rings).toEqual([...rings].sort((a, b) => a - b));
-    expect(new Set(rings).size).toBeGreaterThan(1);
+  test("plots are the same on every call, and a band never changes when the world grows past it", () => {
+    const first = Array.from({ length: 60 }, (_, i) => scatterPlot(i));
+    expect(Array.from({ length: 60 }, (_, i) => scatterPlot(i))).toEqual(first);
+    expect(scatterPlots(2)).toEqual(scatterPlots(2));
+    for (let band = 0; band < 4; band++) expect(scatterPlots(band).length).toBeGreaterThan(0);
   });
 
-  test("harness tools take Forge slots, and overflow spills into the rings", () => {
+  test("plots are scattered rather than ringed: at the same radius they do not line up on one circle", () => {
+    const radii = Array.from({ length: 40 }, (_, i) => Math.round(Math.hypot(scatterPlot(i).x, scatterPlot(i).y) * 2) / 2);
+    expect(new Set(radii).size).toBeGreaterThan(15);
+  });
+
+  test("no two plots are closer than the minimum separation, however many bands are in use", () => {
+    const all = [0, 1, 2, 3, 4, 5].flatMap((band) => scatterPlots(band));
+    for (const [i, a] of all.entries()) for (const b of all.slice(i + 1)) expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThanOrEqual(MIN_SEPARATION);
+  });
+
+  test("the Square stays clear at the centre", () => {
+    for (const plot of [0, 1, 2, 3, 4, 5].flatMap((band) => scatterPlots(band))) expect(Math.hypot(plot.x, plot.y)).toBeGreaterThan(6);
+  });
+
+  test("a plot's reserved box never reaches the Forge's", () => {
+    for (const plot of [0, 1, 2, 3, 4, 5].flatMap((band) => scatterPlots(band))) {
+      const hit = plot.x + PLOT_BOX.x > FORGE_BOX.x0 && plot.x - PLOT_BOX.x < FORGE_BOX.x1 && plot.y + PLOT_BOX.y > FORGE_BOX.y0 && plot.y - PLOT_BOX.y < FORGE_BOX.y1;
+      expect(hit).toBe(false);
+    }
+  });
+
+  test("two projects with the same arrival order but different names do not fill the same plots", () => {
+    const a = assignSlots({}, wanted(["alpha", "beta", "gamma", "delta"]));
+    const b = assignSlots({}, wanted(["omega", "sigma", "kappa", "theta"]));
+    expect(Object.values(a)).not.toEqual(Object.values(b));
+  });
+
+  test("harness tools take Forge slots, and overflow spills into the scatter", () => {
     const tools = Array.from({ length: 10 }, (_, i) => `tool-${i}`);
     const book = assignSlots({}, wanted(tools, tools));
     expect(tools.filter((t) => book[t]!.zone === "forge")).toHaveLength(8);
     expect(slotPlot(book["tool-0"]!)).toEqual(forgePlot(0));
   });
 
-  test("ring plots keep clear of the Forge yard", () => {
+  test("scatter plots keep clear of the Forge yard", () => {
     for (let i = 0; i < 60; i++) {
-      for (let f = 0; f < 8; f++) expect(overlap(ringPlot(i), forgePlot(f))).toBe(false);
+      for (let f = 0; f < 8; f++) expect(overlap(scatterPlot(i), forgePlot(f))).toBe(false);
     }
   });
 });
@@ -139,7 +167,7 @@ edificio = "forge"
 tickets = "linear:RES"
 `;
 
-  test("a harness tool sits in the Forge; the others in the rings", () => {
+  test("a harness tool sits in the Forge; the others in the scatter", () => {
     const village = buildVillage(board, sources(sheet));
     const yunque = village.workshops.find((w) => w.project === "yunque")!;
     expect(yunque.inForge).toBe(true);
@@ -178,7 +206,7 @@ tickets = "linear:RES"
     expect(village.workshops.some((w) => w.project === "/Users/someone/Downloads")).toBe(false);
   });
 
-  test("the Outskirts lie beyond every ring in use", () => {
+  test("the Outskirts lie beyond every band in use", () => {
     const many = Array.from({ length: 40 }, (_, i) => ({ id: `s${i}`, project: `p${String(i).padStart(2, "0")}` }));
     const village = buildVillage({ sessions: many });
     const reach = Math.max(...village.workshops.map((w) => Math.hypot(w.plot.x, w.plot.y)));
@@ -308,65 +336,66 @@ describe("sites", () => {
   test("depend on the size of the world alone, never on who has a plot", () => {
     const a = villageOf(named("alpha", 12));
     const b = villageOf(named("beta", 14));
-    expect(a.rings).toBe(b.rings);
-    expect(pocketsFor(a.rings)).toEqual(pocketsFor(b.rings));
+    expect(a.world).toBe(b.world);
+    expect(pocketsFor(a.world)).toEqual(pocketsFor(b.world));
   });
 
   test("quarries, lakes and the forest lie beyond the houses; only groves sit among them", () => {
-    for (let rings = 1; rings <= 5; rings++) {
-      const outer = FIRST_RING + (rings - 1) * RING_STEP;
-      for (const site of pocketsFor(rings)) {
+    for (let world = 1; world <= 5; world++) {
+      const outer = bandRadius(world);
+      for (const site of pocketsFor(world)) {
         if (site.kind === "grove") continue;
-        expect(Math.hypot(site.at.x, site.at.y)).toBeGreaterThanOrEqual(outer + 6);
+        expect(Math.hypot(site.at.x, site.at.y)).toBeGreaterThanOrEqual(outer + 5);
       }
-      expect(pocketsFor(rings).filter((s) => s.kind === "grove").length).toBeGreaterThan(0);
+      expect(pocketsFor(world).filter((s) => s.kind === "grove").length).toBeGreaterThan(0);
     }
   });
 
-  test("groves stay a few, so readers spill out to the forest: one per band beside the Forge's two", () => {
-    for (let rings = 1; rings <= 5; rings++) {
-      const groves = pocketsFor(rings).filter((s) => s.kind === "grove");
-      expect(groves.length).toBe(rings + 2);
-      const forest = pocketsFor(rings).filter((s) => s.kind === "forest");
+  test("groves stay a few, so readers spill out to the forest: at most one per band beside the Forge's two", () => {
+    for (let world = 1; world <= 5; world++) {
+      const groves = pocketsFor(world).filter((s) => s.kind === "grove");
+      expect(groves.length).toBeLessThanOrEqual(world + 2);
+      expect(groves.length).toBeGreaterThan(2);
+      const forest = pocketsFor(world).filter((s) => s.kind === "forest");
       expect(forest.reduce((n, s) => n + s.spots, 0)).toBeGreaterThan(groves.reduce((n, s) => n + s.spots, 0) / 2);
     }
   });
 
   test("every kind of site is there, each with a fixed number of work spots", () => {
-    for (let rings = 1; rings <= 5; rings++) {
-      const sites = pocketsFor(rings);
+    for (let world = 1; world <= 5; world++) {
+      const sites = pocketsFor(world);
       for (const kind of ["grove", "forest", "quarry", "lake", "gold", "hunting"] as const) expect(sites.some((s) => s.kind === kind)).toBe(true);
       for (const s of sites) expect(s.spots).toBe(s.kind === "grove" ? 2 : s.kind === "forest" || s.kind === "gold" || s.kind === "hunting" ? 4 : 6);
     }
   });
 
   test("no site sits on the avenue, the Outskirts camp, the Forge or a plot any project could hold", () => {
-    for (let rings = 1; rings <= 5; rings++) {
-      const camp = outskirtsAt(rings);
-      for (const site of pocketsFor(rings)) {
+    for (let world = 1; world <= 5; world++) {
+      const camp = outskirtsAt(world);
+      for (const site of pocketsFor(world)) {
         const { x, y } = site.at;
         if (site.kind !== "grove") {
           expect(x > 0 && Math.abs(x - y) / Math.SQRT2 < 4.5).toBe(false);
           expect(Math.hypot(x - camp.x, y - camp.y)).toBeGreaterThan(9);
           expect(x > FORGE_BOX.x0 - 3 && x < FORGE_BOX.x1 + 3 && y > FORGE_BOX.y0 - 3 && y < FORGE_BOX.y1 + 3).toBe(false);
         }
-        for (let ring = 0; ring < rings; ring++) for (const plot of ringPlots(ring)) expect(Math.abs(x - plot.x) < 2.4 && Math.abs(y - plot.y) < 2).toBe(false);
+        for (let band = 0; band <= (site.kind === "grove" ? world + 1 : world - 1); band++) for (const plot of scatterPlots(band)) expect(Math.abs(x - plot.x) < 2.4 && Math.abs(y - plot.y) < 2).toBe(false);
       }
     }
   });
 
   test("no two sites crowd each other", () => {
-    for (let rings = 1; rings <= 5; rings++) {
-      const big = pocketsFor(rings).filter((s) => s.kind !== "grove");
+    for (let world = 1; world <= 5; world++) {
+      const big = pocketsFor(world).filter((s) => s.kind !== "grove");
       for (let i = 0; i < big.length; i++) for (let j = i + 1; j < big.length; j++) expect(Math.hypot(big[i]!.at.x - big[j]!.at.x, big[i]!.at.y - big[j]!.at.y)).toBeGreaterThan(6.5);
     }
   });
 
   test("a new site opens further out than every other, at the same place each time", () => {
-    for (let rings = 1; rings <= 5; rings++) {
-      const farthest = Math.max(...pocketsFor(rings).map((s) => Math.hypot(s.at.x, s.at.y)));
-      const extras = (["forest", "quarry", "lake", "gold", "hunting"] as const).flatMap((kind) => [0, 1, 2].map((k) => extraSite(kind, k, rings)));
-      expect(extras).toEqual((["forest", "quarry", "lake", "gold", "hunting"] as const).flatMap((kind) => [0, 1, 2].map((k) => extraSite(kind, k, rings))));
+    for (let world = 1; world <= 5; world++) {
+      const farthest = Math.max(...pocketsFor(world).map((s) => Math.hypot(s.at.x, s.at.y)));
+      const extras = (["forest", "quarry", "lake", "gold", "hunting"] as const).flatMap((kind) => [0, 1, 2].map((k) => extraSite(kind, k, world)));
+      expect(extras).toEqual((["forest", "quarry", "lake", "gold", "hunting"] as const).flatMap((kind) => [0, 1, 2].map((k) => extraSite(kind, k, world))));
       for (const e of extras) {
         expect(Math.hypot(e.at.x, e.at.y)).toBeGreaterThan(farthest + 3);
         expect(e.at.x > 0 && Math.abs(e.at.x - e.at.y) / Math.SQRT2 < 4.5).toBe(false);
@@ -377,6 +406,6 @@ describe("sites", () => {
 
   test("the Outskirts camp stands where the model's sites expect it", () => {
     const v = villageOf(named("p", 20));
-    expect(v.outskirts).toEqual(outskirtsAt(v.rings));
+    expect(v.outskirts).toEqual(outskirtsAt(v.world));
   });
 });

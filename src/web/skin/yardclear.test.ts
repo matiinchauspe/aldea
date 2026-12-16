@@ -124,7 +124,7 @@ function offenders(v: Village): string[] {
       if (overlap(foot, front, 0)) bad.push(`forge prop ${JSON.stringify(foot)} on the cobbled front`);
       // The Forge sorts on one depth key, so a prop behind its back wall must sort before it or it paints over the roof.
       if (foot.x1 <= FORGE_BODY.x && (foot.x0 + foot.x1) / 2 + (foot.y0 + foot.y1) / 2 >= forgeDepth) bad.push(`forge prop ${JSON.stringify(foot)} paints over the roof`);
-      for (const p of pocketsFor(v.rings)) if (inside([p.at.x, p.at.y], foot, 0.9)) bad.push(`forge prop ${JSON.stringify(foot)} on pocket ${p.id}`);
+      for (const p of pocketsFor(v.world)) if (inside([p.at.x, p.at.y], foot, 0.9)) bad.push(`forge prop ${JSON.stringify(foot)} on pocket ${p.id}`);
     }
   }
   for (const pier of ambient.piers) {
@@ -143,7 +143,7 @@ describe("yard props, posts and the Square", () => {
 
 /** The prototype gives every yard a barrel, a crate and a stock pile; a richer tier must never end up thinner. */
 const MIN_PER_YARD = { cabin: 4, house: 8, hall: 12 } as const;
-/** Pinched inner-ring Hall yards may run out of ground, so a small share may go unplaced. */
+/** Pinched Hall yards may run out of ground, so a small share may go unplaced. */
 const LAST_RESORT = { cabin: 0, house: 0, hall: 0.02 } as const;
 
 describe("yard density", () => {

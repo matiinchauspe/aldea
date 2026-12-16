@@ -441,7 +441,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   const ambientMs = still ? 0 : now;
   const seconds = ambientMs / 1000;
   const frame = groundFrame(bounds);
-  const key = `${radius}|${village.rings}|${village.workshops.map((w) => `${w.plot.x.toFixed(2)},${w.plot.y.toFixed(2)},${w.tier},${w.building}`).join(";")}|${village.outskirts.x.toFixed(2)}`;
+  const key = `${radius}|${village.world}|${village.workshops.map((w) => `${w.plot.x.toFixed(2)},${w.plot.y.toFixed(2)},${w.tier},${w.building}`).join(";")}|${village.outskirts.x.toFixed(2)}`;
   if (scenery?.key !== key) {
     const roads = groundFeatures(village).roads;
     const plan = sceneryOf(village);
@@ -670,7 +670,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
       const { look } = spotAt(worksite, apprentice.work!.n);
       return iso(look.x, look.y, worksite.kind === "quarry" ? 10 : 0);
     }
-    const center = centerOf(site, village.rings);
+    const center = centerOf(site, village.world);
     if (center) return iso(center.x, center.y);
     if (!workshop) return undefined;
     const f = footprintOf(workshop);

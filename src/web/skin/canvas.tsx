@@ -29,7 +29,7 @@ import type { Plates } from "../usePlates";
 import { hoveredAt, tipOf, type Hovered } from "./tooltip";
 import { HoverTip } from "../chrome/HoverTip";
 
-const EMPTY: Village = { workshops: [], apprentices: [], outskirts: { x: 0, y: 28 }, rings: 1 };
+const EMPTY: Village = { workshops: [], apprentices: [], outskirts: { x: 0, y: 28 }, world: 1 };
 
 const DRAG_PX = 4;
 

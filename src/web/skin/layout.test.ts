@@ -3,7 +3,7 @@ import { board } from "../../model/fixtures";
 import { buildVillage, NO_SOURCES, type Apprentice, type Workshop } from "../../model/village";
 import { parseBoard } from "../../model/board";
 import { pocketsFor } from "../../model/pockets";
-import { bandRadius } from "../../model/rings";
+import { bandRadius } from "../../model/scatter";
 import { entrance, gateOf, grownRadius, footprintOf, scaffoldSpot, islandRadius, OUTSKIRTS_HALF, SQUARE_HALF, squareSpot, standingSpot, styleFor, STYLES } from "./layout";
 import { destinationOf, restAt, seatUnder } from "./sites";
 import { HOLD, REST } from "./walks";
@@ -45,14 +45,13 @@ describe("styles", () => {
   });
 
   test("a tier scales the walls by 0.64, 0.82 and 1, and lifts the roof further than the walls", () => {
-    const fit = 0.92;
     for (const kind of Object.keys(STYLES) as (keyof typeof STYLES)[]) {
       const style = STYLES[kind];
       const sized = (tier: Workshop["tier"]) => footprintOf(workshop({ tier, building: kind }));
       for (const [tier, k, roof] of [["cabin", 0.64, 0.72], ["house", 0.82, 0.85], ["hall", 1, 1]] as const) {
         const f = sized(tier);
-        expect(f.w).toBeCloseTo(style.w * k * fit);
-        expect(f.d).toBeCloseTo(style.d * k * fit);
+        expect(f.w).toBeCloseTo(style.w * k);
+        expect(f.d).toBeCloseTo(style.d * k);
         expect(f.H).toBeCloseTo(style.H * k);
         expect(f.rh).toBeCloseTo(style.rh * roof);
       }
@@ -106,8 +105,8 @@ describe("the island", () => {
       const R = islandRadius(v);
       for (const w of v.workshops) expect(Math.max(Math.abs(w.plot.x), Math.abs(w.plot.y)) + 3).toBeLessThan(R);
       expect(Math.max(Math.abs(v.outskirts.x), Math.abs(v.outskirts.y)) + OUTSKIRTS_HALF).toBeLessThan(R);
-      for (const { at } of pocketsFor(v.rings)) expect(Math.max(Math.abs(at.x), Math.abs(at.y)) + 2).toBeLessThan(R);
-      expect(Math.hypot(entrance(v).x, entrance(v).y)).toBeGreaterThanOrEqual(bandRadius(v.rings) + 2);
+      for (const { at } of pocketsFor(v.world)) expect(Math.max(Math.abs(at.x), Math.abs(at.y)) + 2).toBeLessThan(R);
+      expect(Math.hypot(entrance(v).x, entrance(v).y)).toBeGreaterThanOrEqual(bandRadius(v.world) + 2);
       // The scene stands the gate up only once its lamps are 1.5 inside the drawn island.
       for (const lamp of gateOf(v).lamps) expect(Math.max(Math.abs(lamp.x), Math.abs(lamp.y)) + 1.5).toBeLessThanOrEqual(R);
     });

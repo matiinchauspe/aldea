@@ -195,11 +195,11 @@ describe("carrying a load", () => {
 });
 
 describe("what keeps off a site", () => {
-  test("a trail stops at the edge of its site and crosses no other", () => {
+  test("a crossing to a site stops at the edge of its site and crosses no other", () => {
     for (const v of CITIES) {
       const sites = sitesOf(v);
       const bad: string[] = [];
-      for (const [a, b] of roadsOf(v).trails) {
+      for (const [a, b] of roadsOf(v).grass) {
         const start = trailStart(a, b, sites);
         if (!start) continue;
         for (let k = 0; k <= 40; k++) {

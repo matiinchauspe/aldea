@@ -20,7 +20,7 @@ interface Box {
 /** The outskirts leave space round every site; an extra sits alone, so it may spread its long piers. */
 const ROOM = { fixed: 2.9, extra: 3.2 };
 
-export const allPockets = (village: Village): Pocket[] => sitesInUse(village.rings, village.apprentices.flatMap((a) => (a.work ? [a.work.site] : [])));
+export const allPockets = (village: Village): Pocket[] => sitesInUse(village.world, village.apprentices.flatMap((a) => (a.work ? [a.work.site] : [])));
 
 /** Fireflies gather at every site; an extra site, further out and alone, draws a bigger swarm. */
 export function fireflySites(village: Village): { pockets: Pt[]; overflows: Pt[] } {
@@ -272,7 +272,7 @@ const cache = new WeakMap<Village, Map<string, Site>>();
 let last: { key: string; sites: Map<string, Site> } | undefined;
 
 /** The server sends a fresh village on every update, so an unchanged layout keeps its sites. */
-const layoutKey = (v: Village) => `${v.rings}|${v.workshops.map((w) => `${w.project},${w.plot.x},${w.plot.y},${w.tier},${w.inForge}`).join(";")}|${allPockets(v).map((p) => p.id).join(",")}`;
+const layoutKey = (v: Village) => `|${v.workshops.map((w) => `${w.project},${w.plot.x},${w.plot.y},${w.tier},${w.inForge}`).join(";")}|${allPockets(v).map((p) => p.id).join(",")}`;
 
 export function sitesOf(village: Village): Map<string, Site> {
   let sites = cache.get(village);

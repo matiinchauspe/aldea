@@ -44,7 +44,7 @@ function offenders(v: Village): string[] {
   const roads = roadsOf(v);
   const bodies = v.workshops.filter((w) => !w.inForge).map((w) => ({ project: w.project, rect: rectOf(footprintOf(w)) }));
   bodies.push({ project: "the Forge", rect: rectOf(FORGE_BODY) });
-  const lines: Spot[][] = [roads.avenue, ...roads.lanes, ...roads.trails.map((t) => [...t])];
+  const lines: Spot[][] = [roads.avenue, ...roads.lanes, ...roads.trails.map((t) => [...t]), ...roads.grass.map((t) => [...t])];
   const bad: string[] = [];
   for (const line of lines) {
     for (let i = 1; i < line.length; i++) {

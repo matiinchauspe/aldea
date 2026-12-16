@@ -3,7 +3,7 @@ import { activityOf } from "./activity";
 import { parseBoard } from "./board";
 import { assignWork, MARKET_SPOTS, type Worker } from "./gathering";
 import { doorOf, extraSite, FORGE_DOOR, MARKET, pocketById, pocketsFor } from "./pockets";
-import { ringPlots } from "./rings";
+import { scatterPlots } from "./scatter";
 import { parseSheet } from "./sheet";
 import { stateOf } from "./states";
 import { buildVillage, NO_SOURCES, rememberGathering, type Sources } from "./village";
@@ -94,7 +94,7 @@ describe("apprentice activity from a board payload", () => {
     ]);
     const kind = (id: string) => {
       const site = v.apprentices.find((a) => a.id === id)!.work!.site;
-      return site.startsWith("scaffold") ? site : pocketById(site, v.rings)?.kind ?? site;
+      return site.startsWith("scaffold") ? site : pocketById(site, v.world)?.kind ?? site;
     };
     expect(["grove", "forest"]).toContain(kind("a"));
     expect(["b", "c", "d", "e", "f"].map(kind)).toEqual(["quarry", "lake", "gold", "scaffold:p", "hunting"]);
@@ -112,15 +112,15 @@ describe("apprentice activity from a board payload", () => {
     );
     const [a, b] = v.apprentices;
     expect(a!.place).toBe("outskirts");
-    const quarries = pocketsFor(v.rings).filter((p) => p.kind === "quarry");
+    const quarries = pocketsFor(v.world).filter((p) => p.kind === "quarry");
     const away = (p: { x: number; y: number }) => Math.hypot(p.x - v.outskirts.x, p.y - v.outskirts.y);
-    expect(away(pocketById(a!.work!.site, v.rings)!.at)).toBe(Math.min(...quarries.map((q) => away(q.at))));
+    expect(away(pocketById(a!.work!.site, v.world)!.at)).toBe(Math.min(...quarries.map((q) => away(q.at))));
     expect(b!.work).toBeUndefined();
   });
 });
 
 describe("work spots", () => {
-  const door = doorOf(ringPlots(1)[0]!);
+  const door = doorOf(scatterPlots(1)[0]!);
   const readers = (n: number): Worker[] => Array.from({ length: n }, (_, i) => ({ id: `r${String(i).padStart(2, "0")}`, project: `p${i}`, activity: "read" as const, door }));
   const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
 
@@ -179,7 +179,7 @@ describe("work spots", () => {
 });
 
 describe("gold mines", () => {
-  const door = doorOf(ringPlots(1)[0]!);
+  const door = doorOf(scatterPlots(1)[0]!);
   const traders = (n: number): Worker[] => Array.from({ length: n }, (_, i) => ({ id: `g${String(i).padStart(2, "0")}`, project: `p${i}`, activity: "git" as const, door }));
   const away = (site: string) => {
     const at = pocketById(site, 3)!.at;
@@ -221,7 +221,7 @@ describe("gold mines", () => {
 });
 
 describe("hunting grounds", () => {
-  const door = doorOf(ringPlots(1)[0]!);
+  const door = doorOf(scatterPlots(1)[0]!);
   const hunters = (n: number): Worker[] => Array.from({ length: n }, (_, i) => ({ id: `h${String(i).padStart(2, "0")}`, project: `p${i}`, activity: "hunt" as const, door }));
   const away = (site: string) => {
     const at = pocketById(site, 3)!.at;
@@ -253,7 +253,7 @@ describe("sites of a trade", () => {
   };
 
   test("an agent takes the nearest site of its trade, measuring from its door", () => {
-    for (const door of [FORGE_DOOR, doorOf(ringPlots(2)[5]!), { x: 30, y: -30 }]) {
+    for (const door of [FORGE_DOOR, doorOf(scatterPlots(2)[5]!), { x: 30, y: -30 }]) {
       const site = assignWork([worker("a", door)], {}, 3).get("a")!.site;
       const quarries = pocketsFor(3).filter((p) => p.kind === "quarry");
       expect(away(site, door)).toBe(Math.min(...quarries.map((q) => away(q.id, door))));
@@ -261,7 +261,7 @@ describe("sites of a trade", () => {
   });
 
   test("a full site sends the next agent to the nearest one with a free spot", () => {
-    const door = doorOf(ringPlots(1)[0]!);
+    const door = doorOf(scatterPlots(1)[0]!);
     const crowd = Array.from({ length: 7 }, (_, i) => worker(`q${i}`, door));
     const work = assignWork(crowd, {}, 3);
     const first = work.get("q0")!.site;
@@ -271,7 +271,7 @@ describe("sites of a trade", () => {
   });
 
   test("new sites open in order, at the same place each time", () => {
-    const door = doorOf(ringPlots(1)[0]!);
+    const door = doorOf(scatterPlots(1)[0]!);
     const fixed = pocketsFor(3).filter((p) => p.kind === "lake").reduce((n, p) => n + p.spots, 0);
     const crowd = Array.from({ length: fixed + 8 }, (_, i) => worker(`w${String(i).padStart(3, "0")}`, door, "web"));
     const work = assignWork(crowd, {}, 3);
@@ -283,7 +283,7 @@ describe("sites of a trade", () => {
   });
 
   test("a kept spot past a site's capacity is given up", () => {
-    const door = doorOf(ringPlots(1)[0]!);
+    const door = doorOf(scatterPlots(1)[0]!);
     const site = assignWork([worker("a", door)], {}, 3).get("a")!.site;
     const next = assignWork([worker("a", door)], { a: { site, n: 9 } }, 3).get("a")!;
     expect(next.n).toBeLessThan(pocketById(site, 3)!.spots);

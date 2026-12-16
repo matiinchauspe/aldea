@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { buildVillage, forgePlot, NO_SOURCES, ringPlot, slotPlot, type SlotBook, type Village, type Workshop } from "../../model/village";
+import { buildVillage, forgePlot, NO_SOURCES, scatterPlot, slotPlot, type SlotBook, type Village, type Workshop } from "../../model/village";
 import { forgeHits, HEARTH, instrumentOf } from "./forge";
 import { iso } from "./iso";
 import { apprenticeSpots, FORGE_BODY, FORGE_DOOR, FORGE_YARD, forgeBay, forgeMembers, forgeStandingSpot, footprintOf, leanToAt, SQUARE_HALF } from "./layout";
@@ -94,7 +94,7 @@ describe("the people of the Forge", () => {
   const village: Village = {
     workshops: TOOLS,
     outskirts: { x: -20, y: 20 },
-    rings: 1,
+    world: 1,
     apprentices: TOOLS.flatMap((w) =>
       [0, 1, 2].map((n) => ({
         id: `${w.project}-${n}`,
@@ -138,14 +138,14 @@ describe("the people of the Forge", () => {
 
 describe("a slot book written while the Forge stood north-east", () => {
   const forge = ["buril", "crisol", "tenaza", "yunque"];
-  const ring = ["agentic-workspace", "aldea", "diez-seguros", "legal-liquidations", "pehuapack", "reservee", "rudy", "teflmissf"];
+  const scatter = ["agentic-workspace", "aldea", "diez-seguros", "legal-liquidations", "pehuapack", "reservee", "rudy", "teflmissf"];
   const book: SlotBook = Object.fromEntries([
     ...forge.map((project, index) => [project, { zone: "forge", index }] as const),
-    ...ring.map((project, index) => [project, { zone: "ring", index }] as const),
+    ...scatter.map((project, index) => [project, { zone: "scatter", index }] as const),
   ]);
   const village = buildVillage(
-    { sessions: [...forge, ...ring].map((project) => ({ id: project, project })) },
-    { ...NO_SOURCES, sheet: new Map(forge.map((p) => [p, { forge: true }])), slots: book, commits: Object.fromEntries(ring.map((p) => [p, 5000])) },
+    { sessions: [...forge, ...scatter].map((project) => ({ id: project, project })) },
+    { ...NO_SOURCES, sheet: new Map(forge.map((p) => [p, { forge: true }])), slots: book, commits: Object.fromEntries(scatter.map((p) => [p, 5000])) },
   );
   const yard = FORGE_YARD;
   const clear = (w: Workshop) => {
@@ -160,7 +160,7 @@ describe("a slot book written while the Forge stood north-east", () => {
 
   test("puts no workshop under the moved Forge or its yard", () => {
     for (const w of village.workshops) if (!w.inForge) expect({ project: w.project, clear: clear(w) }).toEqual({ project: w.project, clear: true });
-    for (let i = 0; i < 80; i++) expect({ i, clear: clear({ ...village.workshops[0]!, inForge: false, plot: ringPlot(i) }) }).toEqual({ i, clear: true });
+    for (let i = 0; i < 80; i++) expect({ i, clear: clear({ ...village.workshops[0]!, inForge: false, plot: scatterPlot(i) }) }).toEqual({ i, clear: true });
   });
 });
 

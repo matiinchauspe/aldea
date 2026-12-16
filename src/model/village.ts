@@ -2,7 +2,7 @@ import type { Board, BoardSession, Policy } from "./board";
 import { activityOf, type Activity } from "./activity";
 import { assignWork, type SpotBook, type Work } from "./gathering";
 import { doorOf, FORGE_DOOR, SITES_OF } from "./pockets";
-import { outskirtsAt, ringPlot, ringSlot, type Plot } from "./rings";
+import { outskirtsAt, scatterPlot, scatterSlot, seedOf, type Plot } from "./scatter";
 import type { SessionStateFacts } from "./sessionstate";
 import type { Sheet } from "./sheet";
 import { recordCall, type TradeBook } from "./trade";
@@ -48,14 +48,14 @@ export interface Village {
   apprentices: Apprentice[];
   outskirts: Plot;
   policy?: Policy;
-  /** Rings of plots in use, at least one: the resource pockets reach one band beyond them. */
-  rings: number;
+  /** Bands of the scatter in use, at least one: the resource sites lie one band beyond them. */
+  world: number;
 }
 
 /** Where each project stands, kept between runs: a new project never moves an existing one. */
 export type SlotBook = Record<string, Slot>;
 export interface Slot {
-  zone: "forge" | "ring";
+  zone: "forge" | "scatter";
   index: number;
 }
 
@@ -103,7 +103,7 @@ export function forgePlot(index: number): Plot {
   return { x: -7.7, y: -4.8 + index * 1.35 };
 }
 
-export { ringPlot, type Plot };
+export { scatterPlot, type Plot };
 
 /**
  * The call history behind each trade, kept off the Village itself: the village is streamed to every
@@ -122,24 +122,28 @@ export function rememberGathering(village: Village): Pick<Sources, "activities" 
 }
 
 export function slotPlot(slot: Slot): Plot {
-  return slot.zone === "forge" ? forgePlot(slot.index) : ringPlot(slot.index);
+  return slot.zone === "forge" ? forgePlot(slot.index) : scatterPlot(slot.index);
 }
+
+/** Choosing among a few free plots by name scatters the village instead of filling it in index order. */
+const CHOICE = 3;
 
 /** In name order so board order never matters. */
 export function assignSlots(book: SlotBook, wanted: { project: string; forge: boolean }[]): SlotBook {
   const next: SlotBook = { ...book };
-  const taken = { forge: new Set<number>(), ring: new Set<number>() };
+  const taken = { forge: new Set<number>(), scatter: new Set<number>() };
   for (const slot of Object.values(next)) taken[slot.zone].add(slot.index);
-  const lowestFree = (zone: Slot["zone"]) => {
-    let index = 0;
-    while (taken[zone].has(index)) index++;
-    return index;
+  const lowestFree = (zone: Slot["zone"], count: number) => {
+    const free: number[] = [];
+    for (let index = 0; free.length < count; index++) if (!taken[zone].has(index)) free.push(index);
+    return free;
   };
   for (const { project, forge } of [...wanted].sort((a, b) => (a.project < b.project ? -1 : 1))) {
     if (Object.hasOwn(next, project)) continue;
-    const forgeIndex = lowestFree("forge");
-    const zone = forge && forgeIndex < FORGE_CAPACITY ? "forge" : "ring";
-    const index = zone === "forge" ? forgeIndex : lowestFree("ring");
+    const forgeIndex = lowestFree("forge", 1)[0]!;
+    const zone = forge && forgeIndex < FORGE_CAPACITY ? "forge" : "scatter";
+    const choices = lowestFree(zone, zone === "forge" ? 1 : CHOICE);
+    const index = choices[seedOf(project) % choices.length]!;
     next[project] = { zone, index };
     taken[zone].add(index);
   }
@@ -286,9 +290,9 @@ export function buildVillage(board: Board, sources: Sources = NO_SOURCES): Villa
   });
   apprentices.sort((a, b) => a.id.localeCompare(b.id));
 
-  const rings = Math.max(1, 1 + Math.max(-1, ...Object.values(slots).filter((slot) => slot.zone === "ring").map((slot) => ringSlot(slot.index).ring)));
+  const world = Math.max(1, 1 + Math.max(-1, ...Object.values(slots).filter((slot) => slot.zone === "scatter").map((slot) => scatterSlot(slot.index).band)));
   const byProject = new Map(workshops.map((w) => [w.project, w] as const));
-  const outskirts = outskirtsAt(rings);
+  const outskirts = outskirtsAt(world);
   const work = assignWork(
     apprentices.flatMap((a) => {
       if (!a.trade) return [];
@@ -298,14 +302,14 @@ export function buildVillage(board: Board, sources: Sources = NO_SOURCES): Villa
       return [{ id: a.id, project: a.project, activity: a.trade, door: workshop.inForge ? FORGE_DOOR : doorOf(workshop.plot) }];
     }),
     sources.spots ?? {},
-    rings,
+    world,
   );
   for (const a of apprentices) {
     const w = work.get(a.id);
     if (w) a.work = w;
   }
 
-  const village: Village = { workshops, apprentices, outskirts, policy: board.policy, rings };
+  const village: Village = { workshops, apprentices, outskirts, policy: board.policy, world };
   tradeBooks.set(village, trades);
   return village;
 }

@@ -35,8 +35,9 @@ function readSlots(file: string): SlotBook {
     const raw = JSON.parse(readFileSync(file, "utf8")) as Record<string, { zone?: unknown; index?: unknown }>;
     const book: SlotBook = {};
     for (const [project, slot] of Object.entries(raw)) {
-      if ((slot.zone === "forge" || slot.zone === "ring") && Number.isInteger(slot.index)) {
-        book[project] = { zone: slot.zone, index: slot.index as number };
+      // A plots.json from before the scatter says "ring"; its indexes simply read onto the scatter.
+      if ((slot.zone === "forge" || slot.zone === "scatter" || slot.zone === "ring") && Number.isInteger(slot.index)) {
+        book[project] = { zone: slot.zone === "forge" ? "forge" : "scatter", index: slot.index as number };
       }
     }
     return book;

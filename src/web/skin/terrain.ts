@@ -315,7 +315,7 @@ function paintForest(ctx: Ctx, R: number, village: Village, fields: readonly { x
   }
 }
 
-const inUse = (village: Village) => sitesInUse(village.rings, village.apprentices.flatMap((a) => (a.work ? [a.work.site] : [])));
+const inUse = (village: Village) => sitesInUse(village.world, village.apprentices.flatMap((a) => (a.work ? [a.work.site] : [])));
 
 function groveTrees(site: Pocket): Tree[] {
   const { x, y } = site.at;

@@ -1,5 +1,5 @@
 import type { Activity } from "./activity";
-import { bandRadius, FORGE_BOX, outskirtsAt, polar, ringPlots, type Plot } from "./rings";
+import { bandRadius, FORGE_BOX, inForgeBox, onAvenue, outskirtsAt, PLOT_BOX, polar, scatterPlots, seeded, type Plot } from "./scatter";
 
 export type Resource = "grove" | "forest" | "quarry" | "lake" | "gold" | "hunting";
 
@@ -21,15 +21,17 @@ export const doorOf = (plot: Plot): Plot => ({ x: plot.x, y: plot.y + DOOR_OFFSE
 export const FORGE_DOOR: Plot = { x: -5.2, y: 0 };
 
 /** One grove per band: any more and the readers never leave the houses for the forest. */
-const GROVE_ARC = 4.2;
-/** Groves alternate either side of the ring lane that runs down the middle of a band. */
-const LANE_SIDE = 0.6;
+const GROVE_IN = 3.2;
+/** Keeps groves inside the last band's edge so sites beyond it keep their room. */
+const GROVE_SPAN = GROVE_IN + 1.8;
 /** The footprint of the largest building plus the grove's own radius. */
-const KEEP_OFF = { x: 2.9, y: 2.5 };
+const KEEP_OFF = { x: PLOT_BOX.x + 0.3, y: PLOT_BOX.y + 0.3 };
+const GROVE_APART = 6;
+const GROVE_THROWS = 600;
 const AVENUE_HALF_WIDTH = 1.8;
 const FORGE_MARGIN = 0.8;
 
-/** Past the outermost lane: far enough that a lake's shore and a quarry's rock clear the last houses' yards. */
+/** Past the outermost band: far enough that a lake's shore and a quarry's rock clear the last houses' yards. */
 const SITE_BEYOND = 5.5;
 const FOREST_BEYOND = 10.5;
 const EXTRA_BEYOND = 18;
@@ -44,22 +46,17 @@ const GOLDEN = Math.PI * (3 - Math.sqrt(5));
 const EXTRA_KINDS = ["forest", "quarry", "lake"] as const;
 type ExtraKind = (typeof EXTRA_KINDS)[number] | "gold" | "hunting";
 
+const platesAround = (band: number): Plot[] => [band - 1, band, band + 1].flatMap((b) => (b < 0 ? [] : scatterPlots(b)));
+
 function groveBlocked(at: Plot, band: number): boolean {
-  if (at.x > FORGE_BOX.x0 - FORGE_MARGIN && at.x < FORGE_BOX.x1 + FORGE_MARGIN && at.y > FORGE_BOX.y0 - FORGE_MARGIN && at.y < FORGE_BOX.y1 + FORGE_MARGIN) {
-    return true;
-  }
-  if (at.x > 0 && Math.abs(at.x - at.y) / Math.SQRT2 < AVENUE_HALF_WIDTH) return true;
-  for (const ring of [band - 1, band]) {
-    for (const plot of ringPlots(ring)) {
-      if (Math.abs(at.x - plot.x) < KEEP_OFF.x && Math.abs(at.y - plot.y) < KEEP_OFF.y) return true;
-    }
-  }
-  return false;
+  if (inForgeBox(at, FORGE_MARGIN)) return true;
+  if (onAvenue(at, AVENUE_HALF_WIDTH)) return true;
+  return platesAround(band).some((plot) => Math.abs(at.x - plot.x) < KEEP_OFF.x && Math.abs(at.y - plot.y) < KEEP_OFF.y);
 }
 
-function siteBlocked(at: Plot, rings: number): boolean {
+function siteBlocked(at: Plot, world: number): boolean {
   if (at.x > 0 && Math.abs(at.x - at.y) / Math.SQRT2 < AVENUE_HALF_WIDTH + SITE_ROOM) return true;
-  const camp = outskirtsAt(rings);
+  const camp = outskirtsAt(world);
   if (Math.hypot(at.x - camp.x, at.y - camp.y) < OUTSKIRTS_CLEAR) return true;
   return at.x > FORGE_BOX.x0 - SITE_ROOM && at.x < FORGE_BOX.x1 + SITE_ROOM && at.y > FORGE_BOX.y0 - SITE_ROOM && at.y < FORGE_BOX.y1 + SITE_ROOM;
 }
@@ -70,30 +67,37 @@ const FORGE_GROVES: Pocket[] = [
   { id: "f.3", kind: "grove", at: { x: -9, y: 7.6 }, spots: SPOTS.grove },
 ];
 
-function groves(rings: number): Pocket[] {
-  const out: Pocket[] = [];
-  for (let band = 1; band <= rings; band++) {
-    const radius = bandRadius(band);
-    const candidates = Math.floor((2 * Math.PI * radius) / GROVE_ARC);
-    const free: Plot[] = [];
-    for (let i = 0; i < candidates; i++) {
-      const angle = (i / candidates) * 2 * Math.PI + (band % 2) * (Math.PI / candidates);
-      const at = polar(radius + (i % 2 === 0 ? -LANE_SIDE : LANE_SIDE), angle);
-      if (!groveBlocked(at, band)) free.push(at);
-    }
-    // A golden-angle turn per band, so the bands' groves spread round the village instead of lining up.
-    const at = free[Math.floor((((band * GOLDEN) / (2 * Math.PI)) % 1) * free.length)];
-    if (at) out.push({ id: `grove.${band}.0`, kind: "grove", at, spots: SPOTS.grove });
+const groveCache = new Map<number, Pocket | null>();
+
+/** Never depends on how large the world is. */
+export function groveOf(band: number): Pocket | undefined {
+  const cached = groveCache.get(band);
+  if (cached !== undefined) return cached ?? undefined;
+  const rnd = seeded(band * 7919 + 17);
+  const before = Array.from({ length: band - 1 }, (_, i) => groveOf(i + 1)).filter((g): g is Pocket => g !== undefined);
+  const peers = [...before, ...FORGE_GROVES];
+  for (let t = 0; t < GROVE_THROWS; t++) {
+    const widen = 1 + (0.4 * t) / GROVE_THROWS;
+    const at = polar(bandRadius(band) + (rnd() * GROVE_SPAN - GROVE_IN) * widen, rnd() * 2 * Math.PI);
+    if (groveBlocked(at, band) || peers.some((g) => Math.hypot(g.at.x - at.x, g.at.y - at.y) < GROVE_APART)) continue;
+    const grove: Pocket = { id: `grove.${band}.0`, kind: "grove", at, spots: SPOTS.grove };
+    groveCache.set(band, grove);
+    return grove;
   }
-  return out;
+  groveCache.set(band, null);
+  return undefined;
 }
 
-function ringOfSites(radius: number, arc: number, phase: number, rings: number, keepOff: readonly Pocket[], kindOf: (k: number) => Resource): Pocket[] {
+function groves(world: number): Pocket[] {
+  return Array.from({ length: world }, (_, i) => groveOf(i + 1)).filter((g): g is Pocket => g !== undefined);
+}
+
+function ringOfSites(radius: number, arc: number, phase: number, world: number, keepOff: readonly Pocket[], kindOf: (k: number) => Resource): Pocket[] {
   const out: Pocket[] = [];
   const count = Math.floor((2 * Math.PI * radius) / arc);
   for (let i = 0; i < count; i++) {
     const at = polar(radius, (i / count) * 2 * Math.PI + phase);
-    if (siteBlocked(at, rings) || keepOff.some((p) => Math.hypot(p.at.x - at.x, p.at.y - at.y) < SITE_GAP)) continue;
+    if (siteBlocked(at, world) || keepOff.some((p) => Math.hypot(p.at.x - at.x, p.at.y - at.y) < SITE_GAP)) continue;
     const kind = kindOf(out.length);
     out.push({ id: `${kind}.${out.filter((p) => p.kind === kind).length}`, kind, at, spots: SPOTS[kind] });
   }
@@ -103,46 +107,46 @@ function ringOfSites(radius: number, arc: number, phase: number, rings: number, 
 const cache = new Map<number, Pocket[]>();
 
 /** A pure function of the world's size, so a new project never moves a site unless it widens the world. */
-export function pocketsFor(rings: number): Pocket[] {
-  const cached = cache.get(rings);
+export function pocketsFor(world: number): Pocket[] {
+  const cached = cache.get(world);
   if (cached) return cached;
-  const outer = bandRadius(rings);
-  const water = ringOfSites(outer + SITE_BEYOND, SITE_ARC, 0.2, rings, [], (k) => (k % 2 === 0 ? "quarry" : "lake"));
-  const forest = ringOfSites(outer + FOREST_BEYOND, FOREST_ARC, 0, rings, water, () => "forest");
+  const outer = bandRadius(world);
+  const water = ringOfSites(outer + SITE_BEYOND, SITE_ARC, 0.2, world, [], (k) => (k % 2 === 0 ? "quarry" : "lake"));
+  const forest = ringOfSites(outer + FOREST_BEYOND, FOREST_ARC, 0, world, water, () => "forest");
   // Between the forests, in the gaps the water leaves, so a mine's trail runs in clear.
   const halfStep = Math.PI / Math.floor((2 * Math.PI * (outer + FOREST_BEYOND)) / FOREST_ARC);
-  const gold = ringOfSites(outer + FOREST_BEYOND, FOREST_ARC, halfStep, rings, [...water, ...forest], () => "gold");
+  const gold = ringOfSites(outer + FOREST_BEYOND, FOREST_ARC, halfStep, world, [...water, ...forest], () => "gold");
   // Three quarters of a step round: the one phase that leaves room for a ground at every world size.
-  const hunting = ringOfSites(outer + FOREST_BEYOND, FOREST_ARC, 1.5 * halfStep, rings, [...water, ...forest, ...gold], () => "hunting");
-  const pockets = [...FORGE_GROVES, ...groves(rings), ...water, ...forest, ...gold, ...hunting];
-  cache.set(rings, pockets);
+  const hunting = ringOfSites(outer + FOREST_BEYOND, FOREST_ARC, 1.5 * halfStep, world, [...water, ...forest, ...gold], () => "hunting");
+  const pockets = [...FORGE_GROVES, ...groves(world), ...water, ...forest, ...gold, ...hunting];
+  cache.set(world, pockets);
   return pockets;
 }
 
 /** Opened once every site of its kind is full; a golden-angle spiral keeps the extras off each other. */
-export function extraSite(kind: ExtraKind, k: number, rings: number): Pocket {
+export function extraSite(kind: ExtraKind, k: number, world: number): Pocket {
   // Gold and hunting take half-slots between the others, so adding them moves no other extra.
   const j = k * EXTRA_KINDS.length + (kind === "gold" ? EXTRA_KINDS.length - 0.5 : kind === "hunting" ? 1.5 : EXTRA_KINDS.indexOf(kind));
-  const radius = bandRadius(rings) + EXTRA_BEYOND + Math.floor(j / 9) * EXTRA_LAYER;
+  const radius = bandRadius(world) + EXTRA_BEYOND + Math.floor(j / 9) * EXTRA_LAYER;
   let angle = 0.6 + j * GOLDEN;
-  while (siteBlocked(polar(radius, angle), rings)) angle += 0.35;
+  while (siteBlocked(polar(radius, angle), world)) angle += 0.35;
   return { id: `extra.${kind}.${k}`, kind, at: polar(radius, angle), spots: SPOTS[kind] };
 }
 
-export function pocketById(id: string, rings: number): Pocket | undefined {
+export function pocketById(id: string, world: number): Pocket | undefined {
   const extra = id.match(/^extra\.(forest|quarry|lake|gold|hunting)\.(\d+)$/);
-  if (extra) return extraSite(extra[1] as ExtraKind, Number(extra[2]), rings);
-  return pocketsFor(rings).find((p) => p.id === id);
+  if (extra) return extraSite(extra[1] as ExtraKind, Number(extra[2]), world);
+  return pocketsFor(world).find((p) => p.id === id);
 }
 
-export function sitesInUse(rings: number, worked: Iterable<string>): Pocket[] {
+export function sitesInUse(world: number, worked: Iterable<string>): Pocket[] {
   const extras = new Map<string, Pocket>();
   for (const id of worked) {
     if (!id.startsWith("extra.") || extras.has(id)) continue;
-    const site = pocketById(id, rings);
+    const site = pocketById(id, world);
     if (site) extras.set(id, site);
   }
-  return [...pocketsFor(rings), ...[...extras.values()].sort((a, b) => (a.id < b.id ? -1 : 1))];
+  return [...pocketsFor(world), ...[...extras.values()].sort((a, b) => (a.id < b.id ? -1 : 1))];
 }
 
 /** The kinds of site a trade works, nearest first; read takes a grove among the houses as readily as the forest. */
@@ -164,17 +168,14 @@ export function spotOf(site: Pocket, n: number): Plot {
 const GROVE_STAND = 1.1;
 /** A building's half-footprint plus a step, which a grove's spot keeps off. */
 const HOUSE_CLEAR = { x: 2.5, y: 2.2 };
-const LANE_CLEAR = 0.9;
 
-/** Round the grove, off its band's lane and off every plot a house could stand on; the trees are what sits in the middle. */
 function groveSpot(site: Pocket, n: number): Plot {
-  const r = Math.hypot(site.at.x, site.at.y);
-  const band = Math.max(1, Math.round((r - bandRadius(0)) / (bandRadius(1) - bandRadius(0))));
-  const plots = [...ringPlots(band - 1), ...ringPlots(band)];
+  const band = Number(site.id.split(".")[1]);
+  const plots = platesAround(Number.isInteger(band) ? band : 1);
   const free = Array.from({ length: 16 }, (_, k) => {
     const angle = Math.atan2(site.at.y, site.at.x) + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (Math.PI / 8) + Math.PI / 2;
     return { x: site.at.x + Math.cos(angle) * GROVE_STAND, y: site.at.y + Math.sin(angle) * GROVE_STAND };
-  }).filter((p) => Math.abs(Math.hypot(p.x, p.y) - bandRadius(band)) > LANE_CLEAR && !plots.some((q) => Math.abs(p.x - q.x) < HOUSE_CLEAR.x && Math.abs(p.y - q.y) < HOUSE_CLEAR.y));
+  }).filter((p) => !plots.some((q) => Math.abs(p.x - q.x) < HOUSE_CLEAR.x && Math.abs(p.y - q.y) < HOUSE_CLEAR.y));
   const apart: Plot[] = [];
   for (const p of free) if (apart.every((q) => Math.hypot(p.x - q.x, p.y - q.y) > 1)) apart.push(p);
   return apart[n] ?? spotAround(site.at, n);
