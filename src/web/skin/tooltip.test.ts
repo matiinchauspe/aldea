@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Board, BoardSession } from "../../model/board";
 import type { Sheet } from "../../model/sheet";
-import { buildVillage, type Village } from "../../model/village";
+import { buildVillage, rememberGathering, type Village } from "../../model/village";
 import type { Hits } from "./pick";
 import { campOutline } from "./props";
 import { hoveredAt, placeTip, tipOf } from "./tooltip";
@@ -52,6 +52,15 @@ describe("an apprentice's tooltip", () => {
     expect(tip.title).toBe("no label yet…");
     expect(tip.lines[0]!.text).toBe("Outskirts · working");
     expect(tip.bar).toBeUndefined();
+  });
+
+  test("shows the current tool's activity, which may differ from the trade", () => {
+    const at = (s: number) => new Date(NOW.getTime() + s * 1000).toISOString();
+    const reading = village([session("a", "reservee", { lastTool: { name: "Read", ts: at(0) } })], SHEET);
+    const board = { sessions: [session("a", "reservee", { lastTool: { name: "Edit", ts: at(3) } })], policy: POLICY } as Board;
+    const v = buildVillage(board, { sheet: SHEET, slots: {}, commits: {}, outside: new Set(), ...rememberGathering(reading) });
+    expect(v.apprentices[0]!.trade).toBe("read");
+    expect(tipOf({ kind: "apprentice", id: "a" }, v, "en", NOW)!.lines[0]!.text).toBe("reservee · editing code");
   });
 
   test("an apprentice that has left has no tooltip", () => {

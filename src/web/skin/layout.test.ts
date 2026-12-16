@@ -117,7 +117,7 @@ describe("the island", () => {
 
 describe("where an apprentice is", () => {
   const live = buildVillage(
-    { sessions: [{ id: "a", project: "yunque", lastTool: { name: "Edit", ts: "t" }, lastEventTs: new Date().toISOString() }], policy: { stallMinutes: 30, contextThresholdTokens: 200000 } },
+    { sessions: [{ id: "a", project: "yunque", lastTool: { name: "Edit", ts: new Date().toISOString() }, lastEventTs: new Date().toISOString() }], policy: { stallMinutes: 30, contextThresholdTokens: 200000 } },
     NO_SOURCES,
   );
   const workshops = new Map(live.workshops.map((w) => [w.project, w] as const));
@@ -130,9 +130,12 @@ describe("where an apprentice is", () => {
     expect(at.x).toBeGreaterThan(w.plot.x + footprintOf(w).w / 2);
   });
 
-  test("a waiting apprentice stays at its door whatever its last tool was", () => {
-    const waiting = { ...live.apprentices[0]!, facts: { ...live.apprentices[0]!.facts, waitingForHuman: true } };
-    expect(destinationOf(live, waiting, standing, new Date(), workshops)).toEqual({ at: standing, key: "stand" });
+  test("a waiting or stalled apprentice is not at its work, whatever its trade", () => {
+    const a = live.apprentices[0]!;
+    expect(a.trade).toBe("edit");
+    const waiting = { ...a, facts: { ...a.facts, waitingForHuman: true } };
+    const stalled = { ...a, facts: { ...a.facts, lastEventTs: new Date(Date.now() - 60 * 60_000).toISOString() } };
+    for (const idle of [waiting, stalled]) expect(destinationOf(live, idle, standing, new Date(), workshops)).toEqual({ at: standing, key: "stand" });
   });
 
   test("scaffold spots do not stack", () => {
