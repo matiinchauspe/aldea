@@ -12,7 +12,6 @@ export interface Size {
   height: number;
 }
 
-/** The absolute floor; an island sets its own, `minZoom`, above it. */
 export const MIN_ZOOM = 0.12;
 export const MAX_ZOOM = 3;
 
@@ -30,7 +29,6 @@ export interface Cover {
   bottom: number;
 }
 
-/** The camera centre that puts `point` in the middle of the uncovered view. */
 export function framed(point: Pt, zoom: number, cover: Cover): Pt {
   return [point[0] + cover.right / 2 / zoom, point[1] + cover.bottom / 2 / zoom];
 }
@@ -40,7 +38,7 @@ export function panBy(cam: Camera, dx: number, dy: number): Camera {
   return { ...cam, x: cam.x - dx / cam.zoom, y: cam.y - dy / cam.zoom };
 }
 
-/** `min` is the island's own floor (`minZoom`), so the point under the cursor stays put right up to it. */
+/** Pass the island's minZoom so the cursor point stays fixed down to the floor. */
 export function zoomAt(cam: Camera, factor: number, sx: number, sy: number, size: Size, min = MIN_ZOOM): Camera {
   const zoom = Math.max(min, Math.min(MAX_ZOOM, cam.zoom * factor));
   const [wx, wy] = toWorld(cam, [sx, sy], size);
@@ -50,14 +48,12 @@ export function zoomAt(cam: Camera, factor: number, sx: number, sy: number, size
 /** World pixels around the island that the fit view keeps free: the sea, and the soil under the rim. */
 const FIT_PAD = { x: 240, y: 300 };
 
-/** The scale at which the whole island, with sea around it, fills the view. */
 export function fitZoom(island: Rect, size: Size): number {
   const w = island.maxX - island.minX + FIT_PAD.x;
   const h = island.maxY - island.minY + FIT_PAD.y;
   return Math.max(MIN_ZOOM, Math.min(size.width / w, size.height / h));
 }
 
-/** The prototype's fit view is a touch closer than the island's whole, so the rim stays off the controls. */
 const FIT_BREATH = 1.05;
 
 export function fitCamera(island: Rect, size: Size): Camera {
@@ -68,7 +64,7 @@ export function fitCamera(island: Rect, size: Size): Camera {
   };
 }
 
-/** Zooming out ends just past the fit view, and never needs to go further than a readable 0.38. */
+/** 0.38 caps the floor: below that nothing is readable. */
 export function minZoom(island: Rect, size: Size): number {
   return Math.max(MIN_ZOOM, Math.min(0.38, fitZoom(island, size) * 0.95));
 }
@@ -76,11 +72,7 @@ export function minZoom(island: Rect, size: Size): number {
 /** The prototype's opening scale: buildings readable, apprentices visible. */
 export const OPENING_ZOOM = 0.78;
 
-/**
- * Keeps the camera's centre inside the island's bounding box, so the sea and the rim may show
- * around the edge but the view never wanders into the empty dark, and the gate at the island's
- * south corner is always reachable whole.
- */
+ /** Centre stays in the island's box: the edge may show sea, never empty dark; the south-corner gate stays whole. */
 export function clampCamera(cam: Camera, island: Rect, size: Size): Camera {
   const zoom = Math.max(minZoom(island, size), Math.min(MAX_ZOOM, cam.zoom));
   const x = Math.max(island.minX, Math.min(island.maxX, cam.x));

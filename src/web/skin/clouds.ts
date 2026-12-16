@@ -102,7 +102,6 @@ export function cloudsFor(radius: number): Cloud[] {
 
 const wrap = (v: number, lo: number, hi: number) => lo + ((((v - lo) % (hi - lo)) + (hi - lo)) % (hi - lo));
 
-/** Where a cloud is at second `t` and how much of it shows: it fades over the rim rather than popping. */
 export function cloudAt(cloud: Cloud, t: number, radius: number): { x: number; y: number; alpha: number } {
   const reach = radius + CLOUD_MARGIN;
   const x = wrap(cloud.x + WIND[0] * t, -reach, reach);
@@ -137,7 +136,7 @@ export function shadowOf(cloud: Cloud, at: { x: number; y: number }, sun: Sun): 
   return { x: at.x + dx, y: at.y + dy };
 }
 
-/** The prototype's shadow strength; overlapping puffs build it up toward the core. */
+/** Overlapping puffs stack toward the core, capped at SHADOW_STRENGTH. */
 const SHADOW_STRENGTH = 0.11;
 const PUFF_SHADOW = 0.055;
 const NOON_SUN = 0.27;
@@ -307,7 +306,6 @@ export function drawCloudBodies(ctx: Ctx, sky: Sky, clouds: readonly Cloud[], t:
       layer.save();
       layer.translate(px + puff.dx, py + puff.dy - puff.h);
       layer.scale(1, puff.flat);
-      // The lit cap sits sunward, so a nearer puff leaves its shaded flank as a crevice on the one behind.
       const body = layer.createRadialGradient(0, 0, 0, 0, 0, r);
       const u = Math.max(0, Math.min(1, (lift - 0.2) / 0.5));
       const under = mix(tone.shade, tone.lit, u * u * (3 - 2 * u));
@@ -318,6 +316,7 @@ export function drawCloudBodies(ctx: Ctx, sky: Sky, clouds: readonly Cloud[], t:
       layer.beginPath();
       layer.arc(0, 0, r, 0, Math.PI * 2);
       layer.fill();
+      // The lit cap sits sunward, so a nearer puff leaves its shaded flank as a crevice on the one behind.
       const ox = lx * r * 0.34;
       const oy = (ly * r * 0.34) / puff.flat;
       const cap = layer.createRadialGradient(ox, oy, 0, ox, oy, r * 0.86);

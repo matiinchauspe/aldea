@@ -29,7 +29,6 @@ const WANDER: readonly (readonly [amplitude: number, wavelength: number])[] = [
   [0.22, 13],
   [0.14, 7.5],
 ];
-/** A lane swings away from each pocket beside it, which is most of what makes it wander. */
 const SWERVE = 0.5;
 const SWERVE_REACH = 1.6;
 const POCKET_GAP = 1.05;
@@ -49,7 +48,6 @@ const dist = (a: Spot, b: Spot) => Math.hypot(a.x - b.x, a.y - b.y);
 /** Inside the largest building's box plus a margin, around a plot any project could hold. */
 const nearPlot = (p: Spot, rings: readonly number[]) => rings.some((ring) => ringPlots(ring).some((plot) => Math.abs(p.x - plot.x) <= 2.9 && Math.abs(p.y - plot.y) <= 2.5));
 
-/** Catmull-Rom through the points, so the drawn lane curves where the graph only has chords. */
 export function smooth(pts: readonly Spot[], closed: boolean, n = SMOOTH): Spot[] {
   if (pts.length < 3) return [...pts];
   const at = (i: number) => (closed ? pts[(i + pts.length) % pts.length]! : pts[Math.max(0, Math.min(pts.length - 1, i))]!);
@@ -239,7 +237,6 @@ function build(village: Village): Roads {
       return true;
     });
   };
-  /** Bent like the rings, unless the bend would clip a plot the straight line misses. */
   const link = (from: number, to: number, ring: number) => {
     const [a, b] = [graph.nodes[from]!, graph.nodes[to]!];
     const len = dist(a, b);
@@ -321,7 +318,7 @@ function build(village: Village): Roads {
     if (workshop.inForge) continue;
     const door = { x: workshop.plot.x, y: workshop.plot.y + footprintOf(workshop).d / 2 + 0.4 };
     const doorId = add(door);
-    // Door faces the camera, so prefer lanes in front of it; fall back to any near lane when none are.
+    // Doors face the camera, hence lanes in front first.
     const ring = Math.round((Math.hypot(workshop.plot.x, workshop.plot.y) - bandRadius(0) - 3.5) / 7);
     const near = [ring, ring + 1].flatMap((band) => (bands[band]?.ids ?? []).filter((id): id is number => id !== undefined));
     const ahead = near.filter((id) => graph.nodes[id]!.y >= door.y - 0.3);
@@ -360,7 +357,6 @@ type Pair = [number, number];
 
 const featureCache = new WeakMap<Village, { roads: [Pair, Pair][]; sites: Pair[] }>();
 
-/** Every drawn road segment and every worked site, which scenery and the forest both keep off. */
 export function groundFeatures(village: Village): { roads: [Pair, Pair][]; sites: Pair[] } {
   const cached = featureCache.get(village);
   if (cached) return cached;
@@ -379,7 +375,6 @@ const AVENUE_POST_OFFSET = 1.7;
 
 const postCache = new WeakMap<Village, Spot[]>();
 
-/** A post a lane grazes is dropped, so no lantern stands in the road. */
 export function postsOf(village: Village): Spot[] {
   let posts = postCache.get(village);
   if (!posts) {
@@ -449,7 +444,7 @@ function rawPosts(village: Village): Spot[] {
 
 const STROKE_REACH = { avenue: 0.7, lane: 0.38, footpath: 0.3, trail: 0.3 };
 
-/** Every road segment with the half-width props and posts must keep off it; the Square's own plaza is paved over them. */
+/** The Square's plaza is paved over these, so props there are exempt. */
 export function strokesOf(village: Village): [[number, number], [number, number], number][] {
   const net = roadsOf(village);
   const out: [[number, number], [number, number], number][] = [];
@@ -463,7 +458,6 @@ export function strokesOf(village: Village): [[number, number], [number, number]
   return out;
 }
 
-/** Strokes plus every standing spot as a zero-length stroke, and each building body, for yard props to keep off. */
 export function keepOffOf(village: Village): Keep {
   const strokes = strokesOf(village);
   const bodies = [];

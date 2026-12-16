@@ -1,6 +1,6 @@
 import { hourOf, phaseAt, timeOfHour, type Phase } from "./daylight";
 
-/** `undefined` is live. Only the sky reads it, as a Date offset would also shift the stall check. */
+/** Only the sky reads it: a Date offset would also shift the stall check. */
 export type DevHour = number | undefined;
 
 export type DevAction = { kind: "set"; hour: number } | { kind: "step"; real: number } | { kind: "live" };

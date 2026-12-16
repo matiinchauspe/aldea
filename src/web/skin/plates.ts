@@ -17,10 +17,10 @@ const CARD = "rgba(24,17,12,.88)";
 const CLUSTER_CARD = "rgba(30,22,15,.95)";
 const TAG_INK = { ticket: "#fff8ea", project: "#cdb99a", tokens: "#6fb46f", flagged: "#ff7b7f", bang: "#ffffff" };
 const CLUSTER_INK = "#fff4dc";
-/**
- * A place name lettered on the ground. Clouds can drift under it, so its halo is judged over white,
- * which is why it is darker than the prototype's.
- */
+ /**
+  * Clouds can drift under it, so its halo is judged over white, which is why it is darker than the
+  * prototype's.
+  */
 export const CAPTION = { fg: "#fff4dc", halo: "rgba(40,25,10,.75)" };
 
 const BADGE_COLORS: Record<BadgeTone, [string, string]> = {
@@ -68,7 +68,6 @@ export interface WorkshopSign {
   name: string;
   color: string;
   badges: Badge[];
-  /** The ticket-source line, drawn only when the plate is close enough to read it. */
   source?: string;
 }
 
@@ -281,7 +280,6 @@ export function drawCluster(ctx: Ctx, text: string, colors: readonly string[], c
 export const ARROW_R = 14;
 const ARROW_PULSE_MS = 1400;
 
-/** Parked on the screen's edge, pointing at an apprentice that waits on you off-screen. `still` freezes the pulse. */
 export function drawArrow(ctx: Ctx, arrow: Arrow, now: number, still: boolean) {
   const pulse = still ? 0.4 : (now % ARROW_PULSE_MS) / ARROW_PULSE_MS;
   ctx.save();

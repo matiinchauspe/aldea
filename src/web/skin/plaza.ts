@@ -13,7 +13,7 @@ export const FOUNTAIN_REACH = 1.1;
 export const WELL_AT = { x: -2.0, y: -2.3 };
 /** The one spot near the Square clear of lanes, trails and plots, so it sits off the MARKET label. */
 export const STALL = { x: -1.8, y: 2.6, w: 1.2, d: 1.0 };
-/** Between the well and the stall, on the one stretch of Square ground clear of roads: the baker's oven. */
+/** Clear of roads, between the well and the stall. */
 export const OVEN = { x: -1.0, y: -4.0, w: 1.0, d: 0.8, H: 22 };
 export const SELLER_AT = { x: STALL.x - 0.55, y: STALL.y + STALL.d * 0.8 };
 
@@ -104,7 +104,6 @@ function drawStall(ctx: Ctx, now: number) {
   drawFigure(ctx, [sx, sy], { look: lookOf("market-seller"), color: "#c0392b", pose: poseOf({ kind: "stand" }, seconds, 0, 0.3), dir: "front", clock: seconds });
 }
 
-/** The flue's mouth in world pixels, where the oven's smoke starts. */
 export function ovenMouth(): Pt {
   return iso(OVEN.x + OVEN.w * 0.72, OVEN.y + OVEN.d * 0.3, OVEN.H + 30);
 }
@@ -135,7 +134,6 @@ function drawOven(ctx: Ctx) {
   ctx.fillRect(...mouth(0.76, 0), 5, 3);
 }
 
-/** `foot` is the ground the prop covers, in tiles: the clearance test and the shadows read it. */
 export function plazaProps(now: number): Prop[] {
   const f = FOUNTAIN_REACH;
   return [

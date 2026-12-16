@@ -79,7 +79,7 @@ export interface SceneState {
   /** Settled by the canvas when the village arrived, so a state flip between messages never teleports an apprentice. */
   spots?: ReadonlyMap<string, Spot>;
   plates?: Plates;
-  /** Each workshop playing its level-up beat, to the ms it started. */
+  /** Project to the ms its level-up beat started. */
   grown?: ReadonlyMap<string, number>;
   /** Wall-clock ms, shared by the state ladder and the pulse phase. */
   now?: number;
@@ -96,9 +96,8 @@ export interface View {
   bake: GroundBake;
   clouds: CloudLayer;
   labels: Labels;
-  /** The island radius drawn while it grows toward the village's own. */
   shown?: number;
-  /** How far in from each screen edge an arrow parks, so it clears the chrome laid over the canvas. */
+  /** In px from each screen edge. */
   insets?: Insets;
 }
 
@@ -107,7 +106,7 @@ export interface Picks {
   buildings: BuildingHit[];
   arrows: Arrow[];
   plates: PlateHit[];
-  /** The welcome board's screen rect, when it is on screen. */
+  /** The welcome board's screen rect; absent off screen. */
   entrance?: Box;
   camp?: Pt[];
 }
@@ -115,7 +114,6 @@ export interface Picks {
 type Tagged = Plate & { target?: Picked };
 
 const LOD_ZOOM = 0.3;
-/** From here a workshop plate is close enough to read a second line. */
 const DETAIL_ZOOM = 0.7;
 
 const FORGE_CROWD = "\u0000forge";
@@ -251,10 +249,9 @@ function drawGate(ctx: Ctx, gate: Gate) {
   ctx.stroke();
 }
 
-/** Where the board hangs from the lintel, in world pixels. */
 const BOARD_Z = 56;
 
-/** Drawn in screen space at `scale`, so it reads at any zoom; returns its screen rect for hover and click. */
+/** Drawn at screen `scale`, not world scale, so it reads at any zoom. */
 function drawWelcomeBoard(ctx: Ctx, at: Pt, labels: Labels, scale: number, hover: boolean): Box {
   ctx.save();
   ctx.translate(at[0], at[1]);
@@ -297,7 +294,6 @@ function drawWelcomeBoard(ctx: Ctx, at: Pt, labels: Labels, scale: number, hover
   ctx.fillStyle = SIGN_INK.title;
   ctx.font = "800 20px Georgia, system-ui, serif";
   ctx.fillText("Aldea", 6, y + 18);
-  // The anvil.
   ctx.fillStyle = "#2b2520";
   ctx.fillRect(-tw / 2 - 14, y + 15, 10, 4);
   ctx.fillRect(-tw / 2 - 12, y + 19, 6, 3);
@@ -505,7 +501,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     if (!lod) casters.push({ kind: "blob", x: post.x, y: post.y, reach: 0.95, half: 1.6 });
   }
   if (!lod) for (const sign of signpostsOf(village)) if (grounded(iso(sign.x, sign.y))) items.push({ depth: sign.x + sign.y, draw: () => drawSignpost(ctx, sign) });
-  // The lamps are the gate's outermost parts and are lanterns too, so the gate stands up together with them.
+  // The lamps are the gate's outermost parts, so the whole gate is on grown ground once they are.
   const gateUp = gate.lamps.every((lamp) => onGrown(iso(lamp.x, lamp.y)));
   if (gateUp && visible(iso(gate.g.x, gate.g.y))) items.push({ depth: gate.g.x + gate.g.y + 0.4, draw: () => drawGate(ctx, gate) });
 
@@ -514,7 +510,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   const glows: { at: Pt; radius: number; haze?: false; alpha?: number; rgb?: string; squash?: number }[] = [];
   const screens: { at: Pt; rgb: string; k: number }[] = [];
   const asScreen = (p: Pt) => toScreen(camera, p, size);
-  /** A crowd folded into its workshop's plate, by project, or `FORGE_CROWD` for the plaque. */
+  /** Keyed by project, or `FORGE_CROWD` for the plaque. */
   const crowdAt = new Map<string, number>();
   const plated = new Set<string>();
   const titled = (name: string, key: string) => {
@@ -739,7 +735,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     ctx.globalCompositeOperation = "source-over";
   }
   const day = dayGrade(light.night);
-  // Under the clouds, as in the prototype: the clouds were tuned against an ungraded day.
+  // Under the clouds: they were tuned against an ungraded day.
   if (day) grade(ctx, size, day);
   // Clouds sit above the village's dusk haze, lit straight by the low sun: under the tint they turn to smoke.
   const sky = { layer: view.clouds, width: size.width, height: size.height, world: [zoom, 0, 0, zoom, world.e / dpr, world.f / dpr] as const };
@@ -789,7 +785,6 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     ctx.globalCompositeOperation = "source-over";
   }
   if (screens.length > 0) {
-    // A screen lights its corner by day too, and more against the dark.
     const strength = 0.35 * (0.5 + light.night * 0.6);
     const rr = 24 * zoom;
     ctx.globalCompositeOperation = "screen";

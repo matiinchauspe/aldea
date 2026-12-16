@@ -1,6 +1,5 @@
 import type { SessionState } from "../../model/sessionstate";
 
-/** What a desk's screen shows: its occupant's state, or `off` when the desk is free. */
 export type Screen = "working" | "waiting" | "idle" | "off";
 
 /** A workshop has four desks; anyone past the fourth stands. */
@@ -20,7 +19,6 @@ export function screenFill(screen: Screen, seconds: number, phase: number): stri
   return screen === "idle" ? "#6a7da8" : "#1e2a33";
 }
 
-/** A free desk's dark screen casts no light. */
 export function screenGlow(screen: Screen): string | undefined {
   if (screen === "off") return undefined;
   return screen === "waiting" ? "255,150,60" : "120,200,255";

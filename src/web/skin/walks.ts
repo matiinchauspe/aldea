@@ -21,7 +21,7 @@ export interface Walk {
   leaving: boolean;
   dest: string;
   trip?: Trip;
-  /** A new arrival stops on the Square this far along its path, as if reporting in, before going on. */
+  /** `at` is path length from the start. */
   pause?: { at: number; ms: number };
 }
 
@@ -100,7 +100,6 @@ export function skirtFountain(path: readonly Spot[], square: Spot): Spot[] {
   return out;
 }
 
-/** In through the gate, a pause on the Square, then on to its spot. */
 function arrival(id: string, gate: Spot, square: Spot, to: Spot, route: Route): Pick<Walk, "path" | "pause"> {
   const stop = plazaSpot(id, square);
   const into = skirtFountain(route(gate, stop), square);

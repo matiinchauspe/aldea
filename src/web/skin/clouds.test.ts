@@ -43,7 +43,7 @@ function invert([a, b, c, d, e, f]: Matrix): Matrix {
 
 const rgbaOf = (color: string): Rgba => (/rgba\(([^)]+)\)/.exec(color)![1]!.split(",").map(Number) as Rgba);
 
-/** Paints the radial-gradient discs drawCloudBodies puts in its layer, source-over, so a test reads the layer's pixels. */
+/** Stands in for the canvas: rasterises the layer's radial discs so a test can read pixels. */
 function painter() {
   const fills: Fill[] = [];
   let m: Matrix = [1, 0, 0, 1, 0, 0];
@@ -77,7 +77,6 @@ function painter() {
     const k = o1 > o0 ? (u - o0) / (o1 - o0) : 0;
     return c0.map((v, j) => v + (c1[j]! - v) * k) as Rgba;
   };
-  /** Colour and coverage at a screen point: [r, g, b] unpremultiplied, and the alpha of all discs together. */
   const pixel = (x: number, y: number): Rgba => {
     let [r, g, b, a] = [0, 0, 0, 0];
     for (const fill of fills) {
@@ -102,7 +101,6 @@ interface Pass {
   alpha: number;
 }
 
-/** The screen: it only takes the layer, once per blend mode, at the alpha each pass is laid down with. */
 function screen() {
   const passes: Pass[] = [];
   const props: Record<string | symbol, unknown> = { globalCompositeOperation: "source-over", globalAlpha: 1 };
@@ -116,7 +114,7 @@ function screen() {
 
 const lum = ([r, g, b]: readonly number[]) => 0.3 * r! + 0.59 * g! + 0.11 * b!;
 
-/** The `color` blend: the layer's hue and saturation at the backdrop's luminosity, as the compositing spec defines it. */
+/** W3C compositing `color` blend (luminosity weights 0.3/0.59/0.11). */
 function colorBlend(backdrop: Rgb, source: Rgb): Rgb {
   const d = lum(backdrop) - lum(source);
   const c = source.map((v) => v + d) as Rgb;
@@ -125,7 +123,6 @@ function colorBlend(backdrop: Rgb, source: Rgb): Rgb {
   return c.map((v) => (lo < 0 ? l + ((v - l) * l) / (l - lo) : hi > 255 ? l + ((v - l) * (255 - l)) / (hi - l) : v)) as Rgb;
 }
 
-/** Lays one layer pixel over an opaque backdrop through every pass the screen took. */
 function over(backdrop: Rgb, [r, g, b, a]: Rgba, passes: readonly Pass[]): Rgb {
   let out = backdrop;
   for (const pass of passes) {
@@ -146,11 +143,10 @@ function drawn(cloudsDrawn: readonly Cloud[], hour: number, zoom: number) {
 
 const STEP = 8;
 
-/**
- * One cloud alone, centred and clear of the rim, sampled on a grid as the viewer sees it: rows top
- * to bottom. Without a ground, each pixel is the veil's own colour and opacity; over a ground, it
- * is the final colour there, weighted by how much cloud covers it.
- */
+ /**
+  * One cloud alone, sampled on a grid as the viewer sees it: rows top to bottom. Without a ground each
+  * pixel is the veil's own colour and opacity; over a ground, the final colour there, weighted by cover.
+  */
 function paint(cloud: Cloud, hour: number, zoom = 0.78, ground?: Rgb): Rgba[][] {
   const p = drawn([{ ...cloud, x: 0, y: 0 }], hour, zoom);
   const rows: Rgba[][] = [];
@@ -179,7 +175,6 @@ function hsl([r, g, b]: Rgba): [number, number, number] {
   return [h * 60, s, l];
 }
 
-/** The coverage-weighted colour of a band of rows, the way the eye averages a cloud's top or its base. */
 function band(rows: Rgba[][], from: number, to: number): Rgba {
   const sum: Rgba = [0, 0, 0, 0];
   for (const row of rows.slice(Math.floor(rows.length * from), Math.ceil(rows.length * to))) {

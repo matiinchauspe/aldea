@@ -71,7 +71,7 @@ export function phaseAt(hour: number): Phase {
 
 const two = (n: number) => String(n).padStart(2, "0");
 
-/** The epsilon keeps 7:05 from reading 07:04 once the minutes went through a division. */
+/** The epsilon keeps 7:05 from flooring to 07:04 after the hour went through a division. */
 export function timeOfHour(hour: number): string {
   const minutes = Math.floor((((hour % 24) + 24) % 24) * 60 + 1e-6);
   return `${two(Math.floor(minutes / 60))}:${two(minutes % 60)}`;
@@ -88,14 +88,13 @@ export const lanternsLit = (light: Light) => light.night > LANTERN_NIGHT;
 export interface NightFinish {
   top: string;
   bottom: string;
-  /** How strongly each large glow hazes the ground around it, as a share of the glow's own alpha. */
   halo: number;
 }
 
-/**
- * The multiply tint alone leaves the night grass a saturated teal; this cool grade and the glow haze
- * turn it the moonlit grey-blue of the prototype.
- */
+ /**
+  * The multiply tint alone leaves night grass a saturated teal; this grade, the glow haze and a darker
+  * rim turn it moonlit grey-blue. Day gets nothing, so the day finish can grade it separately.
+  */
 export function nightFinish(night: number): NightFinish | undefined {
   if (night <= 0) return undefined;
   return {
@@ -110,7 +109,6 @@ export interface Grade {
   bottom: string;
 }
 
-/** Warm sun from the top, cool shade at the foot of the frame; it gives way to the night grade as the night comes in. */
 export function dayGrade(night: number): Grade | undefined {
   const day = 1 - night;
   if (day <= 0) return undefined;

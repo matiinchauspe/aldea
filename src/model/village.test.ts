@@ -81,7 +81,7 @@ describe("plots", () => {
     for (const [i, a] of slots.entries()) {
       expect(Math.hypot(slotPlot(a).x, slotPlot(a).y)).toBeGreaterThan(6);
       for (const b of slots.slice(i + 1)) {
-        // Forge bays share one building, so only a bay against a ring plot can collide.
+        // Bays share one building, so they overlap each other by design.
         if (a.zone === "forge" && b.zone === "forge") continue;
         expect(overlap(slotPlot(a), slotPlot(b))).toBe(false);
       }

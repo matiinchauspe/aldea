@@ -12,7 +12,7 @@ export function chimneyMouth(f: Footprint, cx: number, cy: number): Pt {
 }
 
 /**
- * Puffs are a pure function of the clock, so a frame allocates nothing and a pause freezes them.
+ * No state: a frame allocates nothing and a pause freezes the puffs.
  * `warm` is how much lantern light reaches the plume: at night a plume would otherwise vanish into the dark grass.
  * `day` shades each puff's underside: a flat pale puff is lost against the pale cobbles in full sun.
  */

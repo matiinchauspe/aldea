@@ -10,11 +10,10 @@ export interface PersonHit {
   bottom: number;
 }
 
+/** Both polygons are in canvas pixels. */
 export interface BuildingHit {
   workshop: Workshop;
-  /** Where a click lands, in canvas pixels. */
   outline: Pt[];
-  /** Where hover holds, in canvas pixels. */
   reach: Pt[];
 }
 
@@ -33,7 +32,6 @@ export interface Hits {
   /** In draw order; a plate with nothing to open, like the Forge's plaque, is left out. */
   plates?: readonly PlateHit[];
   people?: readonly PersonHit[];
-  /** The Outskirts camp's tent, in canvas pixels. */
   camp?: readonly Pt[];
   buildings?: readonly BuildingHit[];
 }
@@ -54,7 +52,6 @@ export function pick(x: number, y: number, hits: Hits): Picked | undefined {
   return building ? { kind: "workshop", workshop: building.workshop } : undefined;
 }
 
-/** A person under the pointer holds no roof open; on bare ground the closed silhouettes decide. */
 export function hovered(x: number, y: number, people: readonly PersonHit[], buildings: readonly BuildingHit[]): string | undefined {
   const hit = pick(x, y, { people, buildings });
   if (hit) return hit.kind === "workshop" ? hit.workshop.project : undefined;

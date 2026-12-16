@@ -24,7 +24,6 @@ export function grew(before: ReadonlyMap<string, Tier>, workshops: readonly Work
   });
 }
 
-/** The beats still playing at `now`, keyed by project to their start. */
 export function levelUps(before: ReadonlyMap<string, Tier> | undefined, workshops: readonly Workshop[], running: ReadonlyMap<string, number>, now: number): Map<string, number> {
   const beats = new Map([...running].filter(([, start]) => now - start < LEVEL_UP_MS));
   if (before) for (const w of grew(before, workshops)) beats.set(w.project, now);
@@ -39,7 +38,6 @@ const unit = (i: number, salt: number) => {
   return s - Math.floor(s);
 };
 
-/** Scaffold poles and three rails up the two near walls, with dust kicked off the front, fading out over the beat. */
 export function drawScaffold(ctx: Ctx, f: Footprint, age: number) {
   const left = LEVEL_UP_MS / 1000 - age;
   const { x, y, w, d } = f;
@@ -56,7 +54,6 @@ export function drawScaffold(ctx: Ctx, f: Footprint, age: number) {
   }
   ctx.stroke();
   ctx.restore();
-  // The first ten burst together as the building jumps; the rest trickle out while the scaffold stands.
   for (let i = 0; i < DUST; i++) {
     const born = i < 10 ? 0 : (i - 10) * 0.2;
     const t = (age - born) / DUST_LIFE;
@@ -69,7 +66,7 @@ export function drawScaffold(ctx: Ctx, f: Footprint, age: number) {
   }
 }
 
-/** The "▲ tier" label starts just over the nameplate and rises 26px, in screen pixels so it reads at any zoom. */
+/** The rise is in screen pixels, so it reads at any zoom. */
 export function drawLevelUpLabel(ctx: Ctx, text: string, at: [number, number], age: number) {
   const left = LEVEL_UP_MS / 1000 - age;
   const k = 1 - left / (LEVEL_UP_MS / 1000);

@@ -4,7 +4,7 @@ import { projectName, type Apprentice, type Village } from "./village";
 
 /** Undefined `tickets` means the source could not say. */
 export interface PlateFacts {
-  /** The sheet's `tickets` value, absent when the sheet names none. */
+  /** The sheet's `tickets` value. */
   source?: string;
   tickets?: number;
   /** One entry per open ticket, true where it is AFK. */

@@ -4,7 +4,7 @@ import type { Selection } from "./workshop/useWorkshop";
 
 export interface WaitingTarget {
   apprentice: Apprentice;
-  /** The panel to open beside the terminal; the Square has none. */
+  /** Undefined for the Square, which has no panel. */
   selection: Selection | undefined;
 }
 

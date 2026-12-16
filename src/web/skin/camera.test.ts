@@ -79,7 +79,6 @@ const screens = [
 ];
 const radii = [22, 28, 40, 70];
 
-/** The screen rectangle the camera shows, in world pixels. */
 function view(cam: Camera, s: Size) {
   const [x0, y0] = toWorld(cam, [0, 0], s);
   const [x1, y1] = toWorld(cam, [s.width, s.height], s);
@@ -93,7 +92,7 @@ describe("the fit view", () => {
       for (const s of screens) {
         if (fitZoom(rim, s) === MIN_ZOOM) continue;
         const v = view(fitCamera(rim, s), s);
-        // The 1.05 closeness trims a hair of the corner tips on a width-bound screen, as the prototype's does.
+        // 1.05 closeness trims a hair of the corner tips on width-bound screens.
         expect(v.x1 - v.x0).toBeGreaterThan((rim.maxX - rim.minX) * 0.97);
         expect(v.y1 - v.y0).toBeGreaterThan((rim.maxY - rim.minY) * 0.97);
         expect(v.y1).toBeGreaterThan(rim.maxY);
@@ -121,7 +120,6 @@ describe("the fit view", () => {
         const cam = fitCamera(rim, s);
         const [, y] = toScreen(cam, [g[0], g[1]], s);
         expect(y).toBeGreaterThan(0);
-        // The gate stands near the island's south corner, so on a wide island only its foot is near the edge.
         expect(y).toBeLessThan(s.height - 36);
       }
     }

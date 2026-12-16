@@ -21,7 +21,6 @@ export interface BuildingLook {
   inside?: Inside;
 }
 
-/** What an open roof shows: the desks' screens, seated in order, and the board's cards, true where AFK. */
 export interface Inside {
   desks: readonly Screen[];
   board: readonly boolean[];
@@ -491,7 +490,6 @@ function deskSpots(f: Footprint, style: Style): Pt[] {
   ];
 }
 
-/** Each lit screen's glow, at the screen's middle, as RGB for the additive glow pass. */
 export function screenGlows(workshop: Workshop, desks: readonly Screen[]): { at: Pt; rgb: string }[] {
   return deskSpots(footprintOf(workshop), styleFor(workshop)).flatMap(([dx, dy], i) => {
     const rgb = screenGlow(desks[i] ?? "off");
@@ -570,9 +568,8 @@ export const OPEN_STUB = 28;
 const HOVER_REACH = 12;
 
 /**
- * `outline` takes the click and sets the cursor. `reach` holds the hover, and is the closed
- * silhouette at any openness: an outline that shrank with the roof would drop the pointer as the
- * roof opened, close it again, and flicker on every move.
+ * `reach` is the closed silhouette at any openness: an outline that shrank with the roof would drop
+ * the pointer as the roof opened, close it again, and flicker on every move.
  */
 export function buildingHit(workshop: Workshop, f: Footprint, open: number): BuildingHit {
   const closed = f.H + f.rh;

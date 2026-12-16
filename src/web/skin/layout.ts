@@ -42,7 +42,6 @@ export function styleFor(workshop: Workshop): Style {
   return STYLES[FREE_STYLES[hash(workshop.project) % FREE_STYLES.length]!];
 }
 
-/** Each tier is the same building bigger, in the prototype's steps. */
 export const TIER_SCALE: Record<Tier, number> = { cabin: 0.64, house: 0.82, hall: 1 };
 /** The roof shrinks less than the walls, so a Cabin's roof reads steep and a Hall's reads tall. */
 const ROOF_SCALE: Record<Tier, number> = { cabin: 0.72, house: 0.85, hall: 1 };
@@ -135,7 +134,7 @@ export function apprenticeSpots(village: Village): Map<string, { x: number; y: n
 
 export const SQUARE_HALF = 2.5;
 export const FORGE_BODY: Footprint = { x: -10.2, y: -5.5, w: 5, d: 11, H: 58, rh: 34 };
-/** The building plus the cobbles before its door, which run up to the Square. */
+/** Body plus the cobbled front, which runs up to the Square. */
 export const FORGE_YARD = { x0: FORGE_BODY.x - 0.4, x1: FORGE_BODY.x + FORGE_BODY.w + 2.4, y0: FORGE_BODY.y - 0.4, y1: FORGE_BODY.y + FORGE_BODY.d + 0.4 };
 export const FORGE_DOOR = { x: FORGE_BODY.x + FORGE_BODY.w, y: FORGE_BODY.y + FORGE_BODY.d / 2 };
 const FORGE_BAY_MAX = 2.6;
@@ -159,7 +158,7 @@ export function forgeStandingSpot(index: number, count: number, person: number):
 
 const LEAN_TO_HOME = FORGE_BODY.y + 2.6;
 
-/** Off the door's frontage and between two bays' queues, so nobody stands inside the outdoor anvil. */
+/** Clear of the door and the bays' queues, or people stand inside the anvil. */
 export function leanToAt(count: number): { x: number; y: number } {
   const queues = Array.from({ length: count }, (_, i) => [0, 1].map((p) => forgeStandingSpot(i, count, p).y)).flat();
   const edges = Array.from({ length: count }, (_, i) => forgeBay(i, count).y1);
@@ -180,20 +179,17 @@ const GATE_BEYOND_LANE = 2;
 
 const chebyshev = (p: { x: number; y: number }) => Math.max(Math.abs(p.x), Math.abs(p.y));
 
-/** A smaller island is shown at once: the ground is painted only to the new size. */
 export function grownRadius(shown: number | undefined, target: number, seconds: number): number {
   if (shown === undefined || shown >= target) return target;
   const next = shown + (target - shown) * Math.min(1, seconds * 2.2);
   return target - next < 0.05 ? target : next;
 }
 
-/** Just big enough for what the village uses, so a small one is a clearing in the forest, not a meadow. */
 export function islandRadius(village: Village): number {
   const rings = village.rings ?? 0;
   let reach = chebyshev(village.outskirts) + OUTSKIRTS_HALF;
   for (const w of village.workshops) reach = Math.max(reach, chebyshev(w.plot) + PLOT_HALF);
   for (const kind of ["grove", "outcrop", "pond"] as const) reach = Math.max(reach, chebyshev(overflowFor(kind, rings).at));
-  // The gate sits on the diagonal, √2 further out than its corner offset.
   const gate = (bandRadius(rings) + GATE_BEYOND_LANE) * Math.SQRT1_2 + GATE_IN;
   return Math.max(MIN_ISLAND, Math.ceil(reach + ISLAND_MARGIN), Math.ceil(gate));
 }
@@ -204,13 +200,13 @@ export function islandBounds(radius: number): Rect {
   return { minX: left[0], maxX: right[0], minY: iso(-radius, -radius)[1], maxY: iso(radius, radius)[1] + SOIL_DEPTH };
 }
 
-/** The gate stands on the avenue near the island's south corner, the corner nearest the camera. */
+/** The south corner, nearest the camera. */
 export function entrance(village: Village): { x: number; y: number } {
   const radius = islandRadius(village) - GATE_IN;
   return { x: radius, y: radius };
 }
 
-/** Where the avenue meets the rim, beyond the gate: arrivals start here and leavers end here. */
+/** Arrivals start here and leavers end here. */
 export function rimPoint(village: Village): { x: number; y: number } {
   const radius = islandRadius(village) - RIM_IN;
   return { x: radius, y: radius };

@@ -14,7 +14,6 @@ export const RANK = { plaque: 0, waiting: 1, workshop: 2, cluster: 3, tag: 4 } a
 export interface Plate {
   rank: number;
   box: Box;
-  /** A plate that may slide up to the next free spot instead of being dropped. */
   slides: boolean;
   draw(dy: number): void;
 }
@@ -33,7 +32,6 @@ export function overlap(a: Box, b: Box, gap = 0): boolean {
 
 const moved = (box: Box, dy: number): Box => ({ ...box, top: box.top + dy });
 
-/** Plates never stack: each claims its spot in rank order, and one that cannot have it slides clear or yields. */
 export function arrange<P extends Plate>(plates: readonly P[]): Placed<P>[] {
   const placed: Placed<P>[] = [];
   const ordered = plates.map((plate, i) => ({ plate, i })).sort((a, b) => a.plate.rank - b.plate.rank || a.i - b.i);

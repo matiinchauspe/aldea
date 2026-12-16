@@ -5,7 +5,7 @@ export interface Ticket {
   title: string;
   status: string;
   url?: string;
-  /** No human in the loop. Undefined where the source does not say, which reads as HITL. */
+  /** Undefined where the source does not say, which reads as HITL. */
   afk?: boolean;
 }
 
@@ -51,7 +51,6 @@ export function parseFileTicket(file: ArtifactFile): FileTicket | undefined {
   return { feature: file.feature, namespace: file.kind, number, title, status, blockedBy, afk: isAfk(file.kind, field(file.text, "Type")) };
 }
 
-/** A decision's type fixes its axis, a task's is stamped on it, and an implementation ticket is built unattended. */
 function isAfk(namespace: Namespace, type: string | undefined): boolean {
   if (namespace === "implementation") return true;
   return type !== undefined && (/^research\b/i.test(type) || /\(AFK\)/i.test(type));

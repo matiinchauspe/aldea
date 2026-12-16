@@ -7,9 +7,8 @@ import { footprintOf, FORGE_BODY, FORGE_DOOR, forgeBay, forgeMembers, OUTSKIRTS_
 type Ctx = CanvasRenderingContext2D;
 
 export interface Owner {
-  /** Where the apprentice's workshop opens onto the ground, in tiles. */
+  /** In tiles. */
   door: { x: number; y: number };
-  /** The ground the owner highlight covers, in tiles. */
   yard: { x: number; y: number; w: number; d: number };
   color: string;
 }

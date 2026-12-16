@@ -15,7 +15,6 @@ export type Hovered =
 
 export interface TipLine {
   text: string;
-  /** Drawn as a dot before the text. */
   color?: string;
 }
 
@@ -103,7 +102,6 @@ function clusterTip(label: string, ids: readonly string[], village: Village, lan
   return { title: label, lines, hint: t(lang, "tipZoomIn") };
 }
 
-/** Undefined when what was hovered has gone from the village since. */
 export function tipOf(hovered: Hovered, village: Village, lang: Lang, now: Date): Tip | undefined {
   switch (hovered.kind) {
     case "apprentice": {
@@ -125,7 +123,6 @@ const OFFSET_X = 16;
 const OFFSET_Y = 18;
 const MARGIN = 8;
 
-/** Below and right of the pointer as the prototype puts it; flipped above when it would run off the bottom. */
 export function placeTip(at: { x: number; y: number }, tip: { width: number; height: number }, view: { width: number; height: number }): { x: number; y: number } {
   const x = Math.max(MARGIN, Math.min(at.x + OFFSET_X, view.width - tip.width - MARGIN));
   const below = at.y + OFFSET_Y;

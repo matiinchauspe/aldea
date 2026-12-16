@@ -76,7 +76,7 @@ export function pocketsFor(rings: number): Pocket[] {
   return pockets;
 }
 
-/** Only these are worked, so only these get a trail and a clearing; the rest of the band stays forest. */
+/** Only worked pockets get a trail and a clearing; the rest of the band stays forest. */
 export function reachedPockets(rings: number, plots: readonly Plot[]): Pocket[] {
   const doors = plots.map(doorOf);
   return pocketsFor(rings).filter((p) => doors.some((d) => Math.hypot(p.at.x - d.x, p.at.y - d.y) <= REACH));

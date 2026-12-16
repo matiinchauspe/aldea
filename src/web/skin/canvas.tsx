@@ -38,10 +38,9 @@ function chromeOver(canvas: HTMLCanvasElement): Rect[] {
     return { left: r.left - box.left, top: r.top - box.top, right: r.right - box.left, bottom: r.bottom - box.top };
   });
 }
-/**
- * What the panel and the terminal will cover once open. It is read from their CSS sizes, not their boxes,
- * because a click flies before React has rendered the panel it opens.
- */
+ /**
+  * Read from CSS sizes, not boxes: a click flies before React has rendered the panel it opens.
+  */
 function coverOf(canvas: HTMLCanvasElement, open: { panel: boolean; terminal: boolean }): Cover {
   const stage = canvas.closest(".stage");
   if (!stage) return { right: 0, bottom: 0 };
@@ -62,7 +61,7 @@ const CLOCK_MS = 30_000;
 const WHEEL_STEP = 1.0015;
 const ZOOM_STEP = 1.25;
 const OPENING_AT: [number, number] = [60, -10];
-/** The prototype's cluster click: close enough that the crowd splits back into nameplates. */
+/** Close enough that the crowd splits back into nameplates. */
 const CLUSTER_ZOOM = 1.05;
 
 interface Props {
@@ -102,13 +101,12 @@ interface Live {
   hour: number | undefined;
   picks: Picks;
   frame: number;
-  /** When the roofs last eased, while any is still moving. A roof that starts after an idle spell starts from rest. */
+  /** Unset while no roof moves, so a roof that starts after an idle spell starts from rest. */
   eased: number | undefined;
   walking: WalkState;
   spots: Map<string, { x: number; y: number }>;
   flight: Flight | undefined;
   reduced: boolean;
-  /** The island radius last drawn, and when, so a growing island eases out over real time. */
   shown: { radius: number; at: number } | undefined;
   /** The tiers of the last village, so the next one can tell which workshop grew. */
   tiers: Map<string, Tier> | undefined;
@@ -189,7 +187,6 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
     const state = live.current;
     return clampCamera(camera, islandOf(state.village), state.size);
   };
-  // Under reduced motion a flight is a jump: the same destination, with nothing in between.
   const flyTo = (at: Pt, options: { zoom?: number; cover?: Cover } = {}) => {
     const state = live.current;
     if (!state.camera) return;

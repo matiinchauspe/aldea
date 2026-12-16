@@ -20,7 +20,7 @@ export interface Prop {
 /** A road segment and how far its stroke reaches from the centreline, in tiles. */
 export type Stroke = readonly [Pt, Pt, number];
 
-/** What a yard prop must keep off: road strokes and people, and every building body. */
+/** Standing spots join `strokes`, so people stay clear too. */
 export interface Keep {
   strokes: readonly Stroke[];
   bodies: readonly { x0: number; y0: number; x1: number; y1: number }[];
@@ -220,10 +220,7 @@ export interface Plan {
   dropped: number;
 }
 
-/**
- * Places each prop on the nearest ground in `bounds` that keeps off roads, bodies, people and the props already
- * standing in `taken`, which every yard shares so neighbours never overlap.
- */
+ /** `taken` is shared by every yard, so neighbours never overlap. */
 function placer(bounds: Foot, keep: Keep, taken: Foot[]) {
   const local: Keep = {
     strokes: keep.strokes.filter(([a, b, pad]) => segmentGap(bounds, a, b) < pad),
@@ -266,7 +263,6 @@ function placer(bounds: Foot, keep: Keep, taken: Foot[]) {
   return { plan, put, fix };
 }
 
-/** The front stays clear for the people standing there; a bigger tier and each style add their own props. */
 export function yardProps(workshop: Workshop, keep: Keep = NO_KEEP, taken: Foot[] = []): Prop[] {
   return yardPlan(workshop, keep, taken).props;
 }
@@ -274,6 +270,7 @@ export function yardProps(workshop: Workshop, keep: Keep = NO_KEEP, taken: Foot[
 export function yardPlan(workshop: Workshop, keep: Keep = NO_KEEP, taken: Foot[] = []): Plan {
   const f = footprintOf(workshop);
   const { x: px, y: py } = workshop.plot;
+  // The front stays clear for the people standing there.
   const { plan, put, fix } = placer({ x0: px - 6.5, y0: py - 5, x1: px + 6.5, y1: py + 6.5 }, keep, taken);
   const kind = styleFor(workshop).kind;
   const right = f.x + f.w + 0.7;
@@ -425,7 +422,7 @@ function around(seed: number, reach: number): Pt {
   return [Math.cos(angle) * dist, Math.sin(angle) * dist];
 }
 
-/** A field is tended from the road, so it sits just off one rather than out in the forest. */
+/** A field is tended from the road. */
 function besideRoad(roads: readonly (readonly [Pt, Pt])[], seed: number, span: number): Pt {
   if (roads.length === 0) return [0, 0];
   const [a, b] = roads[Math.floor(noise(seed * 2.17 + 1) * roads.length)]!;
@@ -480,7 +477,7 @@ export function drawClearing(ctx: Ctx, at: { x: number; y: number }, half: numbe
 }
 
 const tentOf = (at: { x: number; y: number }) => ({ x: at.x - 1.6, y: at.y - 1.2, w: 2.6, d: 1.8 });
-/** Taller than the ridge, as the prototype's tent pick is, so the guy ropes and the flap count too. */
+/** Taller than the ridge, so the guy ropes and the flap count too. */
 const TENT_PICK_H = 48;
 
 export function campOutline(at: { x: number; y: number }): Pt[] {

@@ -92,7 +92,6 @@ export function millstone(ctx: Ctx, x: number, y: number) {
 
 const FRUIT = ["#d6453a", "#8fbf4a", "#e8a23a", "#d6453a", "#8fbf4a"];
 
-/** A canvas-roofed stall: its footprint is x..x+w, y..y+d, the counter on the front edge. */
 export function stall(ctx: Ctx, x: number, y: number, w: number, d: number, stripe: string, goods: boolean) {
   const [cx, cy] = iso(x + w / 2, y + d / 2);
   ellipse(ctx, cx, cy, w * 24, d * 12, "rgba(0,0,0,.2)");

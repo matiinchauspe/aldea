@@ -61,7 +61,6 @@ export interface AmbientInput {
   burrows: readonly Pt[];
   ponds: readonly Pocket[];
   overflowPond: Pocket;
-  /** Where fireflies swarm: the resource pockets, and the wilder overflow sites, which get a larger swarm. */
   pockets: readonly Pt[];
   overflows: readonly Pt[];
   /** Ground props cover, so a home never lands under a barrel or a cart. */

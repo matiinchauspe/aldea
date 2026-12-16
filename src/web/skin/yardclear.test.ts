@@ -39,7 +39,6 @@ const inside = (p: Pt, r: Rect, pad: number) => p[0] > r.x0 - pad && p[0] < r.x1
 const overlap = (a: Rect, b: Rect, pad: number) => a.x0 < b.x1 + pad && a.x1 > b.x0 - pad && a.y0 < b.y1 + pad && a.y1 > b.y0 - pad;
 const rectOf = (f: { x: number; y: number; w: number; d: number }): Rect => ({ x0: f.x, y0: f.y, x1: f.x + f.w, y1: f.y + f.d });
 
-/** Nearest approach of a rectangle to a polyline, sampling its edges and the line. */
 function nearest(r: Rect, line: readonly Pt[]): number {
   let best = Infinity;
   const edge: Pt[] = [];
@@ -59,7 +58,6 @@ function nearest(r: Rect, line: readonly Pt[]): number {
   return best;
 }
 
-/** What the yards must keep off before any of them is placed: the Square's props and the piers. */
 function groundTaken(v: Village): Foot[] {
   const piers = ambientPlan({ radius: 20, roads: strokesOf(v).map(([a, b]) => [[a[0], a[1]], [b[0], b[1]]]), clear: keepClear(v), yards: [], burrows: [], ponds: pocketsFor(v.rings).filter((p) => p.kind === "pond"), overflowPond: overflowFor("pond", v.rings), pockets: [], overflows: [] }).piers;
   return [...plazaProps(0).flatMap((p) => (p.foot ? [p.foot] : [])), ...piers.map((p) => ({ x0: Math.min(p.x0, p.x1), x1: Math.max(p.x0, p.x1), y0: Math.min(p.y0, p.y1), y1: Math.max(p.y0, p.y1) }))];

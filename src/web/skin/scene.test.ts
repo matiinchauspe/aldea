@@ -22,7 +22,6 @@ interface Op {
   text?: string;
   blend?: unknown;
   font?: string;
-  /** Where a text op lands on the device canvas. */
   at?: [number, number];
 }
 

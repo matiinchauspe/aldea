@@ -275,7 +275,6 @@ function drawRoads(ctx: Ctx, net: Net, at: Viewport, lod: boolean) {
     const { width, fill } = LOOK[kind];
     if (kind === "trail") stroke(ctx, roads, at, width, fill, [10, 5]);
     else {
-      // A faint wider pass so the dirt fades into the grass instead of ending on a hard line.
       if (kind !== "avenue") stroke(ctx, roads, at, width + 3, fill.startsWith("#") ? `${fill}66` : fill);
       stroke(ctx, roads, at, width, fill);
     }

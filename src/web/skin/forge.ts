@@ -167,7 +167,7 @@ function engraver(ctx: Ctx, ax: number, ay: number) {
   ellipse(ctx, flame[0], flame[1], 1.8, 3, "#ffcf5a");
 }
 
-/** The prototype's sizes read as dark specks on the wider bays here, so each instrument is drawn larger about its foot. */
+/** Prototype sizes read as dark specks on the wider bays. */
 const INSTRUMENT_SCALE = 1.75;
 
 function instrument(ctx: Ctx, kind: Instrument, ax: number, ay: number, hot: boolean, t: number) {
@@ -183,16 +183,15 @@ function instrument(ctx: Ctx, kind: Instrument, ax: number, ay: number, hot: boo
   ctx.restore();
 }
 
-/** The Forge's own fire, at the nave's centre facing the door; it burns whether or not anyone is working. */
+/** Burns whether or not anyone is working. */
 export const HEARTH = { x: FORGE_BODY.x + 3.2, y: FORGE_BODY.y + FORGE_BODY.d / 2 };
 const TROUGH = { x: HEARTH.x, y: HEARTH.y + 1.05 };
-/** Open at night the fire is the nave's focus: a deep orange flare at the coals and a pool on the floor around them. */
 export const hearthGlows = [
   { at: iso(HEARTH.x, HEARTH.y, 17), radius: 95, alpha: 0.85, rgb: "255,130,40" },
   { at: iso(HEARTH.x, HEARTH.y, 0), radius: 130, alpha: 0.5, rgb: "255,130,40", squash: 0.6 },
 ];
 
-/** Its hood fades as the Forge opens, like the lean-to's roof, or it would hide the bay behind it. */
+/** Hood fades as the Forge opens, or it would hide the bay behind. */
 function hearth(ctx: Ctx, t: number, open: number) {
   const { x: ax, y: ay } = HEARTH;
   solid(ctx, ax - 0.65, ay - 0.6, 0, 1.3, 1.2, 17, "#8c4b36");

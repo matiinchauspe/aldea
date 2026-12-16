@@ -14,7 +14,6 @@ export interface Arrow {
   y: number;
   /** Radians, pointing outward from the edge the arrow sits on. */
   angle: number;
-  /** How many off-screen targets this arrow stands for. */
   count: number;
 }
 
@@ -38,7 +37,6 @@ export const EDGE_INSETS: Insets = { top: 30, right: 64, bottom: 60, left: 34 };
 /** Half the arrow plus its pulse ring, so the ring never touches the chrome the arrow stays clear of. */
 export const CLEARANCE = 32;
 
-/** Pushes each edge in past the chrome that hugs it, so an arrow never draws under a panel, the log or a button. */
 export function insetsFor(size: Size, chrome: readonly Rect[], base: Insets = EDGE_INSETS): Insets {
   const insets = { ...base };
   for (const rect of chrome) {

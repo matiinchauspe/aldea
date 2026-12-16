@@ -77,10 +77,9 @@ export function paintSoil(ctx: Ctx, R: number): void {
   ctx.stroke();
 }
 
-/**
- * The grass, the soil edge and the forest, painted once into the shared canvas. Roads, the Square
- * and buildings are drawn live over it, so zooming in never shows a soft, upscaled road.
- */
+ /**
+  * Roads, the Square and buildings are drawn live over it, so zooming in never shows a soft, upscaled road.
+  */
 export function paintGround(ctx: Ctx, frame: GroundFrame, radius: number, village: Village, fields: readonly { x: number; y: number }[]): void {
   const R = radius;
   ctx.setTransform(frame.scale, 0, 0, frame.scale, -frame.x * frame.scale, -frame.y * frame.scale);
@@ -183,13 +182,12 @@ const plot = (f: Pick<Footprint, "x" | "y" | "w" | "d">, pad: number): Pt[] => [
   iso(f.x - pad, f.y + f.d + pad),
 ];
 
-/** What sits a building on the ground rather than floating over it: soft contact shade, worn yard, a plinth, flower boxes. */
 function paintGrounding(ctx: Ctx, village: Village, scale: number) {
   const homes = village.workshops.filter((w) => !w.inForge);
   const bodies: Footprint[] = homes.map(footprintOf);
   if (village.workshops.some((w) => w.inForge)) bodies.push(FORGE_BODY);
   ctx.save();
-  // The filter blurs in canvas pixels, so it follows the bake's scale to stay the prototype's 6 world pixels.
+  // Canvas filters blur in canvas pixels, so scale the 6 world px.
   ctx.filter = `blur(${6 * scale}px)`;
   for (const f of bodies) polygon(ctx, plot(f, 0.35), "rgba(20,25,10,.32)");
   ctx.restore();
@@ -230,7 +228,6 @@ const FOREST_FAR = 7.5;
 /** Close enough that the far ground reads as one canopy, as the prototype packs it. */
 const FOREST_STEP = 1.05;
 
-/** Distance in tiles from each cell to the nearest road, site, kept-clear box or field, by a two-pass chamfer. */
 function reachGrid(R: number, clear: readonly { x0: number; y0: number; x1: number; y1: number }[], roads: readonly [Pt, Pt][], points: readonly Pt[]) {
   const size = Math.ceil(2 * R) + 1;
   const d = new Float32Array(size * size).fill(Infinity);
@@ -263,7 +260,6 @@ function reachGrid(R: number, clear: readonly { x0: number; y0: number; x1: numb
   return (x: number, y: number) => d[Math.min(size - 1, Math.max(0, Math.round(y + R))) * size + Math.min(size - 1, Math.max(0, Math.round(x + R)))]!;
 }
 
-/** 0 in the meadow, rising to 1 where the forest is thick: far from everything the village uses. */
 function forestDepth(R: number, village: Village, fields: readonly { x: number; y: number }[]) {
   const { roads, sites } = groundFeatures(village);
   const reach = reachGrid(R, keepClear(village), roads, [...sites, ...fields.map((f): Pt => [f.x, f.y])]);
@@ -273,7 +269,7 @@ function forestDepth(R: number, village: Village, fields: readonly { x: number; 
   };
 }
 
-/** Thick wherever the ground is far from everything the village uses, so a small village sits in a clearing. */
+/** So a small village sits in a clearing. */
 export function forestPlan(R: number, village: Village, fields: readonly { x: number; y: number }[]): Tree[] {
   const clear = keepClear(village);
   const { roads, sites } = groundFeatures(village);
