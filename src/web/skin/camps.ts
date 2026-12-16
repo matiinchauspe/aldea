@@ -101,6 +101,8 @@ export function campsOf(village: Village): Map<string, Camp> {
     return { id: disc.id, kind: KIND_OF[disc.kind]!, at, box: boxAt(at), face: { x: -d.x, y: -d.y } };
   };
   for (const disc of discs) {
+    // Gold goes to the Market, so a gold mine keeps its disc as an obstacle but raises no camp.
+    if (disc.kind === "gold") continue;
     const toward = Math.atan2(-disc.c.y, -disc.c.x);
     const flip = hash(disc.id) % 2 ? -1 : 1;
     let placed: Camp | undefined;

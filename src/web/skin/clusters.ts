@@ -62,12 +62,13 @@ export interface PlaceNames {
   market: string;
   grove: string;
   quarry: string;
+  gold: string;
   lake: string;
   road: string;
 }
 
 const ROAD_CELL = 7;
-const SITE_NAME: Record<Activity, keyof PlaceNames | undefined> = { read: "grove", run: "quarry", web: "lake", git: "market", edit: undefined };
+const SITE_NAME: Record<Activity, keyof PlaceNames | undefined> = { read: "grove", run: "quarry", web: "lake", git: "gold", edit: undefined };
 
 /**
  * Where an apprentice is, for grouping: its work site while it works, the road cell under it while
@@ -77,8 +78,7 @@ export function placeOf(input: { apprentice: Apprentice; workshop?: Workshop; at
   const { apprentice, workshop, at } = input;
   if (input.walking) return { key: `road:${Math.floor(at.x / ROAD_CELL)},${Math.floor(at.y / ROAD_CELL)}`, label: names.road };
   if (input.site && apprentice.work) {
-    // A git worker the full market sent home works at its scaffold, so the site names it, not the tool.
-    const named = input.site.startsWith("scaffold:") ? undefined : SITE_NAME[apprentice.work.activity];
+    const named = SITE_NAME[apprentice.work.activity];
     return { key: input.site, label: named ? names[named] : (workshop?.name ?? apprentice.project) };
   }
   if (apprentice.place === "square") return { key: "square", label: names.square };

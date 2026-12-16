@@ -252,7 +252,7 @@ export function sitesOf(village: Village): Map<string, Site> {
   for (const pocket of allPockets(village)) {
     const room = pocket.id.startsWith("extra.") ? ROOM.extra : ROOM.fixed;
     if (pocket.kind === "lake") sites.set(pocket.id, lakeAt(pocket, pocket.at, room, roads, clear));
-    else if (pocket.kind === "quarry") sites.set(pocket.id, quarryAt(pocket, pocket.at, room));
+    else if (pocket.kind === "quarry" || pocket.kind === "gold") sites.set(pocket.id, quarryAt(pocket, pocket.at, room));
   }
   cache.set(village, sites);
   last = { key, sites };

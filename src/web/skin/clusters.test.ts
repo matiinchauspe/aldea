@@ -33,7 +33,7 @@ describe("nameplate clusters", () => {
   });
 });
 
-const names: PlaceNames = { square: "Square", forge: "Forge", outskirts: "Outskirts", market: "Market", grove: "Grove", quarry: "Quarry", lake: "Lake", road: "Road" };
+const names: PlaceNames = { square: "Square", forge: "Forge", outskirts: "Outskirts", market: "Market", grove: "Grove", quarry: "Quarry", gold: "Gold mine", lake: "Lake", road: "Road" };
 const person = (over: Partial<Apprentice> = {}): Apprentice => ({ id: "a", project: "p", place: "workshop", nameplate: "a", facts: { ended: false, waitingForHuman: false }, ...over });
 const shop = (over: Partial<Workshop> = {}): Workshop => ({ project: "p", name: "Pine", plot: { x: 0, y: 0 }, inForge: false, tier: "cabin", ...over });
 
@@ -50,8 +50,11 @@ describe("where an apprentice is, for grouping", () => {
   test("at a scaffold the badge carries the workshop name", () => {
     const work = { activity: "edit" as const, site: "scaffold:p", n: 0 };
     expect(placeOf({ apprentice: person({ work }), workshop: shop(), at: { x: 1, y: 1 }, walking: false, site: "scaffold:p" }, names)).toEqual({ key: "scaffold:p", label: "Pine" });
-    const trader = { activity: "git" as const, site: "scaffold:p", n: 1 };
-    expect(placeOf({ apprentice: person({ work: trader }), workshop: shop(), at: { x: 1, y: 1 }, walking: false, site: "scaffold:p" }, names)).toEqual({ key: "scaffold:p", label: "Pine" });
+  });
+
+  test("a git worker is named for its gold mine", () => {
+    const work = { activity: "git" as const, site: "gold.0", n: 0 };
+    expect(placeOf({ apprentice: person({ work }), at: { x: 1, y: 1 }, walking: false, site: "gold.0" }, names)).toEqual({ key: "gold.0", label: "Gold mine" });
   });
 
   test("standing apprentices group by yard, the Forge as one, the Square and the Outskirts apart", () => {

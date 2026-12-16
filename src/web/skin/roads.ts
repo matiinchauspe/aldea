@@ -14,7 +14,6 @@ export interface Roads {
   lanes: Spot[][];
   footpaths: [Spot, Spot][];
   trails: [Spot, Spot][];
-  /** Where the avenue crosses a lane that runs on past it. */
   crossings: Spot[];
   route(from: Spot, to: Spot): Spot[];
 }
@@ -29,10 +28,10 @@ const WANDER: readonly (readonly [amplitude: number, wavelength: number])[] = [
   [0.14, 7.5],
 ];
 /** A lane swings away from each pocket beside it, which is most of what makes it wander. */
-const SWERVE: Record<Resource, number> = { grove: 0.5, forest: 1, quarry: 1, lake: 1 };
+const SWERVE: Record<Resource, number> = { grove: 0.5, forest: 1, quarry: 1, lake: 1, gold: 1 };
 const SWERVE_REACH = 1.6;
 /** A lake or a quarry needs room for its shore and its rock, where a grove only needs its trees. */
-const POCKET_GAP: Record<Resource, number> = { grove: 1.05, forest: 1.6, quarry: 1.6, lake: 1.6 };
+const POCKET_GAP: Record<Resource, number> = { grove: 1.05, forest: 1.6, quarry: 1.6, lake: 1.6, gold: 1.6 };
 /** The avenue meets every ring at its angle, so the rings hold still there. */
 const AVENUE_ANGLE = Math.PI / 4;
 const AVENUE_CALM = 3.5;
@@ -374,7 +373,7 @@ const CAMP_KEEP_OFF = 4;
 
 function trailBlocks(village: Village, sites: readonly Pocket[]): (a: Spot, b: Spot, self: Pocket) => boolean {
   const feet = village.workshops.filter((w) => !w.inForge).map((w) => footprintOf(w));
-  const water = sites.filter((s) => s.kind === "quarry" || s.kind === "lake");
+  const water = sites.filter((s) => s.kind === "quarry" || s.kind === "lake" || s.kind === "gold");
   return (a, b, self) => {
     const steps = Math.ceil(dist(a, b) / 0.5);
     for (let k = 1; k < steps; k++) {

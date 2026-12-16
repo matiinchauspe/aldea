@@ -5,9 +5,12 @@ import { carryAt, cycleOf, GATHER_MS, LEG_MS, loopOf } from "./carry";
 import { buildVillage } from "../../model/village";
 import { parseBoard } from "../../model/board";
 import type { Sheet } from "../../model/sheet";
+import { MARKET_SPOTS } from "../../model/gathering";
 import { spotOf } from "../../model/pockets";
 import { allPockets } from "./sites";
 import { yardProps } from "./props";
+import { FOUNTAIN_REACH } from "./plaza";
+import { WALK_SPEED } from "./walks";
 
 const sheet: Sheet = new Map([["alpha", { forge: false, repo: "o/alpha" }], ["beta", { forge: false, repo: "o/beta" }], ["yunque", { forge: true }]]);
 const village = buildVillage(parseBoard({ sessions: [{ id: "s0", project: "alpha" }, { id: "s1", project: "beta" }] })!, { sheet, slots: {}, commits: { "o/alpha": 50, "o/beta": 20 }, outside: new Set() });
@@ -73,3 +76,40 @@ describe("the carry loop", () => {
 import { hash } from "./colors";
 const hashOf = (id: string) => hash(id);
 const loopLength = (path: readonly { x: number; y: number }[]) => path.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - path[i]!.x, p.y - path[i]!.y), 0);
+
+describe("the gold trip", () => {
+  const mines = allPockets(village).filter((p) => p.kind === "gold");
+  const goldOf = (site: string, n: number): Work => ({ activity: "git", site, n, at: spotOf(allPockets(village).find((p) => p.id === site)!, n) });
+
+  test("a gold mine raises no camp: its load goes to the Market", () => {
+    expect(mines.length).toBeGreaterThan(0);
+    for (const m of mines) expect(campsOf(village).has(m.id)).toBe(false);
+  });
+
+  test("the loop ends at a Market delivery spot, and each leg takes as long as the walk", () => {
+    for (const m of mines) {
+      for (const n of [0, 1, 7]) {
+        const loop = loopOf(village, goldOf(m.id, n), undefined)!;
+        expect(loop.out.at(-1)).toEqual(MARKET_SPOTS[n % MARKET_SPOTS.length]!);
+        expect(loop.back.at(-1)).toEqual(loop.out[0]);
+        const length = loop.out.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - loop.out[i]!.x, p.y - loop.out[i]!.y), 0);
+        expect(loop.legMs).toBeGreaterThanOrEqual(LEG_MS);
+        expect(loop.legMs).toBeCloseTo(Math.max(LEG_MS, (length / WALK_SPEED) * 1000), 3);
+      }
+    }
+    const far = loopOf(village, goldOf(mines[0]!.id, 0), undefined)!;
+    expect(far.legMs).toBeGreaterThan(4 * LEG_MS);
+  });
+
+  test("a delivery stands only on a Market spot, and the walk never crosses the fountain", () => {
+    for (const m of mines) {
+      const loop = loopOf(village, goldOf(m.id, 0), undefined)!;
+      const id = "a";
+      for (let t = 0; t <= cycleOf(id, loop.legMs); t += 100) {
+        const { at, phase } = carryAt(loop, 0, id, t);
+        expect(Math.hypot(at.x, at.y)).toBeGreaterThan(FOUNTAIN_REACH);
+        if (phase === "drop") expect(MARKET_SPOTS).toContainEqual(at);
+      }
+    }
+  });
+});

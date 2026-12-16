@@ -7,12 +7,13 @@ import { shoreAt, type Block, type Quarry, type Site } from "./sites";
 type Ctx = CanvasRenderingContext2D;
 
 const CHUNK = ["#8c8880", "#99948a", "#85817a"];
+const GOLD_CHUNK = ["#c9a227", "#d9b43a", "#b8921f"];
 const foot = (b: Block) => ({ x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.d });
 const depthOf = (b: Block) => b.x + b.w / 2 + b.y + b.d / 2;
 const blob = (b: Block) => ({ kind: "blob" as const, x: b.x + b.w / 2, y: b.y + b.d / 2, reach: b.h / 40, half: Math.max(b.w, b.d) * 18 });
 
-function drawChunk(ctx: Ctx, b: Block, i: number) {
-  solid(ctx, b.x, b.y, 0, b.w, b.d, b.h, CHUNK[i % 3]!);
+function drawChunk(ctx: Ctx, b: Block, i: number, gold: boolean) {
+  solid(ctx, b.x, b.y, 0, b.w, b.d, b.h, (gold ? GOLD_CHUNK : CHUNK)[i % 3]!);
   ctx.strokeStyle = "rgba(60,50,40,.3)";
   ctx.lineWidth = 1;
   ctx.beginPath();
@@ -67,7 +68,7 @@ export function siteProps(sites: Iterable<Site>, seen: (p: Pt) => boolean): Prop
   for (const site of sites) {
     if (site.kind !== "quarry" || !seen(iso(site.at.x, site.at.y))) continue;
     props.push({ depth: depthOf(site.mine), draw: (ctx) => drawMine(ctx, site.mine), cast: blob(site.mine), foot: foot(site.mine) });
-    site.chunks.forEach((b, i) => props.push({ depth: depthOf(b), draw: (ctx) => drawChunk(ctx, b, i), cast: blob(b), foot: foot(b) }));
+    site.chunks.forEach((b, i) => props.push({ depth: depthOf(b), draw: (ctx) => drawChunk(ctx, b, i, site.pocket.kind === "gold"), cast: blob(b), foot: foot(b) }));
     for (const b of site.boulders) props.push({ depth: depthOf(b), draw: (ctx) => drawBoulder(ctx, b), foot: foot(b) });
   }
   return props;
