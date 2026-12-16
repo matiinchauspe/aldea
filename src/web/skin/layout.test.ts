@@ -30,6 +30,10 @@ describe("styles", () => {
     expect(styleFor(workshop({ inForge: true })).kind).toBe("forge");
   });
 
+  test("every workshop style lays a plank floor; only the Forge is stone", () => {
+    for (const style of Object.values(STYLES)) expect(style.floor).toBe(style.kind === "forge" ? "stone" : "plank");
+  });
+
   test("a project keeps its style across tiers while the building grows", () => {
     const cabin = footprintOf(workshop({ tier: "cabin", building: "house" }));
     const hall = footprintOf(workshop({ tier: "hall", building: "house" }));
