@@ -103,7 +103,6 @@ interface Live {
   hour: number | undefined;
   picks: Picks;
   frame: number;
-  /** The timer holding ambient-only frames to their slower pace. */
   ambient: ReturnType<typeof setTimeout> | undefined;
   /** Unset while no roof moves, so a roof that starts after an idle spell starts from rest. */
   eased: number | undefined;
@@ -314,6 +313,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
             unlabelled: t(state.lang, "noLabelYet"),
             grove: t(state.lang, "grove"),
             quarry: t(state.lang, "quarry"),
+            gold: t(state.lang, "gold"),
             lake: t(state.lang, "lake"),
             road: t(state.lang, "road"),
             noSource: t(state.lang, "noSource"),

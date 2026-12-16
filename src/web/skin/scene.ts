@@ -67,6 +67,7 @@ export interface Labels {
   counts: string;
   grove: string;
   quarry: string;
+  gold: string;
   lake: string;
   road: string;
   noSource: string;
@@ -85,7 +86,6 @@ export interface SceneState {
   /** Settled by the canvas when the village arrived, so a state flip between messages never teleports an apprentice. */
   spots?: ReadonlyMap<string, Spot>;
   plates?: Plates;
-  /** Project to the ms its level-up beat started. */
   grown?: ReadonlyMap<string, number>;
   /** Wall-clock ms, shared by the state ladder and the pulse phase. */
   now?: number;
@@ -113,7 +113,6 @@ export interface Picks {
   buildings: BuildingHit[];
   arrows: Arrow[];
   plates: PlateHit[];
-  /** The welcome board's screen rect; absent off screen. */
   entrance?: Box;
   camp?: Pt[];
 }
@@ -363,9 +362,10 @@ function drawApprentice(ctx: Ctx, s: Standing, zoom: number, now: number, still:
   const working = !walk && apprentice.work !== undefined && state === "working";
   const paused = walk !== undefined && walkAt(walk, now).paused;
   const carry = !walk && s.carry?.phase !== "gather" ? s.carry : undefined;
+  const mining = working && !carry && /(^|\.)gold\./.test(apprentice.work!.site);
   const mode = paused
     ? { kind: "stand" as const }
-    : modeOf({ state, walking: walk !== undefined, trip: walk?.trip, atWork: working ? apprentice.work!.activity : undefined, carry: carry?.phase });
+    : modeOf({ state, walking: walk !== undefined, trip: walk?.trip, atWork: working ? (mining ? "run" : apprentice.work!.activity) : undefined, carry: carry?.phase });
   const phase = phaseOf(apprentice.id);
   const pose = poseOf(mode, seconds, walk ? gaitAt(walk, now) : (carry?.gait ?? 0), phase);
   const look = lookOf(apprentice.id);
@@ -660,7 +660,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   });
   if (grounded(iso(village.outskirts.x, village.outskirts.y))) campProps(village.outskirts, ambientMs).forEach(stand);
   const spots = apprenticeSpots(village);
-  const names = { square: view.labels.square, forge: view.labels.forge, outskirts: view.labels.outskirts, market: view.labels.market, grove: view.labels.grove, quarry: view.labels.quarry, lake: view.labels.lake, road: view.labels.road };
+  const names = { square: view.labels.square, forge: view.labels.forge, outskirts: view.labels.outskirts, market: view.labels.market, grove: view.labels.grove, quarry: view.labels.quarry, gold: view.labels.gold, lake: view.labels.lake, road: view.labels.road };
   const plateSpots: PlateSpot[] = [];
   const folded = new Set<string>();
   const away: Target[] = [];

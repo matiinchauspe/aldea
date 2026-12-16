@@ -96,6 +96,7 @@ const labels: Labels = {
   tribeOf: (size) => `tribe of ${size}`,
   grove: "Grove",
   quarry: "Quarry",
+  gold: "Gold mine",
   lake: "Lake",
   road: "Road",
   noSource: "no ticket source",
