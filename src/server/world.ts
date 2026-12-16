@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, watch, writeFileSync } from "node:
 import { join } from "node:path";
 import type { Board } from "../model/board";
 import { parseSheet, type Sheet, type SheetError } from "../model/sheet";
-import { assignSlots, buildVillage, rememberGathering, type SlotBook, type Sources, type Spawn, type Village } from "../model/village";
+import { assignSlots, buildVillage, rememberGathering, ticketsHeld, type SlotBook, type Sources, type Spawn, type Village } from "../model/village";
 import type { CommitCounter } from "./github";
 
 export type VillageMessage =
@@ -146,6 +146,11 @@ export function createWorld(options: WorldOptions) {
       if (first) void refreshCommits();
     },
     liveIds: () => (board?.sessions ?? []).filter((s) => s.endedAt === undefined).map((s) => s.id),
+    ticketsHeld: () =>
+      ticketsHeld(
+        (board?.sessions ?? []).filter((s) => s.endedAt === undefined),
+        spawns.filter(({ at }) => now() - at < SPAWN_TTL_MS).map(({ spawn }) => spawn),
+      ),
     addSpawn(spawn: Spawn) {
       spawns.push({ spawn, at: now() });
       rebuild();

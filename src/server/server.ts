@@ -2,7 +2,7 @@ import { parseResize } from "../terminal/protocol";
 import type { TerminalHost, TerminalViewer } from "../terminal/host";
 import { createApprentices, type ApprenticeOptions } from "./apprentice";
 import { watchBoard } from "./tenaza";
-import { createWorkshopService, type WorkshopOptions } from "./workshop";
+import { createWorkshopService, type Snapshot, type WorkshopOptions } from "./workshop";
 import { createWorld, type VillageMessage, type WorldOptions } from "./world";
 
 export type { VillageMessage };
@@ -55,6 +55,16 @@ export function startServer(options: ServerOptions) {
   const apprentices = options.terminals && createApprentices(options.terminals, options.apprentice ?? {});
   const stop = new AbortController();
   const world = createWorld({ ...options.world, onChange: publish });
+
+  /** The panel's own list, so the agent takes the ticket the human sees first. */
+  async function firstFreeTicket(snapshot: Snapshot, project: string): Promise<string | undefined> {
+    const payload = await workshops.workshop(snapshot, project, false);
+    if (payload?.tickets.status !== "ok") return undefined;
+    const held = world.ticketsHeld();
+    return payload.tickets.items.find((ticket) => !held.has(ticket.id))?.id;
+  }
+  // Choosing a ticket and recording its spawn must not interleave, or two presses take the same ticket.
+  let training: Promise<unknown> = Promise.resolve();
   void watchBoard(
     options.tenazaUrl,
     {
@@ -96,6 +106,10 @@ export function startServer(options: ServerOptions) {
         if (!server.upgrade(request, { data: { windowId } })) return new Response("Expected a websocket", { status: 426 });
       },
       "/api/apprentice": async (request) => {
+        if (request.method === "GET") {
+          if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });
+          return Response.json(apprentices ? await apprentices.readiness() : { ready: false, reason: "tmux" });
+        }
         if (!apprentices) return new Response("Not found", { status: 404 });
         if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
         if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });
@@ -103,14 +117,20 @@ export function startServer(options: ServerOptions) {
         if (!snapshot) return Response.json({ error: "Tenaza is down" }, { status: 503 });
         const body = (await request.json().catch(() => undefined)) as Record<string, unknown> | undefined;
         const { project, ticket } = body ?? {};
-        if (typeof project !== "string" || typeof ticket !== "string")
-          return Response.json({ error: "Expected project and ticket" }, { status: 400 });
+        if (typeof project !== "string" || (ticket !== undefined && typeof ticket !== "string"))
+          return Response.json({ error: "Expected a project, and a ticket or none" }, { status: 400 });
         if (!snapshot.village.workshops.some((w) => w.project === project))
           return Response.json({ error: "No such workshop" }, { status: 404 });
-        const created = await apprentices.create(project, ticket, world.liveIds());
+        const run = training.then(async () => {
+          const chosen = ticket ?? (await firstFreeTicket(snapshot, project));
+          const created = await apprentices.create(project, chosen, world.liveIds());
+          if (created.ok) world.addSpawn(created.spawn);
+          return { created, chosen };
+        });
+        training = run.catch(() => {});
+        const { created, chosen } = await run;
         if (!created.ok) return Response.json({ error: created.error }, { status: created.status });
-        world.addSpawn(created.spawn);
-        return Response.json({ window: created.window });
+        return Response.json({ window: created.window, ...(chosen !== undefined && { ticket: chosen }) });
       },
       "/api/workshop": async (request) => {
         if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });

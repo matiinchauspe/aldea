@@ -2,10 +2,12 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { apprenticePrompt, createApprentices, launchCommand } from "./apprentice";
+import { apprenticePrompt, createApprentices, freePrompt, launchCommand } from "./apprentice";
 import { createTmuxHost } from "./terminal/tmux";
 
 setDefaultTimeout(20_000);
+
+const never = { windows: async () => [], elsewhere: async () => [], open: async () => Promise.reject(new Error("opened")), attach: async () => Promise.reject(new Error("no")) };
 
 // Its own tmux server and a stub in place of claude: no real session starts and the human's tmux is untouched.
 const socket = `aldea-apprentice-${process.pid}`;
@@ -21,6 +23,15 @@ describe("the prompt", () => {
     expect(prompt.startsWith("Your first shell command must be exactly: tenaza label project=yunque ticket=aldea-v1/10.")).toBe(true);
     expect(prompt).toContain("read ticket aldea-v1/10 of project yunque through the harness");
     expect(prompt).not.toMatch(/\b(wait|go ahead|proceed|confirm)\b/i);
+  });
+});
+
+describe("a free agent's prompt", () => {
+  test("labels the project alone and waits for instructions", () => {
+    const prompt = freePrompt("yunque");
+    expect(prompt.startsWith("Your first shell command must be exactly: tenaza label project=yunque.")).toBe(true);
+    expect(prompt).not.toContain("ticket=");
+    expect(prompt).toMatch(/wait/i);
   });
 });
 
@@ -45,13 +56,21 @@ describe("the launched command", () => {
     expect(await host.windows()).toHaveLength(1);
   });
 
+  test("a free agent's window is named for its project and its spawn carries no ticket", async () => {
+    const opened: { name: string; command: string }[] = [];
+    const host = { ...never, open: async (w: { name: string; cwd: string; command: string }) => (opened.push(w), { id: "@3", name: w.name, command: "claude", path: w.cwd }) };
+    const result = await createApprentices(host, { workspace: "/w", claude: "/c" }).create("yunque", undefined, ["old"]);
+    expect(result).toMatchObject({ ok: true, spawn: { dir: "/w", project: "yunque", before: ["old"] } });
+    expect(result.ok && "ticket" in result.spawn).toBe(false);
+    expect(opened).toEqual([{ name: "yunque", cwd: "/w", command: launchCommand("/c", freePrompt("yunque")) } as never]);
+  });
+
   test("quotes a path with a single quote so the shell sees one word", () => {
     expect(launchCommand("/a b/it's", "p q")).toBe(`'/a b/it'\\''s' 'p q'`);
   });
 });
 
 describe("refusals", () => {
-  const never = { windows: async () => [], elsewhere: async () => [], open: async () => Promise.reject(new Error("opened")), attach: async () => Promise.reject(new Error("no")) };
 
   test("without a workspace there is nowhere to open the window", async () => {
     expect(await createApprentices(never, {}).create("p", "t", [])).toMatchObject({ ok: false, status: 503 });
@@ -66,5 +85,14 @@ describe("refusals", () => {
 
   test("a host that cannot open the window is reported as a bad gateway", async () => {
     expect(await createApprentices(never, { workspace: "/w" }).create("p", "t", [])).toMatchObject({ ok: false, status: 502 });
+  });
+});
+
+describe("readiness", () => {
+  test("says why it cannot train: no workspace first, then no tmux", async () => {
+    expect(await createApprentices(never, {}).readiness()).toEqual({ ready: false, reason: "workspace" });
+    expect(await createApprentices({ ...never, available: async () => false }, { workspace: "/w" }).readiness()).toEqual({ ready: false, reason: "tmux" });
+    expect(await createApprentices({ ...never, available: async () => true }, { workspace: "/w" }).readiness()).toEqual({ ready: true });
+    expect(await createApprentices(never, { workspace: "/w" }).readiness()).toEqual({ ready: true });
   });
 });
