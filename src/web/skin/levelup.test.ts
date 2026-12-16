@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test";
 import type { Tier, Workshop } from "../../model/village";
 import { LEVEL_UP_MS, levelUps, tiersOf } from "./levelup";
 
-const shop = (project: string, tier: Tier, inForge = false) => ({ project, tier, inForge }) as Workshop;
+const COUNT: Record<Tier, number> = { cabin: 10, house: 300, hall: 1500 };
+const shop = (project: string, tier: Tier, inForge = false, counted = true) =>
+  ({ project, tier, inForge, ...(counted && { commits: COUNT[tier] }) }) as Workshop;
 
 describe("level-up beats", () => {
   test("a workshop that grows a tier starts a beat; one that holds or shrinks does not", () => {
@@ -25,5 +27,15 @@ describe("level-up beats", () => {
     const running = new Map([["a", 0]]);
     expect(levelUps(tiers, [shop("a", "house")], running, LEVEL_UP_MS - 1).get("a")).toBe(0);
     expect(levelUps(tiers, [shop("a", "house")], running, LEVEL_UP_MS).has("a")).toBe(false);
+  });
+
+  test("a count arriving after a restart is not a growth: the Cabin it replaces was only an unknown count", () => {
+    const restarted = tiersOf([shop("a", "cabin", false, false), shop("b", "cabin", false, false)]);
+    expect(levelUps(restarted, [shop("a", "hall"), shop("b", "house")], new Map(), 0).size).toBe(0);
+  });
+
+  test("once the count is known, a later growth still plays", () => {
+    const known = tiersOf([shop("a", "cabin")]);
+    expect([...levelUps(known, [shop("a", "house")], new Map(), 5)]).toEqual([["a", 5]]);
   });
 });

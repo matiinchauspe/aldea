@@ -9,8 +9,9 @@ type Ctx = CanvasRenderingContext2D;
 
 const RANK: Record<Tier, number> = { cabin: 0, house: 1, hall: 2 };
 
+/** A workshop with no count is left out: its Cabin may be a count not yet in, as after a server restart. */
 export function tiersOf(workshops: readonly Workshop[]): Map<string, Tier> {
-  return new Map(workshops.map((w) => [w.project, w.tier]));
+  return new Map(workshops.flatMap((w) => (w.commits === undefined ? [] : [[w.project, w.tier] as const])));
 }
 
 /**
