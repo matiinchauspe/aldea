@@ -137,10 +137,10 @@ const STAND = "stand";
  */
 function tripOf(was: Seen, now: Seen, arrived: boolean): Trip | undefined {
   if (now.dest !== STAND) {
-    const activity = now.apprentice.activity;
+    const activity = now.apprentice.work?.activity;
     return activity && { activity, loaded: activity === "edit" };
   }
-  const activity = was.apprentice.activity;
+  const activity = was.apprentice.work?.activity;
   if (was.dest === STAND || !activity) return undefined;
   return { activity, loaded: arrived && activity !== "edit" };
 }

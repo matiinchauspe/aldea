@@ -112,7 +112,7 @@ describe("apprentice walks", () => {
   });
 
   describe("trips", () => {
-    const worker = (activity: Apprentice["activity"]): Apprentice => ({ ...person("a"), activity });
+    const worker = (activity: NonNullable<Apprentice["activity"]>): Apprentice => ({ ...person("a"), work: { activity, site: "s", n: 0 } });
     const at = (apprentice: Apprentice, dest: string, spot: Spot) => new Map<string, Seen>([["a", { apprentice, color: "#fff", at: spot, dest }]]);
 
     test("going out to a gathering site the apprentice carries its tool, not a load", () => {
