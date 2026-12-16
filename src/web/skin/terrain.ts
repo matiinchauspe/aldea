@@ -5,6 +5,7 @@ import type { GroundFrame } from "./ground";
 import { iso, type Pt } from "./iso";
 import { FORGE_BODY, footprintOf, keepClear, type Footprint } from "./layout";
 import { groundFeatures } from "./roads";
+import { campsOf } from "./camps";
 import { shoreAt, sitesOf, type Lake, type Quarry } from "./sites";
 
 const SOIL_DEPTH = 34;
@@ -275,6 +276,7 @@ export function forestPlan(R: number, village: Village, fields: readonly { x: nu
   const clear = keepClear(village);
   const { roads, sites, woods } = groundFeatures(village);
   const worked = [...sitesOf(village).values()];
+  const camps = [...campsOf(village).values()];
   const fellers = inUse(village).filter((p) => p.kind === "forest").flatMap((p) => Array.from({ length: p.spots }, (_, n) => spotOf(p, n)));
   const depth = forestDepth(R, village, fields);
   const trees: Tree[] = [];
@@ -292,6 +294,7 @@ export function forestPlan(R: number, village: Village, fields: readonly { x: nu
       if (woods.trails.some(([p, q]) => distToSegment(x, y, p, q) < 1.2)) continue;
       if (fellers.some((f) => Math.hypot(f.x - x, f.y - y) < 1.1)) continue;
       if (worked.some((site) => Math.hypot(site.at.x - x, site.at.y - y) < site.reach + 1)) continue;
+      if (camps.some(({ box }) => x > box.x0 - 1 && x < box.x1 + 1 && y > box.y0 - 1 && y < box.y1 + 1)) continue;
       if (fields.some((f) => Math.hypot(f.x - x, f.y - y) < 2.4)) continue;
       trees.push({ x, y, size: 0.8 + noise(n + 3) * 0.6, kind: Math.floor(noise(n + 4) * 4) });
     }

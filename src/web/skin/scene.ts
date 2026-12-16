@@ -4,6 +4,7 @@ import type { SessionState } from "../../model/sessionstate";
 import { contextBarOf, stateOf } from "../../model/states";
 import type { Plates } from "../usePlates";
 import type { Apprentice, Tier, Village, Workshop } from "../../model/village";
+import { campsOf, siteCampProps, withCamps } from "./camps";
 import { drawLakeLife, mineMouth, siteProps } from "./siteprops";
 import { fireflySites, keepOffOf, piersOf, sitesOf, spotAt } from "./sites";
 import { ambientPlan, butterfliesOf, critterProps, drawBirds, drawButterflies, fireflyAt, pierProps, type Ambient } from "./ambient";
@@ -439,12 +440,12 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   if (scenery?.key !== key) {
     const ground = groundFeatures(village);
     const roads = ground.roads;
-    const sites: Pt[] = [...ground.sites, ...[...sitesOf(village).values()].map((site): Pt => [site.at.x, site.at.y])];
+    const sites: Pt[] = [...ground.sites, ...[...sitesOf(village).values()].map((site): Pt => [site.at.x, site.at.y]), ...[...campsOf(village).values()].map((camp): Pt => [camp.at.x, camp.at.y])];
     const plan = sceneryPlan(radius, keepClear(village), roads, sites, village.workshops.length);
     const yards = village.workshops
       .filter((w) => !w.inForge)
       .map((w) => ({ ...footprintOf(w), hall: w.tier === "hall", grown: w.tier !== "cabin", key: w.plot.x * 1.7 + w.plot.y }));
-    const keepOff = keepOffOf(village);
+    const keepOff = withCamps(keepOffOf(village), village);
     const yardsByKey = new Map<string, Prop[]>();
     const ambientOf = (blocked: Foot[]) =>
       ambientPlan({
@@ -647,6 +648,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     pierProps(scenery.ambient, grounded).forEach(stand);
   }
   siteProps(worked.values(), visible).forEach(stand);
+  siteCampProps(campsOf(village).values(), visible).forEach(stand);
   if (lit) for (const site of worked.values()) if (site.kind === "quarry" && visible(iso(site.at.x, site.at.y))) glows.push({ at: mineMouth(site), radius: 34 });
   scenery.plan.forEach((item, i) => {
     if (grounded(iso(item.x, item.y))) stand(sceneryProp(item, i));

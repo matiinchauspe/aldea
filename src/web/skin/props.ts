@@ -73,7 +73,7 @@ function clearOf(foot: Foot, keep: Keep): boolean {
 
 const casting = (x: number, y: number, reach: number, half: number): BlobCaster => ({ kind: "blob", x, y, reach, half });
 
-function barrel(ctx: Ctx, x: number, y: number) {
+export function barrel(ctx: Ctx, x: number, y: number) {
   const [px, py] = iso(x, y);
   ellipse(ctx, px + 1, py, 8, 3.5, "rgba(0,0,0,.25)");
   ctx.fillStyle = "#7d5230";
@@ -87,7 +87,7 @@ function barrel(ctx: Ctx, x: number, y: number) {
   ellipse(ctx, px, py - 15, 7, 3.5, "#9a6a3e");
 }
 
-function crate(ctx: Ctx, x: number, y: number, lift = 0) {
+export function crate(ctx: Ctx, x: number, y: number, lift = 0) {
   solid(ctx, x - 0.2, y - 0.2, lift, 0.4, 0.4, 12, "#b08550");
   ctx.beginPath();
   ctx.strokeStyle = "rgba(60,35,15,.5)";
@@ -97,7 +97,7 @@ function crate(ctx: Ctx, x: number, y: number, lift = 0) {
   ctx.stroke();
 }
 
-function woodpile(ctx: Ctx, x: number, y: number) {
+export function woodpile(ctx: Ctx, x: number, y: number) {
   solid(ctx, x - 0.45, y - 0.35, 0, 0.9, 0.7, 3, "#7a5a3a");
   ctx.lineCap = "round";
   for (let row = 0; row < 3; row++) {
@@ -126,7 +126,7 @@ function drawBush(ctx: Ctx, x: number, y: number, s: number, berries: boolean) {
   if (berries) for (let i = 0; i < 4; i++) ellipse(ctx, px + (noise(i + x) - 0.5) * 10 * s, py - 5 * s - noise(i * 2 + y) * 6 * s, 1.2, 1.2, "#e8506a");
 }
 
-function cart(ctx: Ctx, x: number, y: number) {
+export function cart(ctx: Ctx, x: number, y: number) {
   const [px, py] = iso(x, y);
   ellipse(ctx, px, py, 13, 4, "rgba(0,0,0,.25)");
   ctx.fillStyle = "#c89a5c";

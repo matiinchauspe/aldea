@@ -318,6 +318,8 @@ function skirt(site: Site, a: Spot, b: Spot): Spot[] {
   });
 }
 
+export const legBetween = (site: Site, a: Spot, b: Spot): Spot[] => (blocks(site, a, b) ? skirt(site, a, b) : []);
+
 const routes = new WeakMap<Village, Roads["route"]>();
 
 /** Each pocket's own node sits in water or rock, so it is dropped; a hop that would cross a site goes round its rim. */
