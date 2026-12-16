@@ -1,5 +1,5 @@
 import type { Activity } from "./activity";
-import { doorOf, MARKET, overflowFor, POCKET_SPOTS, pocketsFor, REACH, RESOURCE_OF, spotAround } from "./pockets";
+import { doorOf, EXTRA_OF, extraSite, MARKET, pocketById, pocketsFor, SITES_OF, spotOf } from "./pockets";
 import type { Plot } from "./rings";
 
 export interface Work {
@@ -43,8 +43,8 @@ function siteFits(site: string, worker: Worker, rings: number): boolean {
     case "git":
       return site === MARKET_SITE;
     default: {
-      const kind = RESOURCE_OF[worker.activity]!;
-      return site === `edge.${kind}` || pocketsFor(rings).some((p) => p.id === site && p.kind === kind);
+      const kind = pocketById(site, rings)?.kind;
+      return kind !== undefined && SITES_OF[worker.activity]!.includes(kind);
     }
   }
 }
@@ -52,9 +52,19 @@ function siteFits(site: string, worker: Worker, rings: number): boolean {
 export function centerOf(site: string, rings: number): Plot | undefined {
   if (site === MARKET_SITE) return MARKET;
   if (site.startsWith("scaffold:")) return undefined;
-  const edge = site.match(/^edge\.(grove|outcrop|pond)$/);
-  if (edge) return overflowFor(edge[1] as "grove" | "outcrop" | "pond", rings).at;
-  return pocketsFor(rings).find((p) => p.id === site)?.at;
+  return pocketById(site, rings)?.at;
+}
+
+function capacityOf(site: string, rings: number): number {
+  if (site === MARKET_SITE) return MARKET_SPOTS.length;
+  return pocketById(site, rings)?.spots ?? Infinity;
+}
+
+function openExtra(kind: NonNullable<(typeof EXTRA_OF)[Activity]>, rings: number, lowestFree: (site: string) => number): string {
+  for (let k = 0; ; k++) {
+    const extra = extraSite(kind, k, rings);
+    if (lowestFree(extra.id) < extra.spots) return extra.id;
+  }
 }
 
 /**
@@ -79,9 +89,9 @@ export function assignWork(workers: Worker[], book: SpotBook, rings: number): Ma
 
   for (const worker of sorted) {
     const kept = Object.hasOwn(book, worker.id) ? book[worker.id]! : undefined;
-    // The overflow is for lack of room, so it is re-judged: a pocket that has freed up is taken back.
-    if (!kept || kept.site.startsWith("edge.") || taken.get(kept.site)?.has(kept.n) || !siteFits(kept.site, worker, rings)) continue;
-    if (kept.site === MARKET_SITE && kept.n >= MARKET_SPOTS.length) continue;
+    // An extra site is opened for lack of room, so it is re-judged: a nearer site that has freed up is taken back.
+    if (!kept || kept.site.startsWith("extra.") || taken.get(kept.site)?.has(kept.n) || !siteFits(kept.site, worker, rings)) continue;
+    if (kept.n >= capacityOf(kept.site, rings)) continue;
     claim(kept.site, kept.n);
     assigned.set(worker.id, kept);
   }
@@ -93,14 +103,15 @@ export function assignWork(workers: Worker[], book: SpotBook, rings: number): Ma
     // A git worker at its scaffold never fits there, so it is re-judged each time and takes a freed market spot back.
     else if (worker.activity === "git") site = lowestFree(MARKET_SITE) < MARKET_SPOTS.length ? MARKET_SITE : `scaffold:${worker.project}`;
     else {
-      const kind = RESOURCE_OF[worker.activity]!;
-      const near = pocketsFor(rings)
-        .filter((p) => p.kind === kind && Math.hypot(p.at.x - worker.door.x, p.at.y - worker.door.y) <= REACH)
-        .sort((a, b) => Math.hypot(a.at.x - worker.door.x, a.at.y - worker.door.y) - Math.hypot(b.at.x - worker.door.x, b.at.y - worker.door.y) || (a.id < b.id ? -1 : 1));
-      site = near.find((p) => lowestFree(p.id) < POCKET_SPOTS)?.id ?? `edge.${kind}`;
+      const kinds = SITES_OF[worker.activity]!;
+      const away = (p: { at: Plot }) => Math.hypot(p.at.x - worker.door.x, p.at.y - worker.door.y);
+      const nearest = pocketsFor(rings)
+        .filter((p) => kinds.includes(p.kind) && lowestFree(p.id) < p.spots)
+        .sort((a, b) => away(a) - away(b) || (a.id < b.id ? -1 : 1))[0];
+      site = nearest?.id ?? openExtra(EXTRA_OF[worker.activity]!, rings, lowestFree);
     }
     const before = Object.hasOwn(book, worker.id) ? book[worker.id]! : undefined;
-    const keepsN = before?.site === site && !taken.get(site)?.has(before.n) && (site !== MARKET_SITE || before.n < MARKET_SPOTS.length);
+    const keepsN = before?.site === site && !taken.get(site)?.has(before.n) && before.n < capacityOf(site, rings);
     const n = keepsN ? before.n : lowestFree(site);
     claim(site, n);
     assigned.set(worker.id, { site, n });
@@ -109,8 +120,8 @@ export function assignWork(workers: Worker[], book: SpotBook, rings: number): Ma
   const work = new Map<string, Work>();
   for (const worker of sorted) {
     const { site, n } = assigned.get(worker.id)!;
-    const center = centerOf(site, rings);
-    const at = site === MARKET_SITE ? MARKET_SPOTS[n] : center && spotAround(center, n);
+    const pocket = site === MARKET_SITE ? undefined : pocketById(site, rings);
+    const at = site === MARKET_SITE ? MARKET_SPOTS[n] : pocket && spotOf(pocket, n);
     work.set(worker.id, { activity: worker.activity, site, n, ...(at ? { at } : {}) });
   }
   return work;
