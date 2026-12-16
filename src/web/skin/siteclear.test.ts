@@ -2,9 +2,11 @@ import { describe, expect, test } from "bun:test";
 import type { Sheet } from "../../model/sheet";
 import { parseBoard } from "../../model/board";
 import { buildVillage, type Village } from "../../model/village";
-import { entrance, FORGE_BODY, FORGE_YARD, footprintOf, SQUARE_HALF } from "./layout";
+import { campsOf, dropOf, workDiscs } from "./camps";
+import { loopOf } from "./carry";
+import { entrance, FORGE_BODY, FORGE_YARD, footprintOf, islandRadius, keepClear, SQUARE_HALF } from "./layout";
 import { forgePlan, yardPlan } from "./props";
-import { roadsOf, type Spot } from "./roads";
+import { roadsOf, strokesOf, type Spot } from "./roads";
 import { spotOf } from "../../model/pockets";
 import { allPockets, keepOffOf, workSpot, inBlock, inWater, routeOf, segmentGap, sitesOf, spotAt, trailStart, type Block, type Lake, type Site } from "./sites";
 
@@ -159,6 +161,24 @@ describe("working a site", () => {
   });
 });
 
+describe("carrying a load", () => {
+  test("the loop between a spot and its camp never crosses water or rock", () => {
+    for (const v of CITIES) {
+      const sites = [...sitesOf(v).values()];
+      const bad: string[] = [];
+      for (const p of allPockets(v)) {
+        if (!campsOf(v).has(p.id)) continue;
+        const site = sitesOf(v).get(p.id);
+        for (let n = 0; n < (site?.big ? 16 : 6); n++) {
+          const loop = loopOf(v, { activity: p.kind === "lake" ? "web" : "run", site: p.id, n, at: spotOf(p, n) }, undefined);
+          if (loop) bad.push(...wet(loop.out, sites));
+        }
+      }
+      expect(bad).toEqual([]);
+    }
+  });
+});
+
 describe("what keeps off a site", () => {
   test("a trail stops at the edge of its site and crosses no other", () => {
     for (const v of CITIES) {
@@ -187,6 +207,57 @@ describe("what keeps off a site", () => {
         for (const site of sitesOf(v).values()) if (boxGap(site.at, foot) < site.reach) bad.push(`prop ${JSON.stringify(foot)} on ${site.pocket.id}`);
       }
       expect(bad).toEqual([]);
+    }
+  });
+});
+
+describe("camps", () => {
+  test("every forest, quarry and lake has a camp, and no grove does", () => {
+    for (const v of CITIES) {
+      const camps = campsOf(v);
+      for (const p of allPockets(v)) expect(camps.has(p.id)).toBe(p.kind === "forest" || p.kind === "quarry" || p.kind === "lake");
+      for (const p of allPockets(v)) if (camps.has(p.id)) expect(camps.get(p.id)!.kind).toBe(p.kind === "forest" ? "lumber" : p.kind === "quarry" ? "mining" : "dock");
+    }
+  });
+
+  test("no camp sits on a road, a building, a site, a spot, another camp or off the island", () => {
+    for (const v of CITIES) {
+      const strokes = strokesOf(v);
+      const solids = [...keepClear(v), { x0: FORGE_BODY.x, y0: FORGE_BODY.y, x1: FORGE_BODY.x + FORGE_BODY.w, y1: FORGE_BODY.y + FORGE_BODY.d }];
+      const discs = workDiscs(v);
+      const camps = [...campsOf(v).values()];
+      const spots = allPockets(v).filter((p) => p.kind === "forest" || p.kind === "grove").flatMap((p) => Array.from({ length: p.spots }, (_, n) => spotOf(p, n)));
+      const R = islandRadius(v);
+      const bad: string[] = [];
+      for (const camp of camps) {
+        const { box } = camp;
+        for (let x = box.x0; x <= box.x1 + 1e-6; x += 0.2) {
+          for (let y = box.y0; y <= box.y1 + 1e-6; y += 0.2) {
+            const p = { x, y };
+            const at = `${camp.id} at ${x.toFixed(1)},${y.toFixed(1)}`;
+            for (const [a, b, pad] of strokes) if (segmentGap(p, { x: a[0], y: a[1] }, { x: b[0], y: b[1] }) < pad) bad.push(`${at}: on a road`);
+            for (const s of solids) if (x > s.x0 && x < s.x1 && y > s.y0 && y < s.y1) bad.push(`${at}: on a building`);
+            for (const d of discs) if (Math.hypot(x - d.c.x, y - d.c.y) < d.r) bad.push(`${at}: in ${d.id}`);
+            for (const q of camps) if (q !== camp && x > q.box.x0 && x < q.box.x1 && y > q.box.y0 && y < q.box.y1) bad.push(`${at}: in ${q.id}'s camp`);
+            for (const s of spots) if (Math.hypot(x - s.x, y - s.y) < 0.3) bad.push(`${at}: on a spot`);
+            if (Math.max(Math.abs(x), Math.abs(y)) > R - 1) bad.push(`${at}: off the island`);
+          }
+        }
+      }
+      expect(bad).toEqual([]);
+    }
+  });
+
+  test("every drop stands outside its camp's box, within reach of it", () => {
+    for (const v of CITIES) {
+      for (const camp of campsOf(v).values()) {
+        const { box } = camp;
+        for (let n = 0; n < 5; n++) {
+          const drop = dropOf(camp, n);
+          expect(drop.x < box.x0 || drop.x > box.x1 || drop.y < box.y0 || drop.y > box.y1).toBe(true);
+          expect(Math.hypot(drop.x - camp.at.x, drop.y - camp.at.y)).toBeLessThan(2.5);
+        }
+      }
     }
   });
 });
