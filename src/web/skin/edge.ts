@@ -63,7 +63,7 @@ const NO_COVER: Cover = { right: 0, bottom: 0 };
  * panel or the terminal is hidden, so it counts as off screen.
  */
 export function edgeArrows(targets: readonly Target[], size: Size, insets: Insets = EDGE_INSETS, cover: Cover = NO_COVER): Arrow[] {
-  // Insets wider than a narrow view would turn negative here and mirror every arrow across the centre.
+  // Insets wider than a narrow view would turn negative here and flip every arrow across the centre.
   const halfW = Math.max(0, (size.width - insets.left - insets.right) / 2);
   const halfH = Math.max(0, (size.height - insets.top - insets.bottom) / 2);
   const cx = insets.left + halfW;

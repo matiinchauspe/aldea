@@ -12,7 +12,7 @@ export interface Liveliness {
   restless: () => boolean;
 }
 
-/** Drifting clouds and birds still read smoothly here, and an idle village of 60 workshops spends about half the main-thread time of the full rate. */
+/** Clouds and birds still drift smoothly at this rate, for about half the idle main-thread cost of the full one. */
 export const AMBIENT_FPS = 30;
 
 /** Frames the loop wants: every one, a throttled stream for ambient life alone, or none. */
