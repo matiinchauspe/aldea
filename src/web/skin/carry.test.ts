@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Work } from "../../model/gathering";
 import { campsOf, dropOf } from "./camps";
-import { carryAt, cycleOf, GATHER_MS, LEG_MS, loopOf } from "./carry";
+import { carriedAt, carryAt, carryFor, cycleOf, GATHER_MS, LEG_MS, loopOf } from "./carry";
 import { buildVillage } from "../../model/village";
 import { parseBoard } from "../../model/board";
 import type { Sheet } from "../../model/sheet";
@@ -76,6 +76,27 @@ describe("the carry loop", () => {
 import { hash } from "./colors";
 const hashOf = (id: string) => hash(id);
 const loopLength = (path: readonly { x: number; y: number }[]) => path.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - path[i]!.x, p.y - path[i]!.y), 0);
+
+describe("where the loop has an apprentice", () => {
+  const site = allPockets(village).find((p) => campsOf(village).has(p.id))!;
+  const worker = { ...village.apprentices[0]!, id: "carrier", work: workOf(site.id) };
+
+  test("mid-trip, it is where the drawn carrier is, so a wait begun there holds it there", () => {
+    const now = 1_000_000;
+    carryFor({ village, apprentice: worker, workshop: undefined, working: true, walking: false, now });
+    let legOut = now;
+    const drawnAt = (t: number) => carryFor({ village, apprentice: worker, workshop: undefined, working: true, walking: false, now: t })!;
+    while (drawnAt(legOut).phase !== "out") legOut += 100;
+    legOut += 300;
+    const drawn = drawnAt(legOut);
+    expect(drawn.phase).toBe("out");
+    expect(carriedAt(village, worker, undefined, legOut)).toEqual(drawn.at);
+  });
+
+  test("an apprentice the loop has never met is nowhere on it", () => {
+    expect(carriedAt(village, { ...worker, id: "stranger" }, undefined, 0)).toBeUndefined();
+  });
+});
 
 describe("the gold trip", () => {
   const mines = allPockets(village).filter((p) => p.kind === "gold");

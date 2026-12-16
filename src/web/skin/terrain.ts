@@ -3,7 +3,8 @@ import type { Village } from "../../model/village";
 import { noise } from "./colors";
 import type { GroundFrame } from "./ground";
 import { iso, type Pt } from "./iso";
-import { FORGE_BODY, footprintOf, keepClear, type Footprint } from "./layout";
+import { FORGE_BODY, footprintOf, islandRadius, keepClear, type Footprint } from "./layout";
+import { sceneryPlan, type Scenery } from "./props";
 import { groundFeatures } from "./roads";
 import { campsOf } from "./camps";
 import { shoreAt, sitesOf, type Ground, type Lake, type Quarry } from "./sites";
@@ -306,7 +307,7 @@ function paintForest(ctx: Ctx, R: number, village: Village, fields: readonly { x
   for (const tr of forestPlan(R, village, fields)) tree(ctx, tr.x, tr.y, tr.size, tr.kind);
   const groves = inUse(village).filter((p) => p.kind === "grove" || p.kind === "forest");
   groves.sort((p, q) => p.at.x + p.at.y - (q.at.x + q.at.y));
-  for (const grove of groves) (grove.kind === "grove" ? paintGrove : paintWoods)(ctx, grove);
+  for (const grove of groves) for (const t of standOf(grove)) tree(ctx, t.x, t.y, t.size, t.kind);
   for (const site of sitesOf(village).values()) {
     if (site.kind === "lake") paintLake(ctx, site);
     else if (site.kind === "hunting") paintMeadow(ctx, site);
@@ -316,14 +317,14 @@ function paintForest(ctx: Ctx, R: number, village: Village, fields: readonly { x
 
 const inUse = (village: Village) => sitesInUse(village.rings, village.apprentices.flatMap((a) => (a.work ? [a.work.site] : [])));
 
-function paintGrove(ctx: Ctx, site: Pocket) {
+function groveTrees(site: Pocket): Tree[] {
   const { x, y } = site.at;
   const seed = Math.round(x * 31 + y * 17);
-  for (let i = 0; i < 4; i++) tree(ctx, x + (noise(seed + i) - 0.5) * 2.2, y + (noise(seed + i + 9) - 0.5) * 1.6, 0.75 + noise(seed + i + 3) * 0.3, Math.floor(noise(seed + i + 5) * 4));
+  return Array.from({ length: 4 }, (_, i) => ({ x: x + (noise(seed + i) - 0.5) * 2.2, y: y + (noise(seed + i + 9) - 0.5) * 1.6, size: 0.75 + noise(seed + i + 3) * 0.3, kind: Math.floor(noise(seed + i + 5) * 4) }));
 }
 
 /** A dense stand on the far side of the forest site, so whoever fells it works at the treeline with the woods behind. */
-function paintWoods(ctx: Ctx, site: Pocket) {
+function woodsTrees(site: Pocket): Tree[] {
   const { x, y } = site.at;
   const seed = Math.round(x * 31 + y * 17);
   const out = Math.atan2(y, x);
@@ -332,8 +333,26 @@ function paintWoods(ctx: Ctx, site: Pocket) {
     const r = 0.3 + noise(seed + i + 9) * 1.6;
     return { x: x + Math.cos(angle) * r, y: y + Math.sin(angle) * r, size: 0.85 + noise(seed + i + 3) * 0.35, kind: Math.floor(noise(seed + i + 5) * 4) };
   });
-  trees.sort((p, q) => p.x + p.y - (q.x + q.y));
-  for (const t of trees) tree(ctx, t.x, t.y, t.size, t.kind);
+  return trees.sort((p, q) => p.x + p.y - (q.x + q.y));
+}
+
+const standOf = (site: Pocket) => (site.kind === "grove" ? groveTrees : woodsTrees)(site);
+
+/** Also read by treesOf: the forest keeps off the fields. */
+export function sceneryOf(village: Village): Scenery[] {
+  const ground = groundFeatures(village);
+  const sites: Pt[] = [...ground.sites, ...[...sitesOf(village).values()].map((site): Pt => [site.at.x, site.at.y]), ...[...campsOf(village).values()].map((camp): Pt => [camp.at.x, camp.at.y])];
+  return sceneryPlan(islandRadius(village), keepClear(village), ground.roads, sites, village.workshops.length);
+}
+
+let planted: { village: Village; trees: Tree[] } | undefined;
+
+export function treesOf(village: Village): Tree[] {
+  if (planted?.village === village) return planted.trees;
+  const fields = sceneryOf(village).filter((s) => s.kind === "field");
+  const trees = [...forestPlan(islandRadius(village), village, fields), ...inUse(village).filter((p) => p.kind === "grove" || p.kind === "forest").flatMap(standOf)];
+  planted = { village, trees };
+  return trees;
 }
 
 const ring = (cx: number, cy: number, radius: (angle: number) => number, n: number): Pt[] =>

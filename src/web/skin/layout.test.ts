@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { board } from "../../model/fixtures";
-import { buildVillage, NO_SOURCES, type Workshop } from "../../model/village";
+import { buildVillage, NO_SOURCES, type Apprentice, type Workshop } from "../../model/village";
 import { parseBoard } from "../../model/board";
 import { pocketsFor } from "../../model/pockets";
 import { bandRadius } from "../../model/rings";
 import { entrance, gateOf, grownRadius, footprintOf, scaffoldSpot, islandRadius, OUTSKIRTS_HALF, SQUARE_HALF, squareSpot, standingSpot, styleFor, STYLES } from "./layout";
-import { destinationOf } from "./sites";
+import { destinationOf, restAt, seatUnder } from "./sites";
+import { HOLD, REST } from "./walks";
 
 const workshop = (over: Partial<Workshop>): Workshop => ({
   project: "yunque",
@@ -128,12 +129,76 @@ describe("where an apprentice is", () => {
     expect(at.x).toBeGreaterThan(w.plot.x + footprintOf(w).w / 2);
   });
 
-  test("a waiting or stalled apprentice is not at its work, whatever its trade", () => {
+  const waiting = (a: Apprentice) => ({ ...a, facts: { ...a.facts, waitingForHuman: true } });
+  const stalled = (a: Apprentice) => ({ ...a, facts: { ...a.facts, lastEventTs: new Date(Date.now() - 60 * 60_000).toISOString() } });
+
+  describe("waiting on Matías", () => {
     const a = live.apprentices[0]!;
-    expect(a.trade).toBe("edit");
-    const waiting = { ...a, facts: { ...a.facts, waitingForHuman: true } };
-    const stalled = { ...a, facts: { ...a.facts, lastEventTs: new Date(Date.now() - 60 * 60_000).toISOString() } };
-    for (const idle of [waiting, stalled]) expect(destinationOf(live, idle, standing, new Date(), workshops)).toEqual({ at: standing, key: "stand" });
+    const atWork = destinationOf(live, a, standing, new Date(), workshops);
+
+    test("an apprentice at its spot when the wait begins stays on that spot, never at its door", () => {
+      const held = destinationOf(live, waiting(a), standing, new Date(), workshops, { was: atWork, here: atWork.at });
+      expect(held).toEqual({ at: atWork.at, key: HOLD });
+    });
+
+    test("an apprentice mid-trip when the wait begins stays where it has got to", () => {
+      const midTrip = { x: atWork.at.x + 0.7, y: atWork.at.y + 1.3 };
+      expect(destinationOf(live, waiting(a), standing, new Date(), workshops, { was: atWork, here: midTrip })).toEqual({ at: midTrip, key: HOLD });
+    });
+
+    test("a wait already held keeps its place on every later village", () => {
+      const held = { at: { x: 3, y: 4 }, key: HOLD };
+      expect(destinationOf(live, waiting(a), standing, new Date(), workshops, { was: held, here: { x: 9, y: 9 } })).toEqual(held);
+    });
+
+    test("met already waiting, as after a reload, it is on its spot", () => {
+      expect(destinationOf(live, waiting(a), standing, new Date(), workshops)).toEqual({ at: atWork.at, key: HOLD });
+    });
+
+    test("one with no work waits where it stands", () => {
+      const idle = { ...waiting(a), work: undefined };
+      expect(destinationOf(live, idle, standing, new Date(), workshops)).toEqual({ at: standing, key: HOLD });
+    });
+  });
+
+  describe("stalled", () => {
+    const a = live.apprentices[0]!;
+    const atWork = destinationOf(live, a, standing, new Date(), workshops);
+    const from = atWork.at;
+
+    test("sits under the nearest tree within about three tiles", () => {
+      const near = { x: from.x + 1.5, y: from.y - 1 };
+      const nearer = { x: from.x - 1, y: from.y + 0.5 };
+      const trees = [{ x: from.x + 2.8, y: from.y + 0.5 }, near, nearer];
+      const rest = destinationOf(live, stalled(a), standing, new Date(), workshops, { was: atWork, here: from, trees: () => trees });
+      expect(rest.key).toBe(REST);
+      expect(rest.at).toEqual(seatUnder(nearer));
+    });
+
+    test("with no tree that near it sits on its spot", () => {
+      const far = [{ x: from.x + 3.5, y: from.y }, { x: from.x, y: from.y - 4 }];
+      expect(destinationOf(live, stalled(a), standing, new Date(), workshops, { was: atWork, here: from, trees: () => far })).toEqual({ at: from, key: REST });
+    });
+
+    test("never walks back into the village: met stalled, it sits by its own spot", () => {
+      expect(destinationOf(live, stalled(a), standing, new Date(), workshops, { trees: () => [] })).toEqual({ at: from, key: REST });
+    });
+
+    test("a tree already taken sends the next one to the next tree, else its spot", () => {
+      const tree = { x: from.x + 1, y: from.y };
+      expect(restAt(from, [tree], [seatUnder(tree)])).toEqual(from);
+      expect(restAt(from, [tree], [])).toEqual(seatUnder(tree));
+    });
+
+    test("seated, it keeps its seat on every later village", () => {
+      const seat = { at: { x: 2, y: 2 }, key: REST };
+      expect(destinationOf(live, stalled(a), standing, new Date(), workshops, { was: seat, here: { x: 9, y: 9 }, trees: () => [] })).toEqual(seat);
+    });
+
+    test("a wait that ends stalled rests by the place it waited", () => {
+      const held = { at: { x: from.x + 6, y: from.y }, key: HOLD };
+      expect(destinationOf(live, stalled(a), standing, new Date(), workshops, { was: held, here: held.at, trees: () => [] })).toEqual({ at: held.at, key: REST });
+    });
   });
 
   test("scaffold spots do not stack", () => {

@@ -112,3 +112,12 @@ export function carryFor(input: { village: Village; apprentice: Apprentice; work
   clocks.set(apprentice.id, clock);
   return carryAt(loop, clock.at, apprentice.id, now);
 }
+
+/** Read-only: unlike the function above, never starts or resets the clock. */
+export function carriedAt(village: Village, apprentice: Apprentice, workshop: Workshop | undefined, now: number): Spot | undefined {
+  const work = apprentice.work;
+  const clock = clocks.get(apprentice.id);
+  if (!work || !clock || clock.key !== `${work.site}#${work.n}`) return undefined;
+  const loop = loopOf(village, work, workshop);
+  return loop && carryAt(loop, clock.at, apprentice.id, now).at;
+}

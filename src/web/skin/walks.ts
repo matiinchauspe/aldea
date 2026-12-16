@@ -133,7 +133,9 @@ function moved(was: Seen, now: Seen): boolean {
 
 export type Route = (from: Spot, to: Spot) => Spot[];
 
-const STAND = "stand";
+export const STAND = "stand";
+export const HOLD = "hold";
+export const REST = "rest";
 
 /**
  * A load rides the way back from a gathering site, and planks ride the way out to a scaffold. The
@@ -141,6 +143,7 @@ const STAND = "stand";
  * nothing yet.
  */
 function tripOf(was: Seen, now: Seen, arrived: boolean): Trip | undefined {
+  if (now.dest === REST) return undefined;
   if (now.dest !== STAND) {
     const activity = now.apprentice.work?.activity;
     return activity && { activity, loaded: activity === "edit" };
@@ -170,8 +173,13 @@ export function advanceWalks(state: WalkState, next: Map<string, Seen>, square: 
         walks.set(id, { ...entry, ...walkTo(path, now), pause, leaving: false });
       }
       else if (moved(was, entry)) {
-        const arrived = !walk || walk.leaving || walkAt(walk, now).done;
-        walks.set(id, { ...entry, ...walkTo(route(here(id, was), entry.at), now), leaving: false, trip: tripOf(was, entry, arrived) });
+        const from = here(id, was);
+        // A wait must show on its first frame, and a walk would hold back the raised hand.
+        if (entry.dest === HOLD || Math.hypot(entry.at.x - from.x, entry.at.y - from.y) < 1e-3) walks.delete(id);
+        else {
+          const arrived = !walk || walk.leaving || walkAt(walk, now).done;
+          walks.set(id, { ...entry, ...walkTo(route(from, entry.at), now), leaving: false, trip: tripOf(was, entry, arrived) });
+        }
       }
       else if (walk) walks.set(id, { ...walk, path: [...walk.path.slice(0, -1), entry.at] });
     }

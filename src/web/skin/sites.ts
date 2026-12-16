@@ -8,6 +8,7 @@ import { noise } from "./colors";
 import { footprintOf, FORGE_BODY, keepClear, scaffoldSpot, standingSpot } from "./layout";
 import { type Keep } from "./props";
 import { roadsOf, signpostsOf, strokesOf, type Roads, type Spot } from "./roads";
+import { HOLD, REST, STAND } from "./walks";
 
 interface Box {
   x0: number;
@@ -389,17 +390,61 @@ export function workSpot(work: Work, workshop: Workshop | undefined, village: Vi
   return workshop ? scaffoldSpot(workshop, work.n) : undefined;
 }
 
-/** Tenaza's state wins over the tool: only a working apprentice is at its work. */
+export interface Placed {
+  at: Spot;
+  key: string;
+}
+
+export interface Before {
+  was?: Placed;
+  here?: Spot;
+  /** A function, so a village with no one stalled never looks for trees. */
+  trees?: () => readonly Spot[];
+  taken?: Spot[];
+}
+
+export const REST_REACH = 3;
+/** On the camera's side of the trunk, so the canopy hangs over the sitter instead of hiding it. */
+const UNDER = 0.3;
+
+export const seatUnder = (tree: Spot): Spot => ({ x: tree.x + UNDER, y: tree.y + UNDER });
+
+export function restAt(from: Spot, trees: readonly Spot[], taken: readonly Spot[] = []): Spot {
+  let best: Spot | undefined;
+  let reach = REST_REACH;
+  for (const tree of trees) {
+    const d = Math.hypot(tree.x - from.x, tree.y - from.y);
+    if (d > reach) continue;
+    const seat = seatUnder(tree);
+    if (taken.some((t) => Math.hypot(t.x - seat.x, t.y - seat.y) < 0.5)) continue;
+    best = seat;
+    reach = d;
+  }
+  return best ?? from;
+}
+
+/** Waiting and stalled apprentices do not go to their work: its site may lie far out of the village. */
 export function destinationOf(
   village: Village,
   apprentice: Apprentice,
   standing: { x: number; y: number },
   now: Date,
   workshops: ReadonlyMap<string, Workshop>,
-): { at: { x: number; y: number }; key: string } {
-  const work = apprentice.work && stateOf(apprentice, village, now) === "working" ? apprentice.work : undefined;
-  const at = work && workSpot(work, workshops.get(apprentice.project), village);
-  return at ? { at, key: `${work!.site}#${work!.n}` } : { at: standing, key: "stand" };
+  before: Before = {},
+): Placed {
+  const state = stateOf(apprentice, village, now);
+  const work = apprentice.work;
+  const spot = work && workSpot(work, workshops.get(apprentice.project), village);
+  const { was, here } = before;
+  if (state === "waiting") return was?.key === HOLD ? was : { at: here ?? spot ?? standing, key: HOLD };
+  if (state === "stalled") {
+    if (was?.key === REST) return was;
+    const from = was?.key === HOLD ? was.at : (here ?? spot ?? standing);
+    const at = restAt(from, before.trees?.() ?? [], before.taken);
+    before.taken?.push(at);
+    return { at, key: REST };
+  }
+  return state === "working" && spot ? { at: spot, key: `${work!.site}#${work!.n}` } : { at: standing, key: STAND };
 }
 
 /** Strokes plus every standing spot and site as a zero-length stroke, and each building body, for yard props to keep off. */

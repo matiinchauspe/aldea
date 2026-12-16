@@ -27,7 +27,6 @@ import {
   type Gate,
   islandBounds,
   islandRadius,
-  keepClear,
   leanToAt,
   styleFor,
   OUTSKIRTS_HALF,
@@ -44,7 +43,7 @@ import { modeOf, poseOf, type Dir } from "./pose";
 import { arrange, RANK, type Box, type Plate } from "./declutter";
 import { edgeArrows, type Arrow, type Insets, type Target } from "./edge";
 import { clusterBox, drawArrow, drawCaption, drawCluster, drawTag, drawWorkshopPlate, NEEDS_YOU, tagBox, workshopBox, type WorkshopSign } from "./plates";
-import { campOutline, campProps, drawClearing, forgeProps, sceneryPlan, sceneryProp, yardProps, type Foot, type Prop, type Scenery } from "./props";
+import { campOutline, campProps, drawClearing, forgeProps, sceneryProp, yardProps, type Foot, type Prop, type Scenery } from "./props";
 import { groundFeatures, postsOf, signpostsOf, type Spot } from "./roads";
 import { OVEN, ovenMouth, plazaProps } from "./plaza";
 import { chimneyMouth, drawSmoke } from "./smoke";
@@ -52,7 +51,7 @@ import { drawLevelUpLabel, drawScaffold } from "./levelup";
 import { drawShadows, type Caster } from "./shadows";
 import { drawOwnerLine, drawOwnerYard, ownerOf } from "./owner";
 import { drawSurface, type Viewport } from "./surface";
-import { paintGround, paintSoil } from "./terrain";
+import { paintGround, paintSoil, sceneryOf } from "./terrain";
 import { gaitAt, walkAt, walkHeading, type Walk } from "./walks";
 
 type Ctx = CanvasRenderingContext2D;
@@ -444,10 +443,8 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   const frame = groundFrame(bounds);
   const key = `${radius}|${village.rings}|${village.workshops.map((w) => `${w.plot.x.toFixed(2)},${w.plot.y.toFixed(2)},${w.tier},${w.building}`).join(";")}|${village.outskirts.x.toFixed(2)}`;
   if (scenery?.key !== key) {
-    const ground = groundFeatures(village);
-    const roads = ground.roads;
-    const sites: Pt[] = [...ground.sites, ...[...sitesOf(village).values()].map((site): Pt => [site.at.x, site.at.y]), ...[...campsOf(village).values()].map((camp): Pt => [camp.at.x, camp.at.y])];
-    const plan = sceneryPlan(radius, keepClear(village), roads, sites, village.workshops.length);
+    const roads = groundFeatures(village).roads;
+    const plan = sceneryOf(village);
     const yards = village.workshops
       .filter((w) => !w.inForge)
       .map((w) => ({ ...footprintOf(w), hall: w.tier === "hall", grown: w.tier !== "cabin", key: w.plot.x * 1.7 + w.plot.y }));
