@@ -69,7 +69,7 @@ export function App() {
   const sky = skyView(devHour, new Date(now));
   const { phase } = sky;
   const counts = village ? countStates(village, new Date(now)) : undefined;
-  const entries = useJournal(village);
+  const entries = useJournal(village, now);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), CLOCK_MS);

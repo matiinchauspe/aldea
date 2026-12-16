@@ -1,3 +1,4 @@
+import type { SessionState } from "../../model/sessionstate";
 import { stateOf } from "../../model/states";
 import type { Apprentice, Tier, Village } from "../../model/village";
 import { grew, tiersOf } from "../skin/levelup";
@@ -20,13 +21,26 @@ function whereOf(apprentice: Apprentice, village: Village): { place: Apprentice[
   return { place: "workshop", workshop: workshop?.name ?? apprentice.project };
 }
 
-/** A whole board arriving at once is the opening, so the first frame is one line rather than one per session. */
-export function journal(before: Village | undefined, after: Village, now: Date): Entry[] {
-  const live = (village: Village) =>
-    new Map(village.apprentices.filter((a) => stateOf(a, village, now) !== "ended").map((a) => [a.id, a] as const));
-  const next = live(after);
-  if (!before) return [{ kind: "opened", count: next.size }];
-  const previous = live(before);
+/** What the log last showed: the frame and each apprentice's state at the moment it was read. */
+export interface Shown {
+  village: Village;
+  states: ReadonlyMap<string, SessionState>;
+}
+
+export function shownAt(village: Village, now: Date): Shown {
+  return { village, states: new Map(village.apprentices.map((a) => [a.id, stateOf(a, village, now)] as const)) };
+}
+
+/**
+ * Diffed against what was shown rather than re-read at `now`, since a stall is silence crossing a threshold and
+ * both sides read at one instant always agree. A whole board arriving at once is the opening, so the first frame is
+ * one line rather than one per session.
+ */
+export function journal(shown: Shown | undefined, after: Village, now: Date): Entry[] {
+  const next = new Map(after.apprentices.filter((a) => stateOf(a, after, now) !== "ended").map((a) => [a.id, a] as const));
+  if (!shown) return [{ kind: "opened", count: next.size }];
+  const { village: before, states } = shown;
+  const previous = new Map(before.apprentices.filter((a) => states.get(a.id) !== "ended").map((a) => [a.id, a] as const));
   const entries: Entry[] = [];
   for (const [id, was] of previous) if (!next.has(id)) entries.push({ kind: "left", who: was.nameplate });
   for (const [id, current] of next) {
@@ -37,7 +51,7 @@ export function journal(before: Village | undefined, after: Village, now: Date):
       continue;
     }
     if (was.place !== current.place || was.project !== current.project) entries.push({ kind: "moved", who, ...whereOf(current, after) });
-    const from = stateOf(was, before, now);
+    const from = states.get(id);
     const to = stateOf(current, after, now);
     if (from === to) continue;
     if (to === "waiting") entries.push({ kind: "waiting", who });
