@@ -4,6 +4,8 @@ import { buildVillage } from "../../model/village";
 import * as ambient from "./ambient";
 import * as buildings from "./buildings";
 import * as clouds from "./clouds";
+import * as plaza from "./plaza";
+import * as smoke from "./smoke";
 import { CloudLayer } from "./clouds";
 import { skyAt } from "./daylight";
 import { GroundBake } from "./ground";
@@ -186,6 +188,34 @@ describe("ambient life allocates nothing per frame", () => {
       drawVillage(ctx, village, { open: new Map(), now }, { size: { width: 1440, height: 900 }, dpr: DPR, camera: { x: 0, y: 0, zoom: 1 }, light: skyAt(12), bake, clouds: layer, labels });
     }
     expect(made).toBeLessThanOrEqual(2);
+  });
+});
+
+describe("under reduced motion ambient life holds one frozen time", () => {
+  const clocks = (now: number) => {
+    const spies = {
+      shadows: [spyOn(clouds, "drawCloudShadows"), 2],
+      bodies: [spyOn(clouds, "drawCloudBodies"), 3],
+      birds: [spyOn(ambient, "drawBirds"), 2],
+      critters: [spyOn(ambient, "critterProps"), 1],
+      butterflies: [spyOn(ambient, "drawButterflies"), 2],
+      smoke: [spyOn(smoke, "drawSmoke"), 2],
+      plaza: [spyOn(plaza, "plazaProps"), 0],
+    } as const;
+    const bake = new GroundBake(() => ({ width: 0, height: 0, getContext: () => null, addEventListener() {} }) as unknown as HTMLCanvasElement);
+    const layer = new CloudLayer(() => ({ width: 0, height: 0, getContext: () => null, addEventListener() {} }) as unknown as HTMLCanvasElement);
+    try {
+      drawVillage(recorder().ctx, village, { open: new Map(), now, still: true }, { size: { width: 1440, height: 900 }, dpr: DPR, camera: { x: 0, y: 0, zoom: 1.6 }, light: skyAt(12), bake, clouds: layer, labels });
+      return Object.fromEntries(Object.entries(spies).map(([name, [spy, arg]]) => [name, spy.mock.calls.map((call) => (call as unknown[])[arg])]));
+    } finally {
+      for (const [spy] of Object.values(spies)) spy.mockRestore();
+    }
+  };
+
+  test("two repaints a minute apart hand every ambient drawer the same time", () => {
+    const first = clocks(Date.parse("2026-12-14T12:00:00Z"));
+    for (const calls of Object.values(first)) expect(calls.length).toBeGreaterThan(0);
+    expect(clocks(Date.parse("2026-12-14T12:01:07Z"))).toEqual(first);
   });
 });
 

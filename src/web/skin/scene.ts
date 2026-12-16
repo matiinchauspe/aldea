@@ -426,6 +426,10 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   const visible = (p: Pt) => p[0] > view0.x0 && p[0] < view0.x1 && p[1] > view0.y0 && p[1] < view0.y1;
 
   const now = state.now ?? Date.now();
+  const still = state.still ?? false;
+  // With motion reduced nothing schedules frames, so wall-clock ambient life would jump on every repaint.
+  const ambientMs = still ? 0 : now;
+  const seconds = ambientMs / 1000;
   const frame = groundFrame(bounds);
   const key = `${radius}|${village.rings}|${village.workshops.map((w) => `${w.plot.x.toFixed(2)},${w.plot.y.toFixed(2)},${w.tier},${w.building}`).join(";")}|${village.outskirts.x.toFixed(2)}`;
   if (scenery?.key !== key) {
@@ -486,7 +490,6 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     return drawn >= radius || Math.max(Math.abs(a + b), Math.abs(b - a)) / 2 <= drawn - 1.5;
   };
   const grounded = (p: Pt) => visible(p) && onGrown(p);
-  const seconds = now / 1000;
   drawCloudShadows(ctx, scenery.ambient.clouds, seconds, radius, light, lod, visible);
 
   const lit = lanternsLit(light);
@@ -532,7 +535,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     items.push({
       depth: buildingDepth(workshop),
       draw: () => {
-        const inside = open > 0.01 ? insideOf(village, workshop, state, clock, state.still ? 0 : seconds) : undefined;
+        const inside = open > 0.01 ? insideOf(village, workshop, state, clock, seconds) : undefined;
         drawBuilding(ctx, workshop, { open, lit, lod, highlight, inside });
         if (inside) for (const { at, rgb } of screenGlows(workshop, inside.desks)) screens.push({ at, rgb, k: open });
         const hit = buildingHit(workshop, f, open);
@@ -569,7 +572,6 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     return owner ? [{ id, owner }] : [];
   });
   for (const { owner } of owners) items.push({ depth: -1e6, draw: () => drawOwnerYard(ctx, owner) });
-  const still = state.still ?? false;
   const stand = (prop: Prop) => {
     items.push({ depth: prop.depth, draw: () => prop.draw(ctx) });
     if (prop.cast && !lod) casters.push(prop.cast);
@@ -581,12 +583,12 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     if (lod || styleFor(workshop).kind === "hall") continue;
     const crew = village.apprentices.filter((a) => a.place === "workshop" && a.project === workshop.project).length;
     const mouth = chimneyMouth(f, f.x + f.w * 0.78, f.y + f.d * 0.3);
-    items.push({ depth: buildingDepth(workshop) + 0.5, draw: () => drawSmoke(ctx, mouth, now, f.x * 0.37 + f.y * 0.11, crew > 0 ? 8 : 5, false, lit ? light.night : 0, 1 - light.night) });
+    items.push({ depth: buildingDepth(workshop) + 0.5, draw: () => drawSmoke(ctx, mouth, ambientMs, f.x * 0.37 + f.y * 0.11, crew > 0 ? 8 : 5, false, lit ? light.night : 0, 1 - light.night) });
   }
-  plazaProps(now).forEach(stand);
+  plazaProps(ambientMs).forEach(stand);
   if (!lod) {
     const mouth = ovenMouth();
-    items.push({ depth: OVEN.x + OVEN.y + OVEN.d + 0.5, draw: () => drawSmoke(ctx, mouth, now, 0.43, 7, false, lit ? light.night : 0, 1 - light.night) });
+    items.push({ depth: OVEN.x + OVEN.y + OVEN.d + 0.5, draw: () => drawSmoke(ctx, mouth, ambientMs, 0.43, 7, false, lit ? light.night : 0, 1 - light.night) });
     if (lit) glows.push({ at: iso(OVEN.x + OVEN.w * 0.4, OVEN.y + OVEN.d, 5), radius: 46 });
   }
   if (forgeCrew.length > 0) {
@@ -598,17 +600,16 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
       if (!lod) {
         for (const c of FORGE_CHIMNEYS) {
           const mouth = chimneyMouth(FORGE_BODY, c.x, c.y);
-          items.push({ depth: forgeDepth + 0.5, draw: () => drawSmoke(ctx, mouth, now, c.y * 0.21, 9, true, lit ? light.night : 0, 1 - light.night) });
+          items.push({ depth: forgeDepth + 0.5, draw: () => drawSmoke(ctx, mouth, ambientMs, c.y * 0.21, 9, true, lit ? light.night : 0, 1 - light.night) });
         }
       }
       casters.push({ kind: "box", x, y, w, d, reach: (FORGE_BODY.H + FORGE_BODY.rh * 0.7) / 40 });
       const today = new Date(now);
       const working = new Set(village.apprentices.filter((a) => a.place === "workshop" && stateOf(a, village, today) === "working").map((a) => a.project));
-      const flame = still ? 0 : seconds;
       items.push({
         depth: forgeDepth,
         draw: () => {
-          drawForge(ctx, forgeCrew, { open, lit, lod, working, seconds: flame, hover: state.hover, selected: state.selected });
+          drawForge(ctx, forgeCrew, { open, lit, lod, working, seconds, hover: state.hover, selected: state.selected });
           for (const hit of forgeHits(forgeCrew, open)) buildings.push({ ...hit, outline: hit.outline.map(asScreen), reach: hit.reach.map(asScreen) });
           // Open, the door and window glows hang over the cut-away walls and their haze washes the floor pale.
           if (lit && open < 0.01) for (const at of forgeGlows(forgeCrew)) glows.push({ at, radius: 40 });
@@ -620,7 +621,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
       });
       const leanTo = leanToAt(forgeCrew.length);
       const smithing = forgeCrew.some((m) => working.has(m.project));
-      items.push({ depth: leanToDepth(leanTo), draw: () => drawLeanTo(ctx, leanTo, smithing, flame, open) });
+      items.push({ depth: leanToDepth(leanTo), draw: () => drawLeanTo(ctx, leanTo, smithing, seconds, open) });
       items.push({
         depth: plaqueDepth,
         draw: () => {},
@@ -640,7 +641,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   scenery.plan.forEach((item, i) => {
     if (grounded(iso(item.x, item.y))) stand(sceneryProp(item, i));
   });
-  if (grounded(iso(village.outskirts.x, village.outskirts.y))) campProps(village.outskirts, still ? 0 : now).forEach(stand);
+  if (grounded(iso(village.outskirts.x, village.outskirts.y))) campProps(village.outskirts, ambientMs).forEach(stand);
   const spots = apprenticeSpots(village);
   const names = { square: view.labels.square, forge: view.labels.forge, outskirts: view.labels.outskirts, market: view.labels.market, grove: view.labels.grove, quarry: view.labels.quarry, lake: view.labels.lake, road: view.labels.road };
   const plateSpots: PlateSpot[] = [];
@@ -745,7 +746,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   if (finish) grade(ctx, size, finish);
   if (lit) {
     const n = light.night;
-    const bugs = lod ? [] : scenery.ambient.fireflies.map((f) => fireflyAt(f, still ? 0 : seconds)).filter((f) => f.k >= 0.25 && visible(iso(f.x, f.y, f.z)));
+    const bugs = lod ? [] : scenery.ambient.fireflies.map((f) => fireflyAt(f, seconds)).filter((f) => f.k >= 0.25 && visible(iso(f.x, f.y, f.z)));
     for (const f of bugs) {
       const [sx, sy] = asScreen(iso(f.x, f.y, f.z));
       ctx.fillStyle = `rgba(230,255,150,${f.k})`;
@@ -810,7 +811,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
 
   for (const { id, owner } of owners) {
     const from = feet.get(id);
-    if (from) drawOwnerLine(ctx, asScreen(from), asScreen(iso(owner.door.x, owner.door.y)), owner.color, still ? 0 : now / 1000);
+    if (from) drawOwnerLine(ctx, asScreen(from), asScreen(iso(owner.door.x, owner.door.y)), owner.color, seconds);
   }
 
   const board = asScreen(iso(gate.g.x, gate.g.y, BOARD_Z));
