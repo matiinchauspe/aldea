@@ -300,8 +300,8 @@ describe("sites", () => {
   test("every kind of site is there, each with a fixed number of work spots", () => {
     for (let rings = 1; rings <= 5; rings++) {
       const sites = pocketsFor(rings);
-      for (const kind of ["grove", "forest", "quarry", "lake"] as const) expect(sites.some((s) => s.kind === kind)).toBe(true);
-      for (const s of sites) expect(s.spots).toBe(s.kind === "grove" ? 2 : s.kind === "forest" ? 4 : 6);
+      for (const kind of ["grove", "forest", "quarry", "lake", "gold"] as const) expect(sites.some((s) => s.kind === kind)).toBe(true);
+      for (const s of sites) expect(s.spots).toBe(s.kind === "grove" ? 2 : s.kind === "forest" || s.kind === "gold" ? 4 : 6);
     }
   });
 

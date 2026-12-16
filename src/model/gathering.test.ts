@@ -80,7 +80,7 @@ describe("apprentice activity from a board payload", () => {
     expect(v.apprentices.every((a) => a.activity === "read")).toBe(true);
   });
 
-  test("each activity gets its site: a grove or the forest, a quarry, a lake, the market, the scaffold", () => {
+  test("each activity gets its site: a grove or the forest, a quarry, a lake, a gold mine, the scaffold", () => {
     const v = village([
       { id: "a", project: "p", lastTool: tool("Read") },
       { id: "b", project: "p", lastTool: tool("Bash"), lastSignal: { kind: "shell", tool: "Bash", command: "bun test" } },
@@ -90,10 +90,10 @@ describe("apprentice activity from a board payload", () => {
     ]);
     const kind = (id: string) => {
       const site = v.apprentices.find((a) => a.id === id)!.work!.site;
-      return site.startsWith("scaffold") || site === "market" ? site : pocketById(site, v.rings)?.kind ?? site;
+      return site.startsWith("scaffold") ? site : pocketById(site, v.rings)?.kind ?? site;
     };
     expect(["grove", "forest"]).toContain(kind("a"));
-    expect(["b", "c", "d", "e"].map(kind)).toEqual(["quarry", "lake", "market", "scaffold:p"]);
+    expect(["b", "c", "d", "e"].map(kind)).toEqual(["quarry", "lake", "gold", "scaffold:p"]);
     expect(v.apprentices.find((a) => a.id === "d")!.work!.at).toBeDefined();
     expect(v.apprentices.find((a) => a.id === "e")!.work!.at).toBeUndefined();
   });
@@ -170,50 +170,49 @@ describe("work spots", () => {
     const first = assignWork(readers(1), {}, 3);
     const book = { r00: { site: first.get("r00")!.site, n: first.get("r00")!.n } };
     const next = assignWork([{ ...readers(1)[0]!, activity: "git" }], book, 3).get("r00")!;
-    expect(next.site).toBe("market");
-    expect(dist(next.at!, MARKET)).toBeLessThan(3);
+    expect(pocketById(next.site, 3)?.kind).toBe("gold");
   });
 });
 
-describe("the market", () => {
+describe("gold mines", () => {
   const door = doorOf(ringPlots(1)[0]!);
   const traders = (n: number): Worker[] => Array.from({ length: n }, (_, i) => ({ id: `g${String(i).padStart(2, "0")}`, project: `p${i}`, activity: "git" as const, door }));
-  const bookOf = (work: Map<string, { site: string; n: number }>) => Object.fromEntries([...work].map(([id, w]) => [id, { site: w.site, n: w.n }]));
+  const away = (site: string) => {
+    const at = pocketById(site, 3)!.at;
+    return Math.hypot(at.x - door.x, at.y - door.y);
+  };
 
-  test("holds at most its spots; the other git workers work at their own scaffold", () => {
-    const work = assignWork(traders(24), {}, 3);
-    const atMarket = [...work.values()].filter((w) => w.site === "market");
-    expect(atMarket).toHaveLength(MARKET_SPOTS.length);
-    expect(new Set(atMarket.map((w) => w.n)).size).toBe(MARKET_SPOTS.length);
-    expect(work.get("g23")!.site).toBe("scaffold:p23");
-    expect(work.get("g23")!.at).toBeUndefined();
+  test("every git worker mines gold: no one is sent to its scaffold or the Market, however many there are", () => {
+    const work = assignWork(traders(60), {}, 3);
+    for (const w of work.values()) expect(pocketById(w.site, 3)?.kind).toBe("gold");
   });
 
-  test("a git worker sent to its scaffold takes a market spot back once one frees", () => {
-    const crowd = traders(MARKET_SPOTS.length + 1);
-    const book = bookOf(assignWork(crowd, {}, 3));
-    const last = crowd.at(-1)!.id;
-    expect(book[last]!.site).toMatch(/^scaffold:/);
-    expect(assignWork(crowd.slice(1), book, 3).get(last)!.site).toBe("market");
+  test("the nearest mine fills first, and a new one opens further out once every mine is full", () => {
+    const mines = pocketsFor(3).filter((p) => p.kind === "gold");
+    const capacity = mines.reduce((sum, m) => sum + m.spots, 0);
+    const first = assignWork(traders(1), {}, 3).get("g00")!;
+    expect(first.site).toBe([...mines].sort((a, b) => away(a.id) - away(b.id))[0]!.id);
+    const sites = new Set([...assignWork(traders(capacity + 1), {}, 3).values()].map((w) => w.site));
+    expect([...sites].filter((s) => s.startsWith("extra.gold."))).toEqual(["extra.gold.0"]);
   });
 
-  test("a kept market spot past the cap is given up", () => {
-    const next = assignWork(traders(1), { g00: { site: "market", n: MARKET_SPOTS.length + 4 } }, 3).get("g00")!;
-    expect(next.site).toBe("market");
-    expect(next.n).toBeLessThan(MARKET_SPOTS.length);
+  test("an old booking at the Market or a scaffold is given up for a mine", () => {
+    const next = assignWork(traders(2), { g00: { site: "market", n: 1 }, g01: { site: "scaffold:p1", n: 0 } }, 3);
+    for (const w of next.values()) expect(pocketById(w.site, 3)?.kind).toBe("gold");
   });
 
-  test("every spot stands behind the Market label, apart from the others and off the Square's well", () => {
+  test("extra mines open without moving any other extra", () => {
+    expect(extraSite("gold", 0, 3).id).toBe("extra.gold.0");
+    expect(pocketById("extra.gold.1", 3)).toEqual(extraSite("gold", 1, 3));
+    expect(extraSite("lake", 1, 3).at).toEqual(pocketById("extra.lake.1", 3)!.at);
+  });
+
+  test("the Market's delivery spots stand behind its label, apart from each other and off the Square's well", () => {
     for (const spot of MARKET_SPOTS) expect(spot.x + spot.y).toBeLessThan(MARKET.x + MARKET.y - 0.8);
     for (let i = 0; i < MARKET_SPOTS.length; i++) {
       for (let j = i + 1; j < MARKET_SPOTS.length; j++) expect(Math.hypot(MARKET_SPOTS[i]!.x - MARKET_SPOTS[j]!.x, MARKET_SPOTS[i]!.y - MARKET_SPOTS[j]!.y)).toBeGreaterThan(0.7);
     }
     for (const spot of MARKET_SPOTS) expect(spot.x).toBeGreaterThan(0);
-  });
-
-  test("the spots are handed out from the label outward", () => {
-    const work = assignWork(traders(MARKET_SPOTS.length), {}, 3);
-    for (const w of work.values()) expect(w.at).toEqual(MARKET_SPOTS[w.n]!);
   });
 });
 
