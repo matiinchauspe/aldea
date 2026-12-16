@@ -1,0 +1,191 @@
+:root {
+  --bg: #17110d;
+  --surf: #2d221a;
+  --line: #3d2f24;
+  --text: #f3ead9;
+  --mute: #a8957d;
+  --gold: #f5c45e;
+}
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  overflow: hidden;
+}
+.app {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100%;
+}
+.top {
+  grid-column: 1 / -1;
+  height: 56px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px;
+  background: linear-gradient(#271c15, #1b140f);
+  border-bottom: 1px solid #000;
+}
+.brand { font-weight: 750; font-size: 17px; margin-right: 4px; }
+.chip {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background: var(--surf);
+  border: 1px solid var(--line);
+  color: var(--mute);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.chip b { color: var(--text); font-variant-numeric: tabular-nums; }
+.spacer { flex: 1; }
+.seg {
+  display: flex;
+  background: var(--surf);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 2px;
+}
+.seg button {
+  border: 0;
+  background: none;
+  color: var(--mute);
+  font: inherit;
+  font-weight: 650;
+  font-size: 12px;
+  padding: 6px 9px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.seg button[aria-pressed="true"] { background: #47341f; color: var(--gold); }
+.stage { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.world { flex: 1; position: relative; min-height: 0; }
+.world canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+.roofs {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 8px;
+  background: var(--surf);
+  border: 1px solid var(--line);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.roofs[aria-pressed="true"] { background: #47341f; color: var(--gold); }
+.roofs kbd, .chip kbd { font: 11px ui-monospace, monospace; color: var(--mute); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+.notice {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  gap: 6px;
+  padding: 24px;
+  background: rgba(23, 17, 13, 0.78);
+}
+.notice h2 { margin: 0; font-size: 20px; }
+.notice p { margin: 0; color: var(--mute); max-width: 44ch; }
+.sheet-error {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 10px;
+  max-width: min(90%, 720px);
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: #5a2320;
+  border: 1px solid #a8483f;
+  font-size: 13px;
+}
+.terminal-panel {
+  position: relative;
+  width: min(640px, 50vw);
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: #1b1b1b;
+  border-left: 4px solid #8a5a2b;
+}
+.terminal-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  background: #2a2a2a;
+  font: 13px ui-monospace, monospace;
+}
+.terminal-head button { border: 0; background: none; color: var(--mute); font-size: 18px; cursor: pointer; }
+/* Without min-height: 0 a flex child never shrinks below its content, so the terminal could not get smaller. */
+.terminal-body { flex: 1; min-height: 0; padding: 4px; overflow: hidden; }
+.terminal-ended {
+  position: absolute;
+  inset: 34px 0 44px;
+  display: grid;
+  place-content: center;
+  background: rgba(23, 17, 13, 0.7);
+  color: var(--mute);
+}
+.terminal-keys { flex: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 6px; background: #2a2a2a; }
+.terminal-keys button {
+  font: 12px ui-monospace, monospace;
+  background: #444;
+  color: #eee;
+  border: 1px solid #666;
+  border-radius: 4px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+.terminal-none { margin: 0; padding: 18px 16px; color: var(--mute); line-height: 1.5; }
+.chip-button { font: inherit; font-size: 13px; cursor: pointer; }
+.chip-alert[data-active="true"] { border-color: #e5484d; color: #f3ead9; }
+.workshop-panel {
+  flex: none;
+  height: min(42vh, 380px);
+  display: flex;
+  flex-direction: column;
+  background: var(--surf);
+  border-top: 4px solid #8a5a2b;
+}
+.wp-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 12px; background: #261c15; }
+.wp-head button { font: inherit; font-size: 12px; color: var(--mute); background: none; border: 1px solid var(--line); border-radius: 6px; padding: 3px 9px; cursor: pointer; }
+.wp-body { flex: 1; min-height: 0; overflow: auto; padding: 10px 14px; }
+.wp-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; align-items: start; }
+.wp-section h3 { margin: 0 0 6px; font-size: 13px; color: var(--gold); text-transform: uppercase; letter-spacing: 0.04em; }
+.wp-section h4 { margin: 10px 0 4px; font-size: 12px; color: var(--mute); }
+.wp-section ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.wp-section a, .wp-link { color: var(--text); }
+.wp-link { background: none; border: 0; padding: 0; font: inherit; text-decoration: underline; cursor: pointer; }
+.wp-empty { margin: 0; color: var(--mute); }
+.wp-unavailable { margin: 0; padding: 6px 8px; border-radius: 6px; background: #5a2320; border: 1px solid #a8483f; font-size: 13px; }
+.wp-effort-title { display: flex; justify-content: space-between; gap: 8px; }
+.wp-age { color: var(--mute); white-space: nowrap; font-size: 12px; }
+.wp-step { color: var(--mute); font-size: 13px; }
+.wp-baton { max-height: 200px; overflow: auto; white-space: pre-wrap; font: 12px ui-monospace, monospace; background: #1b1b1b; padding: 8px; border-radius: 6px; }
+.wp-pr { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+.wp-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; flex-basis: 100%; }
+.wp-pr .wp-unavailable { flex-basis: 100%; }
+.wp-check { font-size: 12px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); }
+.wp-pass { color: #8fd18f; }
+.wp-fail { color: #ff9a8f; }
+.wp-pending { color: var(--gold); }
+.wp-none { color: var(--mute); }

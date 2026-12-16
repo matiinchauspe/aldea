@@ -1,0 +1,31 @@
+import { t, type Key, type Lang } from "../../i18n";
+import type { NoTerminal } from "../../terminal/link";
+
+const MESSAGE: Record<NoTerminal, Key> = {
+  "outside-tmux": "noTerminalOutsideTmux",
+  elsewhere: "noTerminalElsewhere",
+  ambiguous: "noTerminalAmbiguous",
+};
+
+interface Props {
+  reason: NoTerminal;
+  title: string;
+  lang: Lang;
+  onClose(): void;
+}
+
+export function NoTerminalPanel({ reason, title, lang, onClose }: Props) {
+  return (
+    <aside className="terminal-panel">
+      <div className="terminal-head">
+        <span>{title}</span>
+        <button onClick={onClose} aria-label={t(lang, "closeTerminal")}>
+          ×
+        </button>
+      </div>
+      <p className="terminal-none" data-reason={reason}>
+        {t(lang, MESSAGE[reason])}
+      </p>
+    </aside>
+  );
+}

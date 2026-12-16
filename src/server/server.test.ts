@@ -1,0 +1,426 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { networkInterfaces, tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Board } from "../model/board";
+import { board } from "../model/fixtures";
+import { startServer, type ServerOptions, type VillageMessage } from "./server";
+import { frameData, takeFrames } from "./tenaza";
+import type { TerminalHost, TerminalViewer, ViewerEvents } from "../terminal/host";
+import { resizeMessage } from "../terminal/protocol";
+
+const cleanup: (() => void)[] = [];
+afterEach(() => {
+  while (cleanup.length) cleanup.pop()!();
+});
+
+function fakeTenaza(frame: Board = board) {
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    idleTimeout: 0,
+    fetch(request) {
+      if (new URL(request.url).pathname !== "/events") return new Response("no", { status: 404 });
+      const body = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ v: 1, ...frame })}\n\n`));
+        },
+      });
+      return new Response(body, { headers: { "content-type": "text/event-stream" } });
+    },
+  });
+  cleanup.push(() => void server.stop(true));
+  return `http://127.0.0.1:${server.port}`;
+}
+
+function aldea(tenazaUrl: string, world?: ServerOptions["world"], terminals?: TerminalHost) {
+  const running = startServer({ port: 0, tenazaUrl, page: new Response("page"), retryMs: 20, world, terminals });
+  cleanup.push(running.stop);
+  return running.server;
+}
+
+async function nextMessage(response: Response): Promise<VillageMessage> {
+  const reader = response.body!.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) throw new Error("stream ended before a message");
+    buffer += decoder.decode(value, { stream: true });
+    const { frames } = takeFrames(buffer);
+    const data = frames.map(frameData).find((d) => d !== undefined);
+    if (data !== undefined) {
+      void reader.cancel();
+      return JSON.parse(data) as VillageMessage;
+    }
+  }
+}
+
+describe("server", () => {
+  test("binds to loopback only", () => {
+    const server = aldea(fakeTenaza());
+    expect(server.hostname).toBe("127.0.0.1");
+  });
+
+  test("streams the village built from Tenaza's board", async () => {
+    const server = aldea(fakeTenaza());
+    const message = await nextMessage(await fetch(`http://127.0.0.1:${server.port}/api/village`));
+    expect(message.status).toBe("up");
+    if (message.status !== "up") return;
+    expect(message.village.workshops.map((w) => w.name)).toEqual(["tenaza", "yunque"]);
+    expect(message.village.apprentices).toHaveLength(5);
+  });
+
+  test("says Tenaza is down instead of an empty village when the daemon is unreachable", async () => {
+    const server = aldea("http://127.0.0.1:1");
+    const message = await nextMessage(await fetch(`http://127.0.0.1:${server.port}/api/village`));
+    expect(message).toEqual({ status: "down" });
+  });
+
+  test("refuses a foreign Origin and accepts its own", async () => {
+    const server = aldea(fakeTenaza());
+    const url = `http://127.0.0.1:${server.port}/api/village`;
+    const foreign = await fetch(url, { headers: { origin: "http://evil.example" } });
+    expect(foreign.status).toBe(403);
+    const own = await fetch(url, { headers: { origin: `http://127.0.0.1:${server.port}` } });
+    expect(own.status).toBe(200);
+    void own.body?.cancel();
+  });
+});
+
+function tempHome() {
+  const home = mkdtempSync(join(tmpdir(), "aldea-test-"));
+  cleanup.push(() => rmSync(home, { recursive: true, force: true }));
+  return home;
+}
+
+async function village(server: { port?: number }): Promise<VillageMessage> {
+  return nextMessage(await fetch(`http://127.0.0.1:${server.port}/api/village`));
+}
+
+describe("the workshop sheet", () => {
+  test("lays the village out from talleres.toml and counts commits into tiers", async () => {
+    const home = tempHome();
+    writeFileSync(
+      join(home, "talleres.toml"),
+      '[yunque]\nbarrio = "herreria"\nrepo = "me/yunque"\ncolor = "#3a7bd5"\n',
+    );
+    const server = aldea(fakeTenaza(), { home, commitCount: async () => 1500, pollMs: 20 });
+    const deadline = Date.now() + 3000;
+    let yunque;
+    while (Date.now() < deadline) {
+      const message = await village(server);
+      if (message.status === "up") yunque = message.village.workshops.find((w) => w.project === "yunque");
+      if (yunque?.tier === "hall") break;
+      await Bun.sleep(30);
+    }
+    expect(yunque).toMatchObject({ inForge: true, tier: "hall", color: "#3a7bd5" });
+  });
+
+  test("a malformed sheet is reported with its line, and the village still draws", async () => {
+    const home = tempHome();
+    writeFileSync(join(home, "talleres.toml"), '[yunque]\ncolor = "red"\n');
+    const message = await village(aldea(fakeTenaza(), { home }));
+    expect(message.status).toBe("up");
+    if (message.status !== "up") return;
+    expect(message.sheetError?.line).toBe(2);
+    expect(message.village.workshops.map((w) => w.name)).toEqual(["tenaza", "yunque"]);
+  });
+
+  test("a missing sheet is no error", async () => {
+    const message = await village(aldea(fakeTenaza(), { home: tempHome() }));
+    expect(message.status === "up" && message.sheetError).toBeFalsy();
+  });
+
+  test("a reload keeps every plot, and a new project never moves an existing one", async () => {
+    const home = tempHome();
+    const first = await village(aldea(fakeTenaza(), { home }));
+    if (first.status !== "up") throw new Error("down");
+    const plots = JSON.parse(readFileSync(join(home, "plots.json"), "utf8"));
+    expect(Object.keys(plots).sort()).toEqual(["tenaza", "yunque"]);
+
+    const grown: Board = { sessions: [{ id: "n", project: "aaa-new" }, ...board.sessions] };
+    const second = await village(aldea(fakeTenaza(grown), { home }));
+    if (second.status !== "up") throw new Error("down");
+    for (const w of first.village.workshops) {
+      expect(second.village.workshops.find((x) => x.project === w.project)?.plot).toEqual(w.plot);
+    }
+  });
+
+  test("a session in a plain folder with no repo goes to the Outskirts; a real repo root gets a workshop", async () => {
+    const home = tempHome();
+    const repo = join(home, "a-repo");
+    mkdirSync(join(repo, ".git"), { recursive: true });
+    const frame: Board = {
+      sessions: [
+        { id: "in", project: repo },
+        { id: "out", project: join(home, "plain-folder") },
+        { id: "none", project: "(sin proyecto)" },
+      ],
+    };
+    const message = await village(aldea(fakeTenaza(frame)));
+    if (message.status !== "up") throw new Error("down");
+    const place = (id: string) => message.village.apprentices.find((a) => a.id === id)?.place;
+    expect(place("in")).toBe("workshop");
+    expect(place("out")).toBe("outskirts");
+    expect(place("none")).toBe("outskirts");
+    expect(message.village.workshops.map((w) => w.name)).toEqual(["a-repo"]);
+  });
+});
+
+function fakeTerminals() {
+  const received: (string | Uint8Array)[] = [];
+  const resizes: [number, number][] = [];
+  let events: ViewerEvents | undefined;
+  const host: TerminalHost = {
+    windows: async () => [{ id: "@1", name: "w", command: "sh", path: "/p" }],
+    elsewhere: async () => [{ id: "@2", name: "other", command: "zsh", path: "/q" }],
+    open: async () => ({ id: "@1", name: "w", command: "sh", path: "/p" }),
+    attach: async (id, e) => {
+      if (id !== "@1") throw new Error("no window");
+      events = e;
+      const viewer: TerminalViewer = {
+        write: (input) => received.push(input),
+        resize: (cols, rows) => resizes.push([cols, rows]),
+        close: () => {},
+      };
+      return viewer;
+    },
+  };
+  return { host, received, resizes, emit: (bytes: Uint8Array) => events?.onData(bytes) };
+}
+
+async function until(check: () => boolean) {
+  for (let i = 0; i < 100 && !check(); i++) await Bun.sleep(20);
+  expect(check()).toBe(true);
+}
+
+function connect(port: number, window: string, origin: string) {
+  const socket = new WebSocket(`ws://127.0.0.1:${port}/api/terminal?window=${window}`, { headers: { origin } } as never);
+  socket.binaryType = "arraybuffer";
+  cleanup.push(() => socket.close());
+  return socket;
+}
+
+describe("terminal websocket", () => {
+  test("refuses a foreign Origin before upgrading, on both terminal routes", async () => {
+    const server = aldea(fakeTenaza(), undefined, fakeTerminals().host);
+    for (const path of ["/api/terminal?window=@1", "/api/terminals", "/api/terminals/elsewhere"]) {
+      const response = await fetch(`http://127.0.0.1:${server.port}${path}`, { headers: { origin: "http://evil.example" } });
+      expect(response.status).toBe(403);
+    }
+  });
+
+  test("carries keystrokes verbatim, output back, and resizes by their own message", async () => {
+    const terminals = fakeTerminals();
+    const server = aldea(fakeTenaza(), undefined, terminals.host);
+    const socket = connect(server.port!, "@1", `http://127.0.0.1:${server.port}`);
+    const output: Uint8Array[] = [];
+    socket.onmessage = (event) => output.push(new Uint8Array(event.data as ArrayBuffer));
+    await new Promise((resolve) => (socket.onopen = resolve));
+
+    socket.send(resizeMessage(90, 20));
+    socket.send('\x03{"not":"json"}\x1b[A');
+    terminals.emit(new Uint8Array([104, 105]));
+
+    await until(() => terminals.received.length === 1 && output.length === 1);
+    expect(terminals.resizes).toEqual([[90, 20]]);
+    expect(terminals.received).toEqual(['\x03{"not":"json"}\x1b[A']);
+    expect(Array.from(output[0]!)).toEqual([104, 105]);
+  });
+
+  test("closes the socket when the window is gone", async () => {
+    const server = aldea(fakeTenaza(), undefined, fakeTerminals().host);
+    const socket = connect(server.port!, "@404", `http://127.0.0.1:${server.port}`);
+    const closed = new Promise<number>((resolve) => (socket.onclose = (event) => resolve(event.code)));
+    expect(await closed).toBe(1011);
+  });
+
+  test("is not reachable through the machine's LAN address", async () => {
+    const server = aldea(fakeTenaza(), undefined, fakeTerminals().host);
+    const lan = Object.values(networkInterfaces())
+      .flat()
+      .find((address) => address?.family === "IPv4" && !address.internal);
+    if (!lan) return;
+    await expect(fetch(`http://${lan.address}:${server.port}/api/terminals`)).rejects.toThrow();
+  });
+});
+
+describe("create apprentice", () => {
+  function withHost(workspace: string | null = "/work/yunque") {
+    const opened: { name: string; cwd: string; command: string }[] = [];
+    const host: TerminalHost = {
+      ...fakeTerminals().host,
+      open: async (window) => {
+        opened.push(window);
+        return { id: "@7", name: window.name, command: "claude", path: window.cwd };
+      },
+    };
+    const running = startServer({
+      port: 0,
+      tenazaUrl: fakeTenaza(),
+      page: new Response("page"),
+      retryMs: 20,
+      terminals: host,
+      apprentice: { workspace: workspace ?? undefined, claude: "/stubs/claude" },
+    });
+    cleanup.push(running.stop);
+    const base = `http://127.0.0.1:${running.server.port}`;
+    const ready = async () => void (await nextMessage(await fetch(`${base}/api/village`)));
+    const post = (body: unknown, headers: Record<string, string> = {}) =>
+      fetch(`${base}/api/apprentice`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
+    return { opened, ready, post, base };
+  }
+
+  test("opens one window at the workspace root running claude with a prompt that names the project and ticket", async () => {
+    const { opened, ready, post } = withHost();
+    await ready();
+    const response = await post({ project: "yunque", ticket: "aldea-v1/10" });
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as { window: { id: string } }).window.id).toBe("@7");
+    expect(opened).toHaveLength(1);
+    expect(opened[0]).toMatchObject({ name: "aldea-v1/10", cwd: "/work/yunque" });
+    expect(opened[0]!.command).toStartWith("'/stubs/claude' 'Your first shell command must be exactly: tenaza label project=yunque ticket=aldea-v1/10.");
+  });
+
+  test("answers 403 to a foreign Origin, 405 to a GET, 404 for an unknown workshop, 400 for an unsafe word", async () => {
+    const { opened, ready, post, base } = withHost();
+    await ready();
+    expect((await post({ project: "yunque", ticket: "1" }, { origin: "http://evil.example" })).status).toBe(403);
+    expect((await fetch(`${base}/api/apprentice`)).status).toBe(405);
+    expect((await post({ project: "nowhere", ticket: "1" })).status).toBe(404);
+    expect((await post({ project: "yunque", ticket: "1; rm -rf ~" })).status).toBe(400);
+    expect((await post({ project: "yunque" })).status).toBe(400);
+    expect(opened).toEqual([]);
+  });
+
+  test("refuses when ALDEA_WORKSPACE is not set, and has no route without a terminal host", async () => {
+    const { opened, ready, post } = withHost(null);
+    const bare = aldea(fakeTenaza());
+    expect((await fetch(`http://127.0.0.1:${bare.port}/api/apprentice`, { method: "POST" })).status).toBe(404);
+    await ready();
+    const response = await post({ project: "yunque", ticket: "1" });
+    expect(response.status).toBe(503);
+    expect(opened).toEqual([]);
+  });
+});
+
+describe("SSE framing", () => {
+  test("keeps a partial frame in the rest and reads the data of a complete one", () => {
+    const { frames, rest } = takeFrames('data: {"a":1}\n\ndata: {"b"');
+    expect(frames).toEqual(['data: {"a":1}']);
+    expect(rest).toBe('data: {"b"');
+    expect(frameData(frames[0]!)).toBe('{"a":1}');
+  });
+
+  test("a comment-only frame carries no data", () => {
+    expect(frameData(": keep-alive")).toBeUndefined();
+  });
+});
+
+describe("the workshop endpoints", () => {
+  function withWorkspace() {
+    const root = tempHome();
+    mkdirSync(join(root, ".yun", "handoffs"), { recursive: true });
+    writeFileSync(join(root, ".yun", "handoffs", "handoff-yunque-x.md"), "# Handoff: x\n\n## Marching order\n\n1. Go\n");
+    const running = startServer({ port: 0, tenazaUrl: fakeTenaza(), page: new Response("page"), retryMs: 20, workshop: { workspace: root } });
+    cleanup.push(running.stop);
+    return `http://127.0.0.1:${running.server.port}`;
+  }
+
+  async function workshop(base: string, query: string) {
+    const deadline = Date.now() + 3000;
+    for (;;) {
+      const response = await fetch(`${base}/api/workshop${query}`);
+      if (response.status !== 503 || Date.now() > deadline) return response;
+      await Bun.sleep(30);
+    }
+  }
+
+  test("serves a project's notebook once Tenaza's board has arrived, and 404s an unknown one", async () => {
+    const base = withWorkspace();
+    const found = await workshop(base, "?project=yunque");
+    expect(found.status).toBe(200);
+    const payload = (await found.json()) as { notebook: { efforts: { items: { file: string; firstStep: string }[] } } };
+    expect(payload.notebook.efforts.items).toMatchObject([{ file: "handoff-yunque-x.md", firstStep: "Go" }]);
+    expect((await workshop(base, "?project=nope")).status).toBe(404);
+  });
+
+  test("serves the plates once the board has arrived, and refuses a foreign Origin", async () => {
+    const base = withWorkspace();
+    const deadline = Date.now() + 3000;
+    let response = await fetch(`${base}/api/plates`);
+    while (response.status === 503 && Date.now() < deadline) {
+      await Bun.sleep(30);
+      response = await fetch(`${base}/api/plates`);
+    }
+    expect(response.status).toBe(200);
+    expect(await response.json()).toBeObject();
+    expect((await fetch(`${base}/api/plates`, { headers: { origin: "http://evil.example" } })).status).toBe(403);
+  });
+
+  test("serves a baton whole, refuses a path, and refuses a foreign Origin", async () => {
+    const base = withWorkspace();
+    expect(await (await fetch(`${base}/api/baton?file=handoff-yunque-x.md`)).text()).toContain("Marching order");
+    expect((await fetch(`${base}/api/baton?file=..%2Fsecret.md`)).status).toBe(404);
+    expect((await fetch(`${base}/api/baton?file=handoff-yunque-x.md`, { headers: { origin: "http://evil.example" } })).status).toBe(403);
+    expect((await fetch(`${base}/api/workshop?project=yunque`, { headers: { origin: "http://evil.example" } })).status).toBe(403);
+  });
+});
+
+describe("the PR action endpoint", () => {
+  function withRepo(listed: unknown[]) {
+    const home = tempHome();
+    writeFileSync(join(home, "talleres.toml"), '[yunque]\nrepo = "me/yunque"\n');
+    const calls: string[] = [];
+    const running = startServer({
+      port: 0,
+      tenazaUrl: fakeTenaza(),
+      page: new Response("page"),
+      retryMs: 20,
+      world: { home },
+      workshop: {
+        listPulls: async () => listed,
+        pullActions: {
+          addLabel: async (repo, number, label) => void calls.push(`label ${repo}#${number} ${label}`),
+          merge: async (repo, number) => void calls.push(`merge ${repo}#${number}`),
+        },
+      },
+    });
+    cleanup.push(running.stop);
+    const base = `http://127.0.0.1:${running.server.port}`;
+    const post = async (body: unknown, headers: Record<string, string> = {}) => {
+      const deadline = Date.now() + 3000;
+      for (;;) {
+        const response = await fetch(`${base}/api/pull`, { method: "POST", body: JSON.stringify(body), headers });
+        if (response.status !== 503 || Date.now() > deadline) return response;
+        await Bun.sleep(30);
+      }
+    };
+    return { post, calls, base };
+  }
+
+  const listing = (conclusion: string) => [
+    { number: 7, title: "t", url: "u", isDraft: false, labels: [], statusCheckRollup: [{ status: "COMPLETED", conclusion }] },
+  ];
+
+  test("runs an action, refuses a red merge with its reason, and refuses a bad body", async () => {
+    const ok = withRepo(listing("SUCCESS"));
+    expect((await ok.post({ project: "yunque", number: 7, action: "merge" })).status).toBe(200);
+    expect(ok.calls).toEqual(["merge me/yunque#7"]);
+    expect((await ok.post({ project: "yunque", number: 7 })).status).toBe(400);
+
+    const bad = withRepo(listing("FAILURE"));
+    const refused = await bad.post({ project: "yunque", number: 7, action: "merge" });
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({ error: "checks are fail" });
+    expect(bad.calls).toEqual([]);
+  });
+
+  test("refuses a foreign Origin and any method but POST", async () => {
+    const { post, calls, base } = withRepo(listing("SUCCESS"));
+    expect((await post({ project: "yunque", number: 7, action: "fragua" }, { origin: "http://evil.example" })).status).toBe(403);
+    expect((await fetch(`${base}/api/pull`)).status).toBe(405);
+    expect(calls).toEqual([]);
+  });
+});

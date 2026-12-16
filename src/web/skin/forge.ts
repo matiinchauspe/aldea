@@ -1,0 +1,187 @@
+import type { Workshop } from "../../model/village";
+import { backWalls, boxOutline, chimney, colorOf, drawShell, ellipse, faceX, faceY, floor, fp, roof, solid, windowOn, type Face } from "./buildings";
+import { rgba } from "./colors";
+import { iso, type Pt } from "./iso";
+import { forgeBay, FORGE_BODY, STYLES, type Style } from "./layout";
+
+type Ctx = CanvasRenderingContext2D;
+
+const STYLE: Style = { ...STYLES.forge, w: FORGE_BODY.w, d: FORGE_BODY.d, H: FORGE_BODY.H, rh: FORGE_BODY.rh };
+const ROOF = "#5e3d2b";
+const DOOR_HALF = 1.3;
+const PLAQUE_AT = { x: -5.6, y: -3.1 };
+
+export interface ForgeLook {
+  /** A bay's hover or selection opens the whole roof, so this is the most open of its members. */
+  open: number;
+  lit: boolean;
+  lod: boolean;
+  hover?: string;
+  selected?: string;
+}
+
+export const forgeDepth = FORGE_BODY.x + FORGE_BODY.y + Math.min(FORGE_BODY.w, FORGE_BODY.d);
+export const plaqueDepth = PLAQUE_AT.x + PLAQUE_AT.y;
+
+export function forgeHits(members: readonly Workshop[], open: number): { workshop: Workshop; outline: Pt[] }[] {
+  return members.map((workshop, i) => {
+    const { x0, x1 } = forgeBay(i, members.length);
+    return { workshop, outline: boxOutline({ ...FORGE_BODY, x: x0, w: x1 - x0 }, open) };
+  });
+}
+
+export function forgeGlows(members: readonly Workshop[]): Pt[] {
+  const { y, d, w, x } = FORGE_BODY;
+  const glows: Pt[] = [iso(x + w / 2, y + d, 16)];
+  members.forEach((_, i) => {
+    const bay = forgeBay(i, members.length);
+    const u = (bay.x0 + bay.x1) / 2;
+    if (Math.abs(u - (x + w / 2)) > DOOR_HALF + 0.9) glows.push(iso(u, y + d, FORGE_BODY.H * 0.6));
+  });
+  return glows;
+}
+
+function pennant(ctx: Ctx, at: Pt, color: string) {
+  ctx.strokeStyle = "#2b2b2b";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(at[0], at[1]);
+  ctx.lineTo(at[0], at[1] - 20);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(at[0], at[1] - 20);
+  ctx.lineTo(at[0] + 13, at[1] - 16);
+  ctx.lineTo(at[0], at[1] - 12);
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.strokeStyle = "rgba(0,0,0,.3)";
+  ctx.lineWidth = 1;
+  ctx.stroke();
+}
+
+function bayDoor(ctx: Ctx, front: Face, u: number) {
+  const h = 34;
+  const frame = [front(u - DOOR_HALF, 0), front(u + DOOR_HALF, 0), front(u + DOOR_HALF, h), front(u - DOOR_HALF, h)];
+  fp(ctx, frame, "#1c120c");
+  const c = front(u, 12);
+  const glow = ctx.createRadialGradient(c[0], c[1], 4, c[0], c[1], 70);
+  glow.addColorStop(0, "rgba(255,140,40,.6)");
+  glow.addColorStop(1, "rgba(60,20,8,.2)");
+  fp(ctx, frame, glow);
+  for (const post of [u - DOOR_HALF, u, u + DOOR_HALF]) fp(ctx, [front(post - 0.08, 0), front(post + 0.08, 0), front(post + 0.08, h), front(post - 0.08, h)], "#5a3b24");
+  fp(ctx, [front(u - DOOR_HALF - 0.1, h), front(u + DOOR_HALF + 0.1, h), front(u + DOOR_HALF + 0.1, h + 5), front(u - DOOR_HALF - 0.1, h + 5)], "#4a3020");
+}
+
+function decorate(ctx: Ctx, members: readonly Workshop[], look: ForgeLook) {
+  const { x, y, w, d } = FORGE_BODY;
+  const front = faceY(x, y + d);
+  const mid = w / 2;
+  bayDoor(ctx, front, mid);
+  members.forEach((member, i) => {
+    const bay = forgeBay(i, members.length);
+    const u = (bay.x0 + bay.x1) / 2 - x;
+    const color = colorOf(member);
+    ctx.beginPath();
+    ctx.fillStyle = color;
+    const tag = front(u, 47);
+    ctx.roundRect(tag[0] - 9, tag[1] - 3, 18, 7, 2);
+    ctx.fill();
+    ctx.strokeStyle = "#2b1a10";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    if (Math.abs(u - mid) > DOOR_HALF + 0.9) windowOn(ctx, front, u - 0.28, 0.56, 22, 38, look.lit);
+  });
+  windowOn(ctx, faceX(x + w, y), d / 2 - 0.3, 0.6, 22, 40, look.lit);
+}
+
+function station(ctx: Ctx, cx: number, cy: number, color: string) {
+  fp(ctx, [iso(cx - 0.9, cy - 0.5), iso(cx + 0.9, cy - 0.5), iso(cx + 0.9, cy + 0.5), iso(cx - 0.9, cy + 0.5)], rgba(color, 0.45), "rgba(240,200,120,.4)", 1.5);
+  solid(ctx, cx - 0.2, cy - 0.15, 0, 0.4, 0.3, 8, "#3a3a40");
+  solid(ctx, cx - 0.3, cy - 0.2, 8, 0.6, 0.4, 4, "#55555c");
+  const ember = iso(cx + 0.55, cy, 3);
+  ellipse(ctx, ember[0], ember[1], 4, 2, "#ff8a1f");
+}
+
+function interior(ctx: Ctx, members: readonly Workshop[], lod: boolean) {
+  floor(ctx, FORGE_BODY, STYLE);
+  backWalls(ctx, FORGE_BODY, STYLE, lod);
+  members.forEach((member, i) => {
+    const bay = forgeBay(i, members.length);
+    station(ctx, (bay.x0 + bay.x1) / 2, FORGE_BODY.y + FORGE_BODY.d * 0.55, colorOf(member));
+  });
+}
+
+function crown(ctx: Ctx, members: readonly Workshop[], lod: boolean) {
+  const { x, y, d, H, rh } = FORGE_BODY;
+  roof(ctx, FORGE_BODY, STYLE, ROOF, lod);
+  for (const cx of [x + 3, x + FORGE_BODY.w - 3]) chimney(ctx, FORGE_BODY, cx, y + d * 0.3);
+  members.forEach((member, i) => {
+    const bay = forgeBay(i, members.length);
+    pennant(ctx, iso((bay.x0 + bay.x1) / 2, y + d / 2, H + rh), colorOf(member));
+  });
+}
+
+export function drawForge(ctx: Ctx, members: readonly Workshop[], look: ForgeLook) {
+  const { y, d } = FORGE_BODY;
+  const marked = members.findIndex((m) => m.project === look.selected);
+  const hovered = members.findIndex((m) => m.project === look.hover);
+  drawShell(ctx, FORGE_BODY, STYLE, { open: look.open, lit: look.lit, lod: look.lod, highlight: "none", occupants: 0 }, {
+    interior: () => interior(ctx, members, look.lod),
+    decorate: () => decorate(ctx, members, look),
+    crown: () => crown(ctx, members, look.lod),
+  });
+  for (const [index, stroke, width] of [[hovered, "rgba(255,245,220,.85)", 2], [marked, "#f5c45e", 3]] as const) {
+    if (index < 0) continue;
+    const bay = forgeBay(index, members.length);
+    const wallH = FORGE_BODY.H * (1 - look.open) + 9 * look.open;
+    fp(ctx, [iso(bay.x0, y + d, 0), iso(bay.x1, y + d, 0), iso(bay.x1, y + d, wallH), iso(bay.x0, y + d, wallH)], null, stroke, width);
+  }
+}
+
+/** Clicks pass through it, like any tool plaque. */
+export function drawPlaque(ctx: Ctx, members: readonly Workshop[], title: string, scale: number) {
+  const [px, py] = iso(PLAQUE_AT.x, PLAQUE_AT.y);
+  ctx.save();
+  ctx.translate(px, py);
+  ctx.scale(scale, scale);
+  ctx.font = "600 10px system-ui, sans-serif";
+  const names = members.map((m) => ({ name: m.name, color: colorOf(m), width: ctx.measureText(m.name).width + 14 }));
+  const row = names.reduce((sum, n) => sum + n.width, 0);
+  ctx.font = "800 13px Georgia, system-ui, serif";
+  const w = Math.max(row, ctx.measureText(title).width) + 20;
+  const h = 36;
+  ctx.fillStyle = "#5a3b24";
+  for (const sx of [-w / 2 + 6, w / 2 - 12]) ctx.fillRect(sx, -h - 10, 6, h + 10);
+  ctx.fillStyle = "rgba(0,0,0,.3)";
+  ctx.beginPath();
+  ctx.roundRect(-w / 2 + 2, -h - 14, w, h, 5);
+  ctx.fill();
+  const grad = ctx.createLinearGradient(0, -h - 16, 0, -16);
+  grad.addColorStop(0, "#e9c56d");
+  grad.addColorStop(1, "#b68a34");
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.roundRect(-w / 2, -h - 16, w, h, 5);
+  ctx.fill();
+  ctx.strokeStyle = "#6b4a16";
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#3a2408";
+  ctx.fillText(title, 0, -h - 16 + 11);
+  ctx.font = "600 10px system-ui, sans-serif";
+  ctx.textAlign = "left";
+  let at = -row / 2;
+  for (const n of names) {
+    ctx.beginPath();
+    ctx.arc(at + 4, -h - 16 + 26, 2.6, 0, Math.PI * 2);
+    ctx.fillStyle = n.color;
+    ctx.fill();
+    ctx.fillStyle = "#3a2408";
+    ctx.fillText(n.name, at + 10, -h - 16 + 26.5);
+    at += n.width;
+  }
+  ctx.restore();
+}
