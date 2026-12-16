@@ -36,7 +36,7 @@ import {
 import type { BuildingHit, PersonHit, Picked, PlateHit } from "./pick";
 import { MARKET } from "../../model/pockets";
 import { centerOf } from "../../model/gathering";
-import { clusterPlates, placeOf, type PlateSpot } from "./clusters";
+import { clusterPlates, placeOf, type Clustered, type PlateSpot } from "./clusters";
 import { drawFarFigure, drawFigure } from "./figure";
 import { lookOf, phaseOf } from "./look";
 import { modeOf, poseOf, type Dir } from "./pose";
@@ -692,7 +692,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     const working = !standing.walk && apprentice.work !== undefined && standing.state === "working";
     const where = placeOf({ apprentice, workshop, at: spot, walking: standing.walk !== undefined, site: working ? apprentice.work!.site : undefined }, names);
     if (!lod) casters.push({ kind: "blob", x: spot.x, y: spot.y, reach: 0.45, half: 3.5 });
-    plateSpots.push({ id: apprentice.id, place: where.key, label: where.label, waiting, x: p[0], y: p[1], color });
+    plateSpots.push({ id: apprentice.id, place: where.key, label: where.label, kind: where.kind, waiting, x: p[0], y: p[1], color });
     items.push({
       depth: spot.x + spot.y + 0.01,
       draw: () => {
@@ -855,9 +855,10 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   }
   // A crowd in a workshop's yard or at its scaffold already has that workshop's plate: it becomes a count on it.
   const crowds = clusterPlates(plateSpots, zoom)
-    .flatMap((c) => (c.kind === "cluster" ? [c] : []))
-    .filter((crowd) => {
+    .flatMap((c) => (c.kind === "single" ? [] : [c]))
+    .filter((crowd): crowd is Extract<Clustered, { kind: "cluster" }> => {
       for (const id of crowd.ids) folded.add(id);
+      if (crowd.kind === "quiet") return false;
       const project = /^(?:yard|scaffold):(.*)$/.exec(crowd.place)?.[1];
       const key = crowd.place === "forge" || (project !== undefined && workshops.get(project)?.inForge) ? FORGE_CROWD : project;
       if (key === undefined || !plated.has(key)) return true;

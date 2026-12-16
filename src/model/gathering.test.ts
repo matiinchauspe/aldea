@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { activityOf } from "./activity";
 import { parseBoard } from "./board";
 import { assignWork, MARKET_SPOTS, type Worker } from "./gathering";
-import { doorOf, extraSite, FORGE_DOOR, MARKET, pocketById, pocketsFor } from "./pockets";
+import { doorOf, extraSite, FORGE_DOOR, kindOfSite, MARKET, pocketById, pocketsFor } from "./pockets";
 import { scatterPlots } from "./scatter";
 import { parseSheet } from "./sheet";
 import { stateOf } from "./states";
@@ -287,5 +287,20 @@ describe("sites of a trade", () => {
     const site = assignWork([worker("a", door)], {}, 3).get("a")!.site;
     const next = assignWork([worker("a", door)], { a: { site, n: 9 } }, 3).get("a")!;
     expect(next.n).toBeLessThan(pocketById(site, 3)!.spots);
+  });
+});
+
+describe("the kind of a site, read from its id", () => {
+  test("every fixed site's id names its kind", () => {
+    for (const pocket of pocketsFor(12)) expect(kindOfSite(pocket.id)).toBe(pocket.kind);
+  });
+
+  test("an extra site's id names its kind", () => {
+    for (const kind of ["forest", "quarry", "lake", "gold", "hunting"] as const) expect(kindOfSite(extraSite(kind, 3, 12).id)).toBe(kind);
+  });
+
+  test("a scaffold is no site", () => {
+    expect(kindOfSite("scaffold:constructor")).toBeUndefined();
+    expect(kindOfSite("scaffold:lake.north")).toBeUndefined();
   });
 });

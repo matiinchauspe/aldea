@@ -9,12 +9,14 @@ import * as smoke from "./smoke";
 import { CloudLayer } from "./clouds";
 import { skyAt } from "./daylight";
 import { GroundBake } from "./ground";
+import { BADGE_AT } from "./clusters";
 import { overlap } from "./declutter";
 import { drawVillage, type Labels } from "./scene";
 import type { Plates } from "../usePlates";
 import { toScreen } from "./camera";
 import { iso } from "./iso";
 import { footprintOf } from "./layout";
+import { kindOfSite } from "../../model/pockets";
 
 type Matrix = [number, number, number, number, number, number];
 
@@ -108,12 +110,16 @@ const DPR = 2;
 const names = new Set([labels.square, labels.market, labels.outskirts, ...village.workshops.map((w) => w.name), "01"]);
 
 function draw(zoom: number, hour = 12, from: typeof village = village, plates?: Plates) {
+  return drawAt({ x: 0, y: 0, zoom }, hour, from, plates);
+}
+
+function drawAt(camera: { x: number; y: number; zoom: number }, hour: number, from: typeof village, plates?: Plates) {
   const { ctx, ops } = recorder();
   const bake = new GroundBake(() => ({ width: 0, height: 0, getContext: () => null, addEventListener() {} }) as unknown as HTMLCanvasElement);
   const picks = drawVillage(ctx, from, { open: new Map(), now: Date.parse("2026-12-14T12:00:00Z"), plates }, {
     size: { width: 1440, height: 900 },
     dpr: DPR,
-    camera: { x: 0, y: 0, zoom },
+    camera,
     light: skyAt(hour),
     bake,
     clouds: new CloudLayer(() => ({ width: 0, height: 0, getContext: () => null, addEventListener() {} }) as unknown as HTMLCanvasElement),
@@ -314,4 +320,54 @@ describe("workshop plates and place captions", () => {
       expect(ops.some((op) => op.name === "strokeText" && op.text === name)).toBe(true);
     }
   });
+});
+
+describe("sixty projects and a hundred and twenty agents", () => {
+  const TOOLS: [string, string | undefined][] = [["Read", undefined], ["Bash", "bun test"], ["WebFetch", undefined], ["Edit", undefined], ["Bash", "git status"], ["Agent", undefined]];
+  const crowded = buildVillage({
+    sessions: Array.from({ length: 120 }, (_, i) => {
+      const [name, command] = TOOLS[i % TOOLS.length]!;
+      return {
+        id: `s-${String(i).padStart(3, "0")}`,
+        project: `p${i % 60}`,
+        ticket: `T-${i}`,
+        role: "sesión",
+        lastTool: { name, ts: "2026-12-14T12:00:00.000Z" },
+        ...(command && { lastSignal: { kind: "shell" as const, tool: "Bash", command } }),
+        ...(i % 7 === 3 && { turnWait: { since: "2026-12-14T11:00:00.000Z" } }),
+      };
+    }),
+  });
+  const badgesIn = (ops: Op[]) => ops.filter((op) => op.name === "fillText" && /^[^·]+ · \d+$/.test(op.text!)).map((op) => op.text!);
+  const views = [-400, 0, 400].flatMap((x) => [-400, 0, 400].map((y) => [x, y] as const));
+  const view = (zoom: number, hour: number, [x, y]: readonly [number, number]) => drawAt({ x, y, zoom }, hour, crowded);
+
+  for (const hour of [12, 22]) {
+    for (const zoom of [0.35, 0.5, 0.78, 1.6]) {
+      test(`at ${hour}h and zoom ${zoom} no plate or badge overlaps another, wherever the camera looks`, () => {
+        for (const at of views) {
+          const { plates } = view(zoom, hour, at).picks;
+          for (let i = 0; i < plates.length; i++) for (let j = i + 1; j < plates.length; j++) expect(overlap(plates[i]!, plates[j]!)).toBe(false);
+        }
+      });
+    }
+
+    test(`at ${hour}h and zoom 0.35 the site badges are few, and each crowd it counts is at or past its site's rule`, () => {
+      let seen = 0;
+      for (const at of views) {
+        const { ops, picks } = view(0.35, hour, at);
+        const badges = badgesIn(ops);
+        seen += badges.length;
+        expect(badges.length).toBeLessThanOrEqual(18);
+        for (const { target } of picks.plates) {
+          if (target?.kind !== "cluster" || target.label.startsWith(labels.road)) continue;
+          const sites = new Set(target.ids.map((id) => crowded.apprentices.find((a) => a.id === id)?.work?.site));
+          const [site] = sites;
+          if (sites.size !== 1 || site === undefined || kindOfSite(site) === undefined) continue;
+          expect(target.ids.length).toBeGreaterThanOrEqual(BADGE_AT[kindOfSite(site)!]);
+        }
+      }
+      expect(seen).toBeGreaterThan(0);
+    });
+  }
 });

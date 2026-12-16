@@ -12,6 +12,11 @@ export interface Pocket {
 
 export const SPOTS: Record<Resource, number> = { grove: 2, forest: 4, quarry: 6, lake: 6, gold: 4, hunting: 4 };
 
+export function kindOfSite(site: string): Resource | undefined {
+  const kind = site.startsWith("f.") ? "grove" : site.split(".")[site.startsWith("extra.") ? 1 : 0]!;
+  return Object.hasOwn(SPOTS, kind) ? (kind as Resource) : undefined;
+}
+
 export const MARKET: Plot = { x: 2.4, y: -2.4 };
 
 const DOOR_OFFSET = 2.4;

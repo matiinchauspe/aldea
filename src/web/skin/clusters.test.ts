@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Apprentice, Workshop } from "../../model/village";
-import { CLUSTER_BELOW, clusterPlates, placeOf, type PlaceNames, type PlateSpot } from "./clusters";
+import { SPOTS, type Resource } from "../../model/pockets";
+import { BADGE_AT, CLUSTER_BELOW, clusterPlates, placeOf, type PlaceNames, type PlateSpot } from "./clusters";
 
 const spot = (id: string, place: string, over: Partial<PlateSpot> = {}): PlateSpot => ({ id, place, label: place, waiting: false, x: 0, y: 0, color: "#111", ...over });
 
@@ -33,6 +34,36 @@ describe("nameplate clusters", () => {
   });
 });
 
+describe("a site's badge rule", () => {
+  const kinds = Object.keys(SPOTS) as Resource[];
+  const crowd = (kind: Resource, n: number) => Array.from({ length: n }, (_, i) => spot(`${kind}${i}`, `${kind}.0`, { kind, label: kind }));
+
+  test("every kind of site badges a crowd once more than half its work spots are taken", () => {
+    for (const kind of kinds) expect(BADGE_AT[kind]).toBe(Math.floor(SPOTS[kind] / 2) + 1);
+  });
+
+  for (const kind of kinds) {
+    test(`a ${kind} shows its badge at ${BADGE_AT[kind]} and nothing below`, () => {
+      const [shown] = clusterPlates(crowd(kind, BADGE_AT[kind]), 0.4);
+      expect(shown).toMatchObject({ kind: "cluster", place: `${kind}.0`, count: BADGE_AT[kind] });
+      for (let n = 1; n < BADGE_AT[kind]; n++) expect(clusterPlates(crowd(kind, n), 0.4)).toEqual([{ kind: "quiet", ids: crowd(kind, n).map((s) => s.id) }]);
+    });
+  }
+
+  test("a crowd under its rule leaves a waiting apprentice its plate", () => {
+    const out = clusterPlates([...crowd("lake", 2), spot("w", "lake.0", { kind: "lake", waiting: true })], 0.4);
+    expect(out.map((c) => c.kind).sort()).toEqual(["quiet", "single"]);
+  });
+
+  test("from the threshold zoom up, a site's small crowd keeps its own plates", () => {
+    expect(clusterPlates(crowd("lake", 2), CLUSTER_BELOW).map((c) => c.kind)).toEqual(["single", "single"]);
+  });
+
+  test("a yard or a scaffold has no site, so its crowd badges at two as before", () => {
+    expect(clusterPlates([spot("a", "yard:p"), spot("b", "yard:p")], 0.4)[0]).toMatchObject({ kind: "cluster", count: 2 });
+  });
+});
+
 const names: PlaceNames = { square: "Square", forge: "Forge", outskirts: "Outskirts", market: "Market", grove: "Grove", quarry: "Quarry", gold: "Gold mine", lake: "Lake", hunting: "Hunting ground", road: "Road" };
 const person = (over: Partial<Apprentice> = {}): Apprentice => ({ id: "a", project: "p", place: "workshop", nameplate: "a", facts: { ended: false, waitingForHuman: false }, ...over });
 const shop = (over: Partial<Workshop> = {}): Workshop => ({ project: "p", name: "Pine", plot: { x: 0, y: 0 }, inForge: false, tier: "cabin", ...over });
@@ -54,7 +85,7 @@ describe("where an apprentice is, for grouping", () => {
 
   test("a git worker is named for its gold mine", () => {
     const work = { activity: "git" as const, site: "gold.0", n: 0 };
-    expect(placeOf({ apprentice: person({ work }), at: { x: 1, y: 1 }, walking: false, site: "gold.0" }, names)).toEqual({ key: "gold.0", label: "Gold mine" });
+    expect(placeOf({ apprentice: person({ work }), at: { x: 1, y: 1 }, walking: false, site: "gold.0" }, names)).toEqual({ key: "gold.0", label: "Gold mine", kind: "gold" });
   });
 
   test("standing apprentices group by yard, the Forge as one, the Square and the Outskirts apart", () => {
