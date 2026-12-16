@@ -15,6 +15,7 @@ import { easeOpen, opensFor } from "./roofs";
 import { stateOf } from "../../model/states";
 import { drawVillage, type Picks } from "./scene";
 import { levelUps, tiersOf } from "./levelup";
+import { AMBIENT_FPS, paceOf } from "./frames";
 import { flightAt, startFlight, type Flight } from "./flight";
 import { ARROW_R } from "./plates";
 import { insetsFor, type Rect } from "./edge";
@@ -101,6 +102,8 @@ interface Live {
   hour: number | undefined;
   picks: Picks;
   frame: number;
+  /** The timer holding ambient-only frames to their slower pace. */
+  ambient: ReturnType<typeof setTimeout> | undefined;
   /** Unset while no roof moves, so a roof that starts after an idle spell starts from rest. */
   eased: number | undefined;
   walking: WalkState;
@@ -143,6 +146,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
     hour: undefined,
     picks: { people: [], buildings: [], arrows: [], plates: [] },
     frame: 0,
+    ambient: undefined,
     eased: undefined,
     walking: { seen: undefined, walks: new Map() },
     spots: new Map(),
@@ -273,20 +277,17 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
 
       state.grown = levelUps(undefined, [], state.grown, now);
       state.walking = { ...state.walking, walks: state.reduced ? new Map() : pruneWalks(state.walking.walks, now) };
-      // A worker at its site, a sleeper and a waiter all move in place, so each one needs the next frame.
       const owned = [...new Set([state.hoverApprentice, state.selectedApprentice])].filter((id): id is string => id !== undefined);
       const light = skyAt(state.hour ?? hourOf(new Date()));
-      // Fireflies drift all night, so a lit village wants every frame even with nobody moving.
-      const animating =
-        !state.reduced &&
-        (lanternsLit(light) ||
-        state.walking.walks.size > 0 ||
-        state.grown.size > 0 ||
-        owned.length > 0 ||
-        current.apprentices.some((a) => {
-          const here = stateOf(a, current, new Date(now));
-          return here !== "working" || a.work !== undefined;
-        }));
+      const pace = paceOf({
+        reduced: state.reduced,
+        lit: lanternsLit(light),
+        walks: state.walking.walks.size,
+        beats: state.grown.size,
+        owned: owned.length,
+        zoom: state.camera.zoom,
+        restless: () => current.apprentices.some((a) => stateOf(a, current, new Date(now)) !== "working" || a.work !== undefined),
+      });
 
       const camera = state.camera;
       state.picks = drawVillage(
@@ -321,7 +322,14 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
         },
       );
       track.current();
-      if (moving || animating) schedule();
+      if (moving || pace === "every") schedule();
+      else if (pace === "ambient" && state.ambient === undefined) {
+        const wait = Math.max(0, 1000 / AMBIENT_FPS - (Date.now() - now));
+        state.ambient = setTimeout(() => {
+          state.ambient = undefined;
+          schedule();
+        }, wait);
+      }
     };
     const schedule = () => {
       if (state.frame === 0) state.frame = requestAnimationFrame(render);
@@ -387,6 +395,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
       canvas.removeEventListener("contextrestored", schedule);
       window.removeEventListener("keydown", onKey);
       clearInterval(clock);
+      clearTimeout(state.ambient);
       cancelAnimationFrame(state.frame);
       state.frame = 0;
     };

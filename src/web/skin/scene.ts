@@ -114,7 +114,7 @@ export interface Picks {
 
 type Tagged = Plate & { target?: Picked };
 
-const LOD_ZOOM = 0.3;
+export const LOD_ZOOM = 0.3;
 const DETAIL_ZOOM = 0.7;
 
 const FORGE_CROWD = "\u0000forge";
