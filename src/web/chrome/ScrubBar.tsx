@@ -1,5 +1,6 @@
 import { t, type Lang } from "../../i18n";
 import { timeOfHour } from "../skin/daylight";
+import { SCRUB } from "../skin/devhour";
 
 interface Props {
   hour: number;
@@ -16,9 +17,9 @@ export function ScrubBar({ hour, forced, lang, onSet, onLive }: Props) {
       <span>{t(lang, "devTime")}</span>
       <input
         type="range"
-        min={0}
-        max={24}
-        step={0.25}
+        min={SCRUB.min}
+        max={SCRUB.max}
+        step={SCRUB.step}
         value={hour}
         aria-label={t(lang, "devTime")}
         onChange={(event) => onSet(Number(event.target.value))}

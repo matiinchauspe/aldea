@@ -7,6 +7,9 @@ export type DevAction = { kind: "set"; hour: number } | { kind: "step"; real: nu
 
 const STEP_HOURS = 6;
 
+/** The slider stops a step short of 24, which would wrap to midnight and snap the thumb back to the start. */
+export const SCRUB = { min: 0, max: 23.75, step: 0.25 };
+
 const wrap = (hour: number) => ((hour % 24) + 24) % 24;
 
 export function parseTime(search: string): DevHour {
@@ -15,7 +18,7 @@ export function parseTime(search: string): DevHour {
   if (!match) return undefined;
   const hours = Number(match[1]);
   const minutes = Number(match[2] ?? 0);
-  if (hours > 24 || minutes > 59) return undefined;
+  if (hours > 24 || minutes > 59 || (hours === 24 && minutes > 0)) return undefined;
   return wrap(hours + minutes / 60);
 }
 

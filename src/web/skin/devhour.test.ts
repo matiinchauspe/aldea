@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { parseBoard } from "../../model/board";
 import { stateOf } from "../../model/states";
 import { buildVillage } from "../../model/village";
-import { devHourReducer, parseTime, skyView } from "./devhour";
+import { devHourReducer, parseTime, SCRUB, skyView } from "./devhour";
 
 describe("parseTime", () => {
   test("reads an hour with or without minutes", () => {
@@ -19,6 +19,10 @@ describe("parseTime", () => {
     for (const search of ["", "?x=1", "?time=", "?time=noon", "?time=25:00", "?time=10:75", "?time=-3"]) {
       expect(parseTime(search), search).toBeUndefined();
     }
+  });
+
+  test("past 24:00 is rejected rather than wrapped", () => {
+    for (const search of ["?time=24:15", "?time=24:59"]) expect(parseTime(search), search).toBeUndefined();
   });
 });
 
@@ -37,6 +41,11 @@ describe("devHourReducer", () => {
     const set = devHourReducer(undefined, { kind: "set", hour: 21.25 });
     expect(set).toBe(21.25);
     expect(devHourReducer(set, { kind: "live" })).toBeUndefined();
+  });
+
+  test("the slider's last step is the last quarter before midnight, so its end never snaps back to 0", () => {
+    expect(SCRUB.max).toBe(24 - SCRUB.step);
+    expect(devHourReducer(undefined, { kind: "set", hour: SCRUB.max })).toBe(SCRUB.max);
   });
 });
 
