@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Board } from "../model/board";
+import type { Board, BoardSession } from "../model/board";
 import { parseSheet } from "../model/sheet";
 import { buildVillage } from "../model/village";
 import { fetchOpenIssues, type Fetcher } from "./linear";
@@ -36,12 +36,13 @@ function workspace() {
   return root;
 }
 
-function snapshot(sheetText: string): Snapshot {
+function snapshot(
+  sheetText: string,
+  sessions: BoardSession[] = [{ id: "s1", project: "yunque", ticket: "01", lastEventTs: "2026-12-14T10:00:00.000Z" }],
+): Snapshot {
   const parsed = parseSheet(sheetText);
   if (!parsed.ok) throw new Error(parsed.error.message);
-  const board: Board = {
-    sessions: [{ id: "s1", project: "yunque", ticket: "01", lastEventTs: "2026-12-14T10:00:00.000Z" }],
-  };
+  const board: Board = { sessions };
   const village = buildVillage(board, { sheet: parsed.sheet, slots: {}, commits: {}, outside: new Set() });
   return { village, board, sheet: parsed.sheet };
 }
@@ -224,6 +225,73 @@ describe("ticket sources", () => {
     const linearDown = service({ workspace: workspace(), fetcher: linear });
     expect((await linearDown.plates(sheet)).yunque?.tickets).toBe(1);
     expect(await linearDown.totals(sheet)).toEqual({ pulls: 0, tickets: 1 });
+  });
+});
+
+describe("a ticket's live agent", () => {
+  const linear: Fetcher = async () =>
+    Response.json({ data: { issues: { nodes: [{ identifier: "A-1", title: "T", state: { name: "Todo" } }] } } });
+  const agents = (payload: Awaited<ReturnType<ReturnType<typeof service>["workshop"]>>) =>
+    payload?.tickets.items.map((t) => [t.id, t.agent]);
+  const yunque = () => service({ workspace: workspace(), linearKey: "k", fetcher: linear });
+
+  test("a ticket whose id a live session carries is marked with that session, of any source", async () => {
+    const payload = await yunque().workshop(
+      snapshot('[yunque]\nlinear = "A"\n', [
+        { id: "orca-run", project: "yunque", ticket: "feat/D01" },
+        { id: "village-run", project: "yunque", ticket: "A-1" },
+      ]),
+      "yunque",
+      false,
+    );
+    expect(agents(payload)).toEqual([
+      ["A-1", "village-run"],
+      ["feat/D01", "orca-run"],
+    ]);
+  });
+
+  test("a dispatched run's `ticket=<feature>/<NN>` marks the matching implementation ticket", async () => {
+    const payload = await service({ workspace: workspace() }).workshop(
+      snapshot('[yunque]\nartifacts = "elsewhere"\n', [{ id: "build-plan-run", project: "yunque", ticket: "v2/03" }]),
+      "yunque",
+      false,
+    );
+    expect(agents(payload)).toEqual([["v2/03", "build-plan-run"]]);
+  });
+
+  test("the same ticket label in another project does not mark the ticket", async () => {
+    const payload = await yunque().workshop(
+      snapshot('[yunque]\nlinear = "A"\n', [
+        { id: "rudy-run", project: "rudy", ticket: "feat/D01" },
+        { id: "rudy-linear", project: "rudy", ticket: "A-1" },
+      ]),
+      "yunque",
+      false,
+    );
+    expect(agents(payload)).toEqual([
+      ["A-1", undefined],
+      ["feat/D01", undefined],
+    ]);
+  });
+
+  test("the run is the agent, not a subagent that carries its labels", async () => {
+    const payload = await yunque().workshop(
+      snapshot("", [
+        { id: "helper", parentId: "run", project: "yunque", ticket: "feat/D01" },
+        { id: "run", project: "yunque", ticket: "feat/D01" },
+      ]),
+      "yunque",
+      false,
+    );
+    expect(agents(payload)).toEqual([["feat/D01", "run"]]);
+  });
+
+  test("once the session has ended or left the board, the ticket is not marked", async () => {
+    for (const sessions of [[{ id: "run", project: "yunque", ticket: "feat/D01", endedAt: "2026-12-17T10:00:00.000Z" }], []]) {
+      const payload = await yunque().workshop(snapshot("[yunque]\n", sessions), "yunque", false);
+      expect(agents(payload)).toEqual([["feat/D01", undefined]]);
+      expect(payload?.tickets.items[0]).not.toHaveProperty("agent");
+    }
   });
 });
 

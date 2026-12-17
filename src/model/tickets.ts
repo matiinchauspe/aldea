@@ -1,3 +1,4 @@
+import type { BoardSession } from "./board";
 import type { NextTicket } from "./notebook";
 
 export type TicketSource = "artifacts" | "linear" | "github";
@@ -10,6 +11,8 @@ export interface Ticket {
   /** Undefined where the source does not say, which reads as HITL. */
   afk?: boolean;
   source: TicketSource;
+  /** Id of the live session holding this ticket, so the row opens it instead of delegating a second agent. */
+  agent?: string;
 }
 
 /** The union of a workshop's sources: one that fails keeps its reason here while the others still list. */
@@ -21,6 +24,26 @@ export interface TicketList {
 /** Undefined when failing sources left nothing to count, so a down tracker never reads as zero tickets. */
 export function ticketCount({ items, unavailable }: TicketList): number | undefined {
   return items.length > 0 || unavailable.length === 0 ? items.length : undefined;
+}
+
+/**
+ * GitHub issue numbers, and Linear ids of a shared team, repeat across workshops, so the label holds a
+ * ticket only beside its own project. A subagent can carry its run's labels, and the run is the one whose
+ * window the row opens.
+ */
+export function markAgents(list: TicketList, sessions: readonly BoardSession[], project: string): TicketList {
+  const live = sessions.filter((s) => s.endedAt === undefined && s.project === project);
+  const agentOf = (id: string) => {
+    const holders = live.filter((s) => s.ticket === id);
+    return (holders.find((s) => s.parentId === undefined) ?? holders[0])?.id;
+  };
+  return {
+    ...list,
+    items: list.items.map((ticket) => {
+      const agent = agentOf(ticket.id);
+      return agent === undefined ? ticket : { ...ticket, agent };
+    }),
+  };
 }
 
 export type Namespace = "decision" | "implementation";

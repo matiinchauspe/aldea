@@ -14,6 +14,7 @@ import { batonFiles, handoffsDir } from "./handoffs";
 import { FRAGUA_LABEL, parsePulls, refusal, type Pull, type PullAction } from "../model/pulls";
 import type { Source } from "../model/source";
 import {
+  markAgents,
   nextTakeable,
   openTickets,
   parseArtifacts,
@@ -199,7 +200,7 @@ export function createWorkshopService(options: WorkshopOptions) {
 
       const repo = await githubRepo(snapshot, project, refresh);
       const team = entry?.linear;
-      const tickets = unite([
+      const tickets = markAgents(unite([
         {
           source: "linear",
           list:
@@ -215,7 +216,7 @@ export function createWorkshopService(options: WorkshopOptions) {
             return parseIssues(await options.listIssues(repo));
           }),
         },
-      ]);
+      ]), snapshot.board.sessions, project);
 
       const pulls = await fromRepo(repo, "pulls", refresh, async (repo) => {
         if (!options.listPulls) throw new Error("gh is not available");
