@@ -21,6 +21,7 @@ interface Props {
   color?: string;
   stateOf(apprentice: Apprentice): SessionState;
   apprentices: Apprentice[];
+  openApprentice?: string;
   lang: Lang;
   onSelectApprentice(apprentice: Apprentice): void;
   onCreated(window: TerminalWindow, title: string): void;
@@ -301,19 +302,21 @@ function initials(nameplate: string): string {
 function ApprenticeRow({
   apprentice,
   state,
+  open,
   color,
   lang,
   onSelect,
 }: {
   apprentice: Apprentice;
   state: SessionState;
+  open: boolean;
   color?: string;
   lang: Lang;
   onSelect(apprentice: Apprentice): void;
 }) {
   return (
     <li>
-      <button className="wp-apprentice" data-state={state} onClick={() => onSelect(apprentice)}>
+      <button className="wp-apprentice" data-state={state} aria-current={open || undefined} onClick={() => onSelect(apprentice)}>
         <span className="wp-avatar" style={{ background: color ?? "#8a8178" }} aria-hidden="true">
           {initials(apprentice.nameplate)}
         </span>
@@ -330,6 +333,7 @@ function ApprenticeRow({
 function Panel({
   payload,
   apprentices,
+  openApprentice,
   color,
   lang,
   stateOf,
@@ -398,6 +402,7 @@ function Panel({
                     key={apprentice.id}
                     apprentice={apprentice}
                     state={stateOf(apprentice)}
+                    open={apprentice.id === openApprentice}
                     color={color}
                     lang={lang}
                     onSelect={onSelectApprentice}
@@ -450,6 +455,7 @@ export function WorkshopPanel({
   color,
   stateOf,
   apprentices,
+  openApprentice,
   lang,
   onSelectApprentice,
   onCreated,
@@ -489,6 +495,7 @@ export function WorkshopPanel({
         <Panel
           payload={state.payload}
           apprentices={apprentices}
+          openApprentice={openApprentice}
           color={color}
           lang={lang}
           stateOf={stateOf}

@@ -262,6 +262,7 @@ export function App() {
             color={selected ? colorOf(selected) : undefined}
             stateOf={(apprentice) => stateOf(apprentice, village, new Date(now))}
             apprentices={village.apprentices.filter((a) => a.place === "workshop" && a.project === selection.project)}
+            openApprentice={terminal.open?.apprenticeId}
             lang={lang}
             onSelectApprentice={openApprentice}
             onCreated={terminal.show}
