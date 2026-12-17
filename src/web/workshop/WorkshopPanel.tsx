@@ -76,7 +76,10 @@ function countOf<T>(source: Source<T[]>): number | undefined {
   return source.status === "ok" ? source.items.length : undefined;
 }
 
-const SOURCE_KEY: Record<TicketSource, Key> = { artifacts: "sourceArtifacts", linear: "sourceLinear" };
+const SOURCE_KEY: Record<TicketSource, Key> = { artifacts: "sourceArtifacts", linear: "sourceLinear", github: "sourceGithub" };
+
+/** `no-repo` is the one reason the server sends as a code, so it reads in the viewer's language. */
+const why = (lang: Lang, reason: string) => (reason === "no-repo" ? t(lang, "shellNoRepo") : reason);
 
 function Unavailable({ lang, reason }: { lang: Lang; reason: string }) {
   return (
@@ -98,7 +101,7 @@ function Body<T>({
   empty: string;
   children(items: T): ReactNode;
 }) {
-  if (source.status === "unavailable") return <Unavailable lang={lang} reason={source.reason} />;
+  if (source.status === "unavailable") return <Unavailable lang={lang} reason={why(lang, source.reason)} />;
   if (source.status === "none") return <p className="wp-empty">{empty}</p>;
   return <>{children(source.items)}</>;
 }
@@ -500,7 +503,7 @@ function Panel({
           </Section>
           <Section title={t(lang, "tickets")} count={ticketCount(payload.tickets)}>
             {payload.tickets.unavailable.map(({ source, reason }) => (
-              <Unavailable key={source} lang={lang} reason={`${t(lang, SOURCE_KEY[source])}: ${reason}`} />
+              <Unavailable key={source} lang={lang} reason={`${t(lang, SOURCE_KEY[source])}: ${why(lang, reason)}`} />
             ))}
             {payload.tickets.items.length === 0 ? (
               payload.tickets.unavailable.length === 0 && <p className="wp-empty">{t(lang, "noTickets")}</p>
