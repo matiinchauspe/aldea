@@ -104,7 +104,7 @@ export function App() {
   const training = useTrain(selection?.project, terminal.show);
   const trainKey = useRef((_event: KeyboardEvent) => {});
   trainKey.current = (event) => {
-    const project = trainTarget({ key: event.key, typing: typing(event.target), selection, workshops: village?.workshops ?? [] });
+    const project = trainTarget({ key: event.key, repeat: event.repeat, typing: typing(event.target), selection, workshops: village?.workshops ?? [] });
     if (project !== undefined) training.train(project);
   };
   useEffect(() => {

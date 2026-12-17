@@ -19,6 +19,10 @@ describe("the train shortcut", () => {
     expect(trainTarget({ key: "a", typing: false, selection: { project: "gone" }, workshops })).toBeUndefined();
   });
 
+  test("ignores the keyboard's auto-repeat, so holding the key trains once", () => {
+    expect(trainTarget({ key: "a", repeat: true, typing: false, selection: { project: "yunque" }, workshops })).toBeUndefined();
+  });
+
   test("answers only its own key", () => {
     expect(trainTarget({ key: "n", typing: false, selection: { project: "yunque" }, workshops })).toBeUndefined();
   });
