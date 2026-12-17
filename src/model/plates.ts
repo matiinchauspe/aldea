@@ -2,10 +2,10 @@ import type { ChecksState } from "./pulls";
 import { contextBarOf, kilo } from "./states";
 import { projectName, type Apprentice, type Village } from "./village";
 
-/** Undefined `tickets` means the source could not say. */
+/** Undefined `tickets` means the sources could not say. */
 export interface PlateFacts {
-  /** The sheet's `tickets` value. */
-  source?: string;
+  /** As `linear:<TEAM>` or `artifacts:<folder>`. */
+  sources?: string[];
   tickets?: number;
   /** One entry per open ticket, true where it is AFK. */
   board?: boolean[];
@@ -33,9 +33,11 @@ export function badgesOf(facts: PlateFacts | undefined): Badge[] {
   return badges;
 }
 
-export function sourceLine(source: string | undefined, none: string): string {
-  if (source === undefined) return none;
-  return source.startsWith("artifacts:") ? `.yun/artifacts/${source.slice("artifacts:".length)}` : source;
+export function sourceLine(sources: readonly string[] | undefined, none: string): string {
+  if (!sources?.length) return none;
+  return sources
+    .map((source) => (source.startsWith("artifacts:") ? `.yun/artifacts/${source.slice("artifacts:".length)}` : source))
+    .join(" · ");
 }
 
 export interface Tag {

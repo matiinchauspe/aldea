@@ -63,7 +63,7 @@ export function startServer(options: ServerOptions) {
   /** The panel's own list, so the agent takes the ticket the human sees first. */
   async function firstFreeTicket(snapshot: Snapshot, project: string): Promise<string | undefined> {
     const payload = await workshops.workshop(snapshot, project, false);
-    if (payload?.tickets.status !== "ok") return undefined;
+    if (!payload) return undefined;
     const held = world.ticketsHeld();
     return payload.tickets.items.find((ticket) => !held.has(ticket.id))?.id;
   }

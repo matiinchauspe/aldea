@@ -32,6 +32,7 @@ function workspace() {
     "# 01 — The question\n\n**Blocked by:** None\n\n**Status:** open\n",
   );
   put(".yun/artifacts/yunque/feat/01-build.md", "# 01 — Build\n\n**Blocked by:** None\n\n**Status:** resolved\n");
+  put(".yun/artifacts/elsewhere/v2/03-other.md", "# 03 — Other\n\n**Blocked by:** None\n\n**Status:** open\n");
   return root;
 }
 
@@ -50,7 +51,7 @@ const service = (options: WorkshopOptions) => createWorkshopService({ ...options
 describe("workshop panel data", () => {
   test("an artifacts project reads notebook, tickets and last activity from the workspace", async () => {
     const payload = await service({ workspace: workspace() }).workshop(
-      snapshot('[yunque]\ntickets = "artifacts:yunque"\n'),
+      snapshot('[yunque]\nartifacts = "yunque"\n'),
       "yunque",
       false,
     );
@@ -64,8 +65,8 @@ describe("workshop panel data", () => {
     });
     expect(payload?.notebook.lastActivity).toEqual({ ts: "2026-12-14T10:00:00.000Z", ticket: "01" });
     expect(payload?.tickets).toEqual({
-      status: "ok",
-      items: [{ id: "feat/D01", title: "The question", status: "open", afk: false }],
+      items: [{ id: "feat/D01", title: "The question", status: "open", afk: false, source: "artifacts" }],
+      unavailable: [],
     });
     expect(payload?.pulls).toEqual({ status: "none" });
   });
@@ -77,9 +78,7 @@ describe("workshop panel data", () => {
   });
 
   test("totals sum open tickets and open PRs over every workshop, an unavailable source counting zero", async () => {
-    const totals = await service({ workspace: workspace() }).totals(
-      snapshot('[yunque]\ntickets = "artifacts:yunque"\nrepo = "o/y"\n'),
-    );
+    const totals = await service({ workspace: workspace() }).totals(snapshot('[yunque]\nrepo = "o/y"\n'));
     expect(totals).toEqual({ pulls: 0, tickets: 1 });
   });
 
@@ -87,13 +86,15 @@ describe("workshop panel data", () => {
     const plates = await service({
       workspace: workspace(),
       listPulls: async () => [{ number: 9, url: "u", title: "t", statusCheckRollup: [] }],
-    }).plates(snapshot('[yunque]\ntickets = "artifacts:yunque"\nrepo = "me/yunque"\n'));
-    expect(plates).toEqual({ yunque: { source: "artifacts:yunque", tickets: 1, board: [false], pulls: [{ number: 9, checks: "none", draft: false }] } });
+    }).plates(snapshot('[yunque]\nrepo = "me/yunque"\n'));
+    expect(plates).toEqual({
+      yunque: { sources: ["artifacts:yunque"], tickets: 1, board: [false], pulls: [{ number: 9, checks: "none", draft: false }] },
+    });
   });
 
   test("a source that cannot answer leaves its part of the plate empty instead of zero", async () => {
-    const plates = await service({}).plates(snapshot('[yunque]\ntickets = "artifacts:yunque"\nrepo = "me/yunque"\n'));
-    expect(plates).toEqual({ yunque: { source: "artifacts:yunque", tickets: undefined, board: [], pulls: [] } });
+    const plates = await service({}).plates(snapshot('[yunque]\nrepo = "me/yunque"\n'));
+    expect(plates).toEqual({ yunque: { sources: ["artifacts:yunque"], tickets: undefined, board: [], pulls: [] } });
   });
 
   test("an unknown workshop is undefined", async () => {
@@ -106,18 +107,21 @@ describe("workshop panel data", () => {
       listPulls: async () => {
         throw new Error("gh: not logged in");
       },
-    }).workshop(snapshot('[yunque]\ntickets = "artifacts:yunque"\nrepo = "me/yunque"\n'), "yunque", false);
+    }).workshop(snapshot('[yunque]\nrepo = "me/yunque"\n'), "yunque", false);
     expect(payload?.pulls).toEqual({ status: "unavailable", reason: "gh: not logged in" });
-    expect(payload?.tickets.status).toBe("ok");
+    expect(payload?.tickets.items).toHaveLength(1);
     expect(payload?.notebook.efforts.status).toBe("ok");
   });
 
   test("no workspace makes batons and artifact tickets unavailable, and gh still answers", async () => {
     const payload = await service({
       listPulls: async () => [{ number: 1, url: "u", title: "t", statusCheckRollup: [] }],
-    }).workshop(snapshot('[yunque]\ntickets = "artifacts:yunque"\nrepo = "me/yunque"\n'), "yunque", false);
+    }).workshop(snapshot('[yunque]\nrepo = "me/yunque"\n'), "yunque", false);
     expect(payload?.notebook.efforts.status).toBe("unavailable");
-    expect(payload?.tickets.status).toBe("unavailable");
+    expect(payload?.tickets).toEqual({
+      items: [],
+      unavailable: [{ source: "artifacts", reason: "ALDEA_WORKSPACE is not set" }],
+    });
     expect(payload?.pulls.status).toBe("ok");
   });
 
@@ -143,6 +147,72 @@ describe("workshop panel data", () => {
     expect(svc.baton("handoff-yq.md")).toContain("yunque effort");
     expect(svc.baton("../../etc/passwd")).toBeUndefined();
     expect(svc.baton("handoff-missing.md")).toBeUndefined();
+  });
+});
+
+describe("ticket sources", () => {
+  const linear: Fetcher = async () =>
+    Response.json({ data: { issues: { nodes: [{ identifier: "A-1", title: "T", state: { name: "Todo" } }] } } });
+  const ids = (payload: Awaited<ReturnType<ReturnType<typeof service>["workshop"]>>) =>
+    payload?.tickets.items.map((t) => [t.id, t.source]);
+
+  test("a workshop the sheet never names lists its own artifacts folder", async () => {
+    const payload = await service({ workspace: workspace() }).workshop(snapshot(""), "yunque", false);
+    expect(ids(payload)).toEqual([["feat/D01", "artifacts"]]);
+    expect(payload?.tickets.unavailable).toEqual([]);
+  });
+
+  test("a folder key redirects the artifacts source, in either spelling", async () => {
+    for (const sheet of ['[yunque]\nartifacts = "elsewhere"\n', '[yunque]\ntickets = "artifacts:elsewhere"\n']) {
+      const payload = await service({ workspace: workspace() }).workshop(snapshot(sheet), "yunque", false);
+      expect(ids(payload)).toEqual([["v2/03", "artifacts"]]);
+    }
+  });
+
+  test("a workshop that declares Linear lists Linear's tickets and its folder's together", async () => {
+    for (const sheet of ['[yunque]\nlinear = "A"\n', '[yunque]\ntickets = "linear:A"\n']) {
+      const payload = await service({ workspace: workspace(), linearKey: "k", fetcher: linear }).workshop(
+        snapshot(sheet),
+        "yunque",
+        false,
+      );
+      expect(ids(payload)).toEqual([
+        ["A-1", "linear"],
+        ["feat/D01", "artifacts"],
+      ]);
+    }
+  });
+
+  test("a failing Linear leaves the artifact tickets listed, with its own reason", async () => {
+    const payload = await service({ workspace: workspace(), fetcher: linear }).workshop(
+      snapshot('[yunque]\nlinear = "A"\n'),
+      "yunque",
+      false,
+    );
+    expect(ids(payload)).toEqual([["feat/D01", "artifacts"]]);
+    expect(payload?.tickets.unavailable).toEqual([{ source: "linear", reason: "LINEAR_API_KEY is not set" }]);
+  });
+
+  test("failing artifacts leave Linear's tickets listed, with their own reason", async () => {
+    const payload = await service({ linearKey: "k", fetcher: linear }).workshop(
+      snapshot('[yunque]\nlinear = "A"\n'),
+      "yunque",
+      false,
+    );
+    expect(ids(payload)).toEqual([["A-1", "linear"]]);
+    expect(payload?.tickets.unavailable).toEqual([{ source: "artifacts", reason: "ALDEA_WORKSPACE is not set" }]);
+  });
+
+  test("plates and totals count every source's tickets, and a failed source counts none", async () => {
+    const sheet = snapshot('[yunque]\nlinear = "A"\n');
+    const both = service({ workspace: workspace(), linearKey: "k", fetcher: linear });
+    expect(await both.plates(sheet)).toEqual({
+      yunque: { sources: ["linear:A", "artifacts:yunque"], tickets: 2, board: [false, false], pulls: [] },
+    });
+    expect(await both.totals(sheet)).toEqual({ pulls: 0, tickets: 2 });
+    const linearDown = service({ workspace: workspace(), fetcher: linear });
+    expect((await linearDown.plates(sheet)).yunque?.tickets).toBe(1);
+    expect(await linearDown.totals(sheet)).toEqual({ pulls: 0, tickets: 1 });
   });
 });
 
@@ -247,7 +317,7 @@ describe("the Linear source", () => {
       });
     };
     const issues = await fetchOpenIssues("DZS", "lin_key", fetcher);
-    expect(issues).toEqual([{ id: "DZS-1", title: "Map", status: "Todo", url: "https://l/DZS-1" }]);
+    expect(issues).toEqual([{ id: "DZS-1", title: "Map", status: "Todo", url: "https://l/DZS-1", source: "linear" }]);
     expect((seen?.headers as Record<string, string>).authorization).toBe("lin_key");
     expect(JSON.parse(seen?.body as string).variables).toEqual({ team: "DZS" });
   });
@@ -266,11 +336,11 @@ describe("the Linear source", () => {
   test("a linear project's panel lists the issues, or is unavailable without a key, with the rest intact", async () => {
     const root = workspace();
     const fetcher = ok({ data: { issues: { nodes: [{ identifier: "A-1", title: "T", state: { name: "Todo" } }] } } });
-    const sheet = snapshot('[yunque]\ntickets = "linear:A"\n');
+    const sheet = snapshot('[yunque]\nlinear = "A"\n');
     const withKey = await service({ workspace: root, linearKey: "k", fetcher }).workshop(sheet, "yunque", false);
-    expect(withKey?.tickets).toMatchObject({ status: "ok", items: [{ id: "A-1" }] });
+    expect(withKey?.tickets.items[0]).toMatchObject({ id: "A-1", source: "linear" });
     const without = await service({ workspace: root, fetcher }).workshop(sheet, "yunque", false);
-    expect(without?.tickets).toEqual({ status: "unavailable", reason: "LINEAR_API_KEY is not set" });
+    expect(without?.tickets.unavailable).toEqual([{ source: "linear", reason: "LINEAR_API_KEY is not set" }]);
     expect(without?.notebook.efforts.status).toBe("ok");
   });
 });

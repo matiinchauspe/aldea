@@ -1,5 +1,7 @@
 import type { NextTicket } from "./notebook";
 
+export type TicketSource = "artifacts" | "linear";
+
 export interface Ticket {
   id: string;
   title: string;
@@ -7,6 +9,18 @@ export interface Ticket {
   url?: string;
   /** Undefined where the source does not say, which reads as HITL. */
   afk?: boolean;
+  source: TicketSource;
+}
+
+/** The union of a workshop's sources: one that fails keeps its reason here while the others still list. */
+export interface TicketList {
+  items: Ticket[];
+  unavailable: { source: TicketSource; reason: string }[];
+}
+
+/** Undefined when failing sources left nothing to count, so a down tracker never reads as zero tickets. */
+export function ticketCount({ items, unavailable }: TicketList): number | undefined {
+  return items.length > 0 || unavailable.length === 0 ? items.length : undefined;
 }
 
 export type Namespace = "decision" | "implementation";
@@ -76,6 +90,7 @@ export function openTickets(tickets: FileTicket[]): Ticket[] {
       title: t.title,
       status: t.status,
       afk: t.afk,
+      source: "artifacts" as const,
     }));
 }
 

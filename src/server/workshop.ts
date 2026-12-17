@@ -13,7 +13,16 @@ import {
 import { batonFiles, handoffsDir } from "./handoffs";
 import { FRAGUA_LABEL, parsePulls, refusal, type Pull, type PullAction } from "../model/pulls";
 import type { Source } from "../model/source";
-import { nextTakeable, openTickets, parseArtifacts, type ArtifactFile, type Ticket } from "../model/tickets";
+import {
+  nextTakeable,
+  openTickets,
+  parseArtifacts,
+  ticketCount,
+  type ArtifactFile,
+  type Ticket,
+  type TicketList,
+  type TicketSource,
+} from "../model/tickets";
 import type { Board } from "../model/board";
 import type { Sheet } from "../model/sheet";
 import type { PlateFacts } from "../model/plates";
@@ -26,7 +35,7 @@ export interface WorkshopPayload {
   project?: string;
   name: string;
   notebook: { efforts: Source<Effort[]>; next: Source<NextTicket | undefined>; lastActivity?: LastActivity };
-  tickets: Source<Ticket[]>;
+  tickets: TicketList;
   pulls: Source<Pull[]>;
 }
 
@@ -81,9 +90,13 @@ function readArtifacts(workspace: string, folder: string): ArtifactFile[] {
   return files;
 }
 
-/** A project with another ticket source still reads its own-named folder, if one exists. */
-function artifactsFolder(tickets: string | undefined, project: string): string {
-  return tickets?.startsWith("artifacts:") ? tickets.slice("artifacts:".length) : project;
+function unite(parts: { source: TicketSource; list: Source<Ticket[]> }[]): TicketList {
+  const united: TicketList = { items: [], unavailable: [] };
+  for (const { source, list } of parts) {
+    if (list.status === "ok") united.items.push(...list.items);
+    else if (list.status === "unavailable") united.unavailable.push({ source, reason: list.reason });
+  }
+  return united;
 }
 
 export function createWorkshopService(options: WorkshopOptions) {
@@ -138,30 +151,29 @@ export function createWorkshopService(options: WorkshopOptions) {
         return {
           name: "",
           notebook: { efforts: efforts(snapshot, undefined), next: { status: "none" } },
-          tickets: { status: "none" },
+          tickets: { items: [], unavailable: [] },
           pulls: { status: "none" },
         };
       }
       const workshop = snapshot.village.workshops.find((w) => w.project === project);
       if (!workshop) return undefined;
       const entry = snapshot.sheet.get(project);
-      const source = entry?.tickets;
 
-      const folder = artifactsFolder(source, project);
-      const files = artifacts(folder);
+      const files = artifacts(entry?.artifacts ?? project);
       const next: Source<NextTicket | undefined> =
-        files instanceof Error
-          ? source === undefined || source.startsWith("artifacts:")
-            ? unavailable(files)
-            : { status: "none" }
-          : { status: "ok", items: files.next };
+        files instanceof Error ? unavailable(files) : { status: "ok", items: files.next };
 
-      let tickets: Source<Ticket[]>;
-      if (source === undefined) tickets = { status: "none" };
-      else if (source.startsWith("linear:")) {
-        const team = source.slice("linear:".length);
-        tickets = await cached(`linear:${team}`, refresh, () => fetchOpenIssues(team, options.linearKey, fetcher));
-      } else tickets = files instanceof Error ? unavailable(files) : { status: "ok", items: files.open };
+      const team = entry?.linear;
+      const tickets = unite([
+        {
+          source: "linear",
+          list:
+            team === undefined
+              ? { status: "none" }
+              : await cached(`linear:${team}`, refresh, () => fetchOpenIssues(team, options.linearKey, fetcher)),
+        },
+        { source: "artifacts", list: files instanceof Error ? unavailable(files) : { status: "ok", items: files.open } },
+      ]);
 
       const repo = entry?.repo;
       const pulls: Source<Pull[]> =
@@ -215,10 +227,14 @@ export function createWorkshopService(options: WorkshopOptions) {
       const plates: Record<string, PlateFacts> = {};
       for (const payload of payloads) {
         if (!payload?.project) continue;
+        const entry = snapshot.sheet.get(payload.project);
         plates[payload.project] = {
-          source: snapshot.sheet.get(payload.project)?.tickets,
-          tickets: payload.tickets.status === "ok" ? payload.tickets.items.length : undefined,
-          board: payload.tickets.status === "ok" ? payload.tickets.items.map((t) => t.afk === true) : [],
+          sources: [
+            ...(entry?.linear === undefined ? [] : [`linear:${entry.linear}`]),
+            `artifacts:${entry?.artifacts ?? payload.project}`,
+          ],
+          tickets: ticketCount(payload.tickets),
+          board: payload.tickets.items.map((t) => t.afk === true),
           pulls:
             payload.pulls.status === "ok" ? payload.pulls.items.map(({ number, checks, draft }) => ({ number, checks, draft })) : [],
         };

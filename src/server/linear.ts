@@ -23,6 +23,7 @@ export function parseIssues(json: unknown): Ticket[] | undefined {
         title: n.title,
         status: typeof n.state?.name === "string" ? n.state.name : "",
         url: typeof n.url === "string" ? n.url : undefined,
+        source: "linear" as const,
       },
     ];
   });
