@@ -55,10 +55,10 @@ name is still `aldea`.
 | `ALDEA_PORT` | `4790` | The port the app serves on. |
 | `ALDEA_HOME` | `~/.aldea` | Where `talleres.toml` and the remembered plots live. |
 | `TENAZA_URL` | `http://127.0.0.1:4747` | The Tenaza daemon to read sessions from. |
-| `ALDEA_WORKSPACE` | unset | The Yunque workspace root. Without it the workshop panel has no batons or artifact tickets, and "Create agent" is unavailable. |
+| `ALDEA_WORKSPACE` | unset | The Yunque workspace root. Without it the workshop panel has no batons or artifact tickets, and Delegate is unavailable. |
 | `LINEAR_API_KEY` | unset | Your Linear API key, for workshops whose tickets are `linear:<team>`. |
 | `ALDEA_COMMITS` | unset | A JSON file of `{ "owner/repo": count }` used instead of asking GitHub through `gh`. Useful for previews. |
-| `ALDEA_CLAUDE` | `claude` | The command "Create agent" launches. |
+| `ALDEA_CLAUDE` | `claude` | The command Delegate launches. |
 | `ALDEA_TMUX_SESSION` | `aldea` | The tmux session whose windows the terminal opens. |
 | `ALDEA_TMUX_SOCKET` | unset | A separate tmux socket, so a preview never touches your own tmux server. |
 

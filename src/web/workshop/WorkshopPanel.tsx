@@ -3,7 +3,7 @@ import { t, type Key, type Lang } from "../../i18n";
 import type { Effort } from "../../model/notebook";
 import { refusal, type ChecksState, type Pull, type PullAction } from "../../model/pulls";
 import type { Source } from "../../model/source";
-import type { Ticket } from "../../model/tickets";
+import { ticketCount, type Ticket, type TicketSource } from "../../model/tickets";
 import type { SessionState } from "../../model/sessionstate";
 import type { Apprentice, Tier } from "../../model/village";
 import type { WorkshopPayload } from "../../server/workshop";
@@ -75,6 +75,8 @@ function Section({ title, count, children }: { title: string; count?: number; ch
 function countOf<T>(source: Source<T[]>): number | undefined {
   return source.status === "ok" ? source.items.length : undefined;
 }
+
+const SOURCE_KEY: Record<TicketSource, Key> = { artifacts: "sourceArtifacts", linear: "sourceLinear" };
 
 function Unavailable({ lang, reason }: { lang: Lang; reason: string }) {
   return (
@@ -295,6 +297,9 @@ function TicketRow({
     <li className="wp-ticket">
       <span className="wp-num">{ticket.id}</span>
       <span className="wp-ticket-title">
+        <span className="wp-source" data-source={ticket.source}>
+          {t(lang, SOURCE_KEY[ticket.source])}
+        </span>{" "}
         {ticket.url ? (
           <a href={ticket.url} target="_blank" rel="noreferrer">
             {ticket.title}
@@ -304,7 +309,7 @@ function TicketRow({
         )}
       </span>
       <button className="btn" disabled={busy} onClick={() => void create()}>
-        {t(lang, "createApprentice")}
+        {t(lang, "delegate")}
       </button>
       {error && (
         <p className="wp-unavailable" role="alert">
@@ -493,20 +498,19 @@ function Panel({
               }
             </Body>
           </Section>
-          <Section title={t(lang, "tickets")} count={countOf(payload.tickets)}>
-            <Body lang={lang} source={payload.tickets} empty={t(lang, "noTickets")}>
-              {(tickets) =>
-                tickets.length === 0 ? (
-                  <p className="wp-empty">{t(lang, "noTickets")}</p>
-                ) : (
-                  <ul>
-                    {tickets.map((ticket) => (
-                      <TicketRow key={ticket.id} ticket={ticket} project={payload.project!} lang={lang} onCreated={onCreated} />
-                    ))}
-                  </ul>
-                )
-              }
-            </Body>
+          <Section title={t(lang, "tickets")} count={ticketCount(payload.tickets)}>
+            {payload.tickets.unavailable.map(({ source, reason }) => (
+              <Unavailable key={source} lang={lang} reason={`${t(lang, SOURCE_KEY[source])}: ${reason}`} />
+            ))}
+            {payload.tickets.items.length === 0 ? (
+              payload.tickets.unavailable.length === 0 && <p className="wp-empty">{t(lang, "noTickets")}</p>
+            ) : (
+              <ul>
+                {payload.tickets.items.map((ticket) => (
+                  <TicketRow key={ticket.id} ticket={ticket} project={payload.project!} lang={lang} onCreated={onCreated} />
+                ))}
+              </ul>
+            )}
           </Section>
         </>
       )}
