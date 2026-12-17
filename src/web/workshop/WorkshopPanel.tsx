@@ -101,14 +101,47 @@ function Body<T>({
   return <>{children(source.items)}</>;
 }
 
-function Baton({ effort, lang }: { effort: Effort; lang: Lang }) {
+function Baton({
+  effort,
+  project,
+  lang,
+  onCreated,
+}: {
+  effort: Effort;
+  /** Absent in the Outskirts: a resumed agent is labelled with a project, and those batons have none. */
+  project?: string;
+  lang: Lang;
+  onCreated(window: TerminalWindow, title: string): void;
+}) {
   const [text, setText] = useState<string | undefined>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | undefined>();
   const load = (open: boolean) => {
     if (!open || text !== undefined) return;
     fetch(`/api/baton?file=${encodeURIComponent(effort.file)}`)
       .then((response) => response.text())
       .then(setText)
       .catch(() => setText(""));
+  };
+  const resume = async () => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      const response = await fetch("/api/apprentice", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ project, baton: effort.file }),
+      });
+      const body = (await response.json().catch(() => undefined)) as
+        | { window?: TerminalWindow; error?: string }
+        | undefined;
+      if (response.ok && body?.window) onCreated(body.window, effort.title);
+      else setError(body?.error ?? String(response.status));
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure));
+    } finally {
+      setBusy(false);
+    }
   };
   return (
     <li className="wp-effort">
@@ -117,10 +150,20 @@ function Baton({ effort, lang }: { effort: Effort; lang: Lang }) {
         <span className="wp-age">{age(lang, effort.mtimeMs)}</span>
       </div>
       {effort.firstStep && <div className="wp-step">{effort.firstStep}</div>}
+      {project !== undefined && (
+        <button className="btn" disabled={busy} onClick={() => void resume()}>
+          {t(lang, "resumeBaton")}
+        </button>
+      )}
       <details onToggle={(event) => load(event.currentTarget.open)}>
         <summary>{t(lang, "readBaton")}</summary>
         <pre className="wp-baton">{text ?? t(lang, "loading")}</pre>
       </details>
+      {error && (
+        <p className="wp-unavailable" role="alert">
+          <b>{t(lang, "actionFailed")}</b> {error}
+        </p>
+      )}
     </li>
   );
 }
@@ -377,7 +420,7 @@ function Panel({
               ) : (
                 <ul>
                   {efforts.map((effort) => (
-                    <Baton key={effort.file} effort={effort} lang={lang} />
+                    <Baton key={effort.file} effort={effort} project={payload.project} lang={lang} onCreated={onCreated} />
                   ))}
                 </ul>
               )
