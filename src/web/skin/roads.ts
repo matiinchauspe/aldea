@@ -2,7 +2,8 @@ import { marketBody, marketsFor, sitesInUse, type Pocket } from "../../model/poc
 import { FORGE_BOX, scatterIndexOf, seedOf, seeded } from "../../model/scatter";
 import type { Village } from "../../model/village";
 import { entrance, footprintOf, FORGE_DOOR, lanterns, rimPoint } from "./layout";
-import { avenueControls, nearestOn, needed, pathOf, positionOn, smooth, startingAt, type Spot } from "./paths";
+import { byLayout } from "./layoutKey";
+import { avenueControls, Heap, nearestOn, needed, pathOf, positionOn, smooth, startingAt, type Spot } from "./paths";
 
 export type { Spot };
 
@@ -53,18 +54,18 @@ function nearest(graph: Graph, p: Spot, among?: Iterable<number>): number {
 function shortest(graph: Graph, from: number, to: number): number[] {
   const best = new Map<number, number>([[from, 0]]);
   const via = new Map<number, number>();
-  const open = new Set([from]);
+  const open = new Heap();
+  open.push(0, from);
   while (open.size > 0) {
-    let at = -1;
-    for (const i of open) if (at < 0 || best.get(i)! < best.get(at)!) at = i;
-    open.delete(at);
+    const [cost, at] = open.pop();
+    if (cost > best.get(at)!) continue;
     if (at === to) break;
     for (const [next, w] of graph.edges.get(at) ?? []) {
       const d = best.get(at)! + w;
       if (d < (best.get(next) ?? Infinity)) {
         best.set(next, d);
         via.set(next, at);
-        open.add(next);
+        open.push(d, next);
       }
     }
   }
@@ -74,15 +75,7 @@ function shortest(graph: Graph, from: number, to: number): number[] {
   return path;
 }
 
-const cache = new WeakMap<Village, Roads>();
-
-export function roadsOf(village: Village): Roads {
-  const cached = cache.get(village);
-  if (cached) return cached;
-  const roads = build(village);
-  cache.set(village, roads);
-  return roads;
-}
+export const roadsOf = byLayout(build);
 
 const CROSSING_APART = 6;
 const AVENUE_SNAP = 1.4;

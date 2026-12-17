@@ -7,6 +7,7 @@ import type { Pt } from "./iso";
 import { noise } from "./colors";
 import { footprintOf, FORGE_BODY, keepClear, scaffoldSpot, standingSpot } from "./layout";
 import { type Keep } from "./props";
+import { byLayout } from "./layoutKey";
 import { roadsOf, signpostsOf, strokesOf, type Roads, type Spot } from "./roads";
 import { HOLD, REST, STAND } from "./walks";
 
@@ -268,21 +269,8 @@ export function spotAt(site: Site, n: number): WorkSpot {
   return { at: { x: site.at.x + Math.cos(angle) * radius, y: site.at.y + Math.sin(angle) * radius }, look: site.at };
 }
 
-const cache = new WeakMap<Village, Map<string, Site>>();
-let last: { key: string; sites: Map<string, Site> } | undefined;
-
-/** The server sends a fresh village on every update, so an unchanged layout keeps its sites. */
-const layoutKey = (v: Village) => `|${v.workshops.map((w) => `${w.project},${w.plot.x},${w.plot.y},${w.tier},${w.inForge}`).join(";")}|${allPockets(v).map((p) => p.id).join(",")}`;
-
-export function sitesOf(village: Village): Map<string, Site> {
-  let sites = cache.get(village);
-  if (sites) return sites;
-  const key = layoutKey(village);
-  if (last?.key === key) {
-    cache.set(village, last.sites);
-    return last.sites;
-  }
-  sites = new Map();
+export const sitesOf = byLayout((village): Map<string, Site> => {
+  const sites = new Map<string, Site>();
   const roads = strokesOf(village).map(([a, b, pad]): [Spot, Spot, number] => [{ x: a[0], y: a[1] }, { x: b[0], y: b[1] }, pad]);
   const clear = keepClear(village);
   for (const pocket of allPockets(village)) {
@@ -291,10 +279,8 @@ export function sitesOf(village: Village): Map<string, Site> {
     else if (pocket.kind === "quarry" || pocket.kind === "gold") sites.set(pocket.id, quarryAt(pocket, pocket.at, room));
     else if (pocket.kind === "hunting") sites.set(pocket.id, groundAt(pocket, pocket.at, room));
   }
-  cache.set(village, sites);
-  last = { key, sites };
   return sites;
-}
+});
 
 export const piersOf = (village: Village): Pier[] => [...sitesOf(village).values()].flatMap((s) => (s.kind === "lake" ? s.piers : []));
 
@@ -358,15 +344,11 @@ function skirt(site: Site, a: Spot, b: Spot): Spot[] {
 
 export const legBetween = (site: Site, a: Spot, b: Spot): Spot[] => (blocks(site, a, b) ? skirt(site, a, b) : []);
 
-const routes = new WeakMap<Village, Roads["route"]>();
-
 /** A lake's or quarry's own node sits in water or rock, so it is dropped. */
-export function routeOf(village: Village): Roads["route"] {
-  let route = routes.get(village);
-  if (route) return route;
+export const routeOf = byLayout((village): Roads["route"] => {
   const sites = [...sitesOf(village).values()];
   const road = roadsOf(village).route;
-  route = (from, to) => {
+  const route: Roads["route"] = (from, to) => {
     const raw = road(from, to);
     const path = raw.filter((p, i) => i === 0 || i === raw.length - 1 || !sites.some((s) => s.kind !== "hunting" && s.pocket.at.x === p.x && s.pocket.at.y === p.y));
     const out: Spot[] = [path[0]!];
@@ -379,9 +361,8 @@ export function routeOf(village: Village): Roads["route"] {
     }
     return out;
   };
-  routes.set(village, route);
   return route;
-}
+});
 
 export function workSpot(work: Work, workshop: Workshop | undefined, village: Village): { x: number; y: number } | undefined {
   const site = sitesOf(village).get(work.site);

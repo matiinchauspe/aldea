@@ -4,6 +4,7 @@ import { noise } from "./colors";
 import type { GroundFrame } from "./ground";
 import { iso, type Pt } from "./iso";
 import { FORGE_BODY, footprintOf, islandRadius, keepClear, type Footprint } from "./layout";
+import { byLayout } from "./layoutKey";
 import { sceneryPlan, type Scenery } from "./props";
 import { groundFeatures } from "./roads";
 import { campsOf } from "./camps";
@@ -345,15 +346,10 @@ export function sceneryOf(village: Village): Scenery[] {
   return sceneryPlan(islandRadius(village), keepClear(village), ground.roads, sites, village.workshops.length);
 }
 
-let planted: { village: Village; trees: Tree[] } | undefined;
-
-export function treesOf(village: Village): Tree[] {
-  if (planted?.village === village) return planted.trees;
+export const treesOf = byLayout((village): Tree[] => {
   const fields = sceneryOf(village).filter((s) => s.kind === "field");
-  const trees = [...forestPlan(islandRadius(village), village, fields), ...inUse(village).filter((p) => p.kind === "grove" || p.kind === "forest").flatMap(standOf)];
-  planted = { village, trees };
-  return trees;
-}
+  return [...forestPlan(islandRadius(village), village, fields), ...inUse(village).filter((p) => p.kind === "grove" || p.kind === "forest").flatMap(standOf)];
+});
 
 const ring = (cx: number, cy: number, radius: (angle: number) => number, n: number): Pt[] =>
   Array.from({ length: n }, (_, i) => {

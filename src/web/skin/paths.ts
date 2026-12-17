@@ -122,7 +122,7 @@ const paths: Path[] = [];
 let failures = 0;
 export const pathFailures = () => failures;
 
-class Heap {
+export class Heap {
   private items: [number, number][] = [];
   get size() {
     return this.items.length;

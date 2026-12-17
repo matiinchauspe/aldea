@@ -46,6 +46,7 @@ import { clusterBox, drawArrow, drawCaption, drawCluster, drawTag, drawWorkshopP
 import { marketProps } from "./market";
 import { campOutline, campProps, drawClearing, forgeProps, sceneryProp, yardProps, type Foot, type Prop, type Scenery } from "./props";
 import { groundFeatures, postsOf, signpostsOf, type Spot } from "./roads";
+import { layoutKey } from "./layoutKey";
 import { OVEN, ovenMouth, plazaProps } from "./plaza";
 import { chimneyMouth, drawSmoke } from "./smoke";
 import { drawLevelUpLabel, drawScaffold } from "./levelup";
@@ -443,7 +444,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   const ambientMs = still ? 0 : now;
   const seconds = ambientMs / 1000;
   const frame = groundFrame(bounds);
-  const key = `${radius}|${village.world}|${village.workshops.map((w) => `${w.plot.x.toFixed(2)},${w.plot.y.toFixed(2)},${w.tier},${w.building}`).join(";")}|${village.outskirts.x.toFixed(2)}`;
+  const key = layoutKey(village);
   if (scenery?.key !== key) {
     const roads = groundFeatures(village).roads;
     const plan = sceneryOf(village);
