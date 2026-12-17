@@ -51,19 +51,33 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
     return parseWindows(all.out).filter((w) => !owned.has(w.id));
   };
 
+  async function create({ name, cwd, command, reuse }: OpenWindow): Promise<TerminalWindow> {
+    if (reuse) {
+      const open = (await windows()).find((w) => w.name === name);
+      if (open) return open;
+    }
+    const exists = (await run(["has-session", "-t", exact])).ok;
+    const program = command === undefined ? [] : [command];
+    const created = exists
+      ? await run(["new-window", "-t", `${exact}:`, "-n", name, "-c", cwd, "-P", "-F", PANE_FORMAT, ...program])
+      : await run(["new-session", "-d", "-s", session, "-n", name, "-c", cwd, "-P", "-F", PANE_FORMAT, ...program]);
+    const [window] = parseWindows(created.out);
+    if (!created.ok || !window) throw new Error("tmux could not open the window");
+    return window;
+  }
+
+  let opening: Promise<unknown> = Promise.resolve();
+
   return {
     available: async () => Bun.which("tmux") !== null,
     windows,
     elsewhere,
 
-    async open({ name, cwd, command }: OpenWindow) {
-      const exists = (await run(["has-session", "-t", exact])).ok;
-      const created = exists
-        ? await run(["new-window", "-t", `${exact}:`, "-n", name, "-c", cwd, "-P", "-F", PANE_FORMAT, command])
-        : await run(["new-session", "-d", "-s", session, "-n", name, "-c", cwd, "-P", "-F", PANE_FORMAT, command]);
-      const [window] = parseWindows(created.out);
-      if (!created.ok || !window) throw new Error("tmux could not open the window");
-      return window;
+    open(window: OpenWindow) {
+      // Looking up a name and creating it must not interleave, or two presses make two windows.
+      const next = opening.then(() => create(window));
+      opening = next.catch(() => {});
+      return next;
     },
 
     async attach(windowId: string, events: ViewerEvents): Promise<TerminalViewer> {

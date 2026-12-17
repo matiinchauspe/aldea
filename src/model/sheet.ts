@@ -5,6 +5,8 @@ export interface SheetEntry {
   repo?: string;
   building?: string;
   color?: string;
+  /** Where the repo is checked out, as written: `~/` is the caller's to expand. */
+  path?: string;
   /** `barrio = "herreria"`: the project stands inside The Forge. */
   forge: boolean;
 }
@@ -20,10 +22,11 @@ export interface SheetError {
 
 export type SheetResult = { ok: true; sheet: Sheet } | { ok: false; error: SheetError };
 
-const KEYS = ["tickets", "repo", "edificio", "color", "barrio"] as const;
+const KEYS = ["tickets", "repo", "path", "edificio", "color", "barrio"] as const;
 
 const TICKETS = /^(linear:[A-Za-z0-9_-]+|artifacts:\S.*)$/;
 const REPO = /^[\w.-]+\/[\w.-]+$/;
+const PATH = /^(\/|~\/)\S/;
 const COLOR = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
 
 /**
@@ -91,6 +94,9 @@ export function parseSheet(text: string): SheetResult {
       } else if (key === "repo") {
         if (!REPO.test(value)) return fail(at, `[${project}] repo must look like "owner/name"`);
         entry.repo = value;
+      } else if (key === "path") {
+        if (!PATH.test(value)) return fail(at, `[${project}] path must be absolute, like "/code/app" or "~/code/app"`);
+        entry.path = value;
       } else if (key === "color") {
         if (!COLOR.test(value)) return fail(at, `[${project}] color must be a hex colour like "#3a7bd5"`);
         entry.color = value;

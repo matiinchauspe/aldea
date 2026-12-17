@@ -1,6 +1,7 @@
 import { parseResize } from "../terminal/protocol";
 import type { TerminalHost, TerminalViewer } from "../terminal/host";
 import { createApprentices, type ApprenticeOptions } from "./apprentice";
+import { createShells, type ShellOptions } from "./shell";
 import { watchBoard } from "./tenaza";
 import { createWorkshopService, type Snapshot, type WorkshopOptions } from "./workshop";
 import { createWorld, type VillageMessage, type WorldOptions } from "./world";
@@ -21,6 +22,8 @@ export interface ServerOptions {
   workshop?: WorkshopOptions;
   /** Needs `terminals`; without them the create route answers 404. */
   apprentice?: ApprenticeOptions;
+  /** Needs `terminals`; without them the shell route answers 404. */
+  shell?: ShellOptions;
 }
 
 interface TerminalSocket {
@@ -53,6 +56,7 @@ export function startServer(options: ServerOptions) {
 
   const workshops = createWorkshopService(options.workshop ?? {});
   const apprentices = options.terminals && createApprentices(options.terminals, options.apprentice ?? {});
+  const shells = options.terminals && createShells(options.terminals, options.shell ?? {});
   const stop = new AbortController();
   const world = createWorld({ ...options.world, onChange: publish });
 
@@ -78,7 +82,7 @@ export function startServer(options: ServerOptions) {
     options.retryMs,
   );
 
-  const server = Bun.serve<TerminalSocket, "/" | "/api/terminals" | "/api/terminals/elsewhere" | "/api/terminal" | "/api/apprentice" | "/api/village" | "/api/workshop" | "/api/totals" | "/api/plates" | "/api/baton" | "/api/pull">({
+  const server = Bun.serve<TerminalSocket, "/" | "/api/terminals" | "/api/terminals/elsewhere" | "/api/terminal" | "/api/apprentice" | "/api/shell" | "/api/village" | "/api/workshop" | "/api/totals" | "/api/plates" | "/api/baton" | "/api/pull">({
     hostname: "127.0.0.1",
     port: options.port,
     development: options.development,
@@ -131,6 +135,23 @@ export function startServer(options: ServerOptions) {
         const { created, chosen } = await run;
         if (!created.ok) return Response.json({ error: created.error }, { status: created.status });
         return Response.json({ window: created.window, ...(chosen !== undefined && { ticket: chosen }) });
+      },
+      "/api/shell": async (request) => {
+        if (!shells) return new Response("Not found", { status: 404 });
+        if (request.method !== "GET" && request.method !== "POST") return new Response("Method not allowed", { status: 405 });
+        if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });
+        const snapshot = world.snapshot();
+        if (!snapshot) return Response.json({ error: "Tenaza is down" }, { status: 503 });
+        if (request.method === "GET") {
+          const dir = await shells.resolve(snapshot, new URL(request.url).searchParams.get("project") ?? "");
+          return dir ? Response.json(dir) : Response.json({ error: "No such workshop" }, { status: 404 });
+        }
+        const body = (await request.json().catch(() => undefined)) as Record<string, unknown> | undefined;
+        if (typeof body?.project !== "string") return Response.json({ error: "Expected a project" }, { status: 400 });
+        const opened = await shells.open(snapshot, body.project);
+        if (opened.ok) return Response.json({ window: opened.window });
+        const { ok: _, status, ...reply } = opened;
+        return Response.json(reply, { status });
       },
       "/api/workshop": async (request) => {
         if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });

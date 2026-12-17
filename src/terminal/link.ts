@@ -1,4 +1,5 @@
 import type { TmuxPane } from "../model/board";
+import { isShell as shellNamed } from "../model/shell";
 import type { TerminalWindow } from "./host";
 
 /** Why an apprentice has no terminal to show: each reason is a different thing for the human to do. */
@@ -6,7 +7,7 @@ export type NoTerminal = "ambiguous" | "elsewhere" | "outside-tmux";
 
 export type TerminalLink = { window: TerminalWindow } | { reason: NoTerminal };
 
-const isShell = (window: TerminalWindow) => window.name.startsWith("sh:");
+const isShell = (window: TerminalWindow) => shellNamed(window.name);
 
 const inside = (project: string, windows: TerminalWindow[]) =>
   windows.filter((w) => !isShell(w) && (w.path === project || w.path.startsWith(`${project}/`)));

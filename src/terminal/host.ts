@@ -23,7 +23,10 @@ export interface ViewerEvents {
 export interface OpenWindow {
   name: string;
   cwd: string;
-  command: string;
+  /** Absent runs the host's default shell. */
+  command?: string;
+  /** A window already open under this name is returned as it is, so what runs in it survives. */
+  reuse?: boolean;
 }
 
 /** tmux is the only adapter in v1; Orca plugs in here later. */

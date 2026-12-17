@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { t, type Key, type Lang } from "../../i18n";
 import type { Effort } from "../../model/notebook";
 import { refusal, type ChecksState, type Pull, type PullAction } from "../../model/pulls";
@@ -8,6 +8,7 @@ import type { SessionState } from "../../model/sessionstate";
 import type { Apprentice, Tier } from "../../model/village";
 import type { WorkshopPayload } from "../../server/workshop";
 import type { TerminalWindow } from "../../terminal/host";
+import { useShell } from "./useShell";
 import type { Training } from "./useTrain";
 import { useWorkshop, type Selection } from "./useWorkshop";
 
@@ -295,6 +296,29 @@ function TrainButton({ project, training, lang }: { project: string; training: T
   );
 }
 
+function ShellButton({ project, name, lang, onOpened }: { project: string; name: string; lang: Lang; onOpened(window: TerminalWindow, title: string): void }) {
+  const opened = useCallback((window: TerminalWindow) => onOpened(window, t(lang, "shellTitle", { name })), [onOpened, lang, name]);
+  const { dir, busy, error, open } = useShell(project, opened);
+  const lost = dir !== undefined && "reason" in dir;
+  return (
+    <>
+      <button className="btn" disabled={busy || dir === undefined || lost} title={dir && "cwd" in dir ? dir.cwd : undefined} onClick={open}>
+        <span aria-hidden="true">›_</span> {t(lang, "openShell")}
+      </button>
+      {lost && (
+        <p className="wp-train-why" role="status">
+          {t(lang, "shellNoRepo")}
+        </p>
+      )}
+      {error && (
+        <p className="wp-unavailable wp-train-why" role="alert">
+          <b>{t(lang, "actionFailed")}</b> {error}
+        </p>
+      )}
+    </>
+  );
+}
+
 function initials(nameplate: string): string {
   return nameplate.replace(/^#/, "").slice(0, 3);
 }
@@ -477,6 +501,7 @@ export function WorkshopPanel({
         </div>
         <div className="wp-tools">
           {training && selection.project !== undefined && <TrainButton project={selection.project} training={training} lang={lang} />}
+          {selection.project !== undefined && <ShellButton project={selection.project} name={title} lang={lang} onOpened={onCreated} />}
           <button className="btn" onClick={refresh}>
             ↻ {t(lang, "refresh")}
           </button>
