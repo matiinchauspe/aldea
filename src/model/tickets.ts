@@ -1,6 +1,6 @@
 import type { NextTicket } from "./notebook";
 
-export type TicketSource = "artifacts" | "linear";
+export type TicketSource = "artifacts" | "linear" | "github";
 
 export interface Ticket {
   id: string;
