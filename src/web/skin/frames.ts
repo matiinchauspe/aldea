@@ -8,6 +8,8 @@ export interface Liveliness {
   beats: number;
   owned: number;
   zoom: number;
+  /** Focus is in the terminal panel or a field. */
+  typing: boolean;
   /** A worker at its site, a sleeper and a waiter all move in place; asked last, since it reads every apprentice. */
   restless: () => boolean;
 }
@@ -15,12 +17,20 @@ export interface Liveliness {
 /** Clouds and birds still drift smoothly at this rate, for about half the idle main-thread cost of the full one. */
 export const AMBIENT_FPS = 30;
 
-/** Frames the loop wants: every one, a throttled stream for ambient life alone, or none. */
-export type Pace = "every" | "ambient" | "rest";
+/** A steady frame stream delays each typed key's echo; a faster heartbeat lengthens the slowest. */
+export const TYPING_FPS = 1;
+
+export type Pace = "every" | "ambient" | "typing" | "rest";
 
 /** Clouds, birds, critters and smoke drift whenever the near view draws them, so only the far view can rest. */
 export function paceOf(v: Liveliness): Pace {
   if (v.reduced) return "rest";
-  if (v.lit || v.walks > 0 || v.beats > 0 || v.owned > 0 || v.restless()) return "every";
-  return v.zoom >= LOD_ZOOM ? "ambient" : "rest";
+  const pace = v.lit || v.walks > 0 || v.beats > 0 || v.owned > 0 || v.restless() ? "every" : v.zoom >= LOD_ZOOM ? "ambient" : "rest";
+  return v.typing && pace !== "rest" ? "typing" : pace;
+}
+
+export function gapOf(pace: Pace): number | undefined {
+  if (pace === "rest") return undefined;
+  if (pace === "every") return 0;
+  return 1000 / (pace === "typing" ? TYPING_FPS : AMBIENT_FPS);
 }

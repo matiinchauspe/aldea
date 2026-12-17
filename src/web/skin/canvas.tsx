@@ -20,7 +20,7 @@ import { stateOf } from "../../model/states";
 import type { SessionState } from "../../model/sessionstate";
 import { drawVillage, type Picks } from "./scene";
 import { levelUps, tiersOf } from "./levelup";
-import { AMBIENT_FPS, paceOf } from "./frames";
+import { gapOf, paceOf } from "./frames";
 import { flightAt, startFlight, type Flight } from "./flight";
 import { ARROW_R } from "./plates";
 import { insetsFor, type Rect } from "./edge";
@@ -324,6 +324,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
         beats: state.grown.size,
         owned: owned.length,
         zoom: state.camera.zoom,
+        typing: typing(document.activeElement),
         restless: () => current.apprentices.some((a) => stateOf(a, current, new Date(now)) !== "working" || a.work !== undefined),
       });
 
@@ -363,9 +364,10 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
         },
       );
       track.current();
-      if (moving || pace === "every") schedule();
-      else if (pace === "ambient" && state.ambient === undefined) {
-        const wait = Math.max(0, 1000 / AMBIENT_FPS - (Date.now() - now));
+      const gap = gapOf(pace);
+      if (moving || gap === 0) schedule();
+      else if (gap !== undefined && state.ambient === undefined) {
+        const wait = Math.max(0, gap - (Date.now() - now));
         state.ambient = setTimeout(() => {
           state.ambient = undefined;
           schedule();
