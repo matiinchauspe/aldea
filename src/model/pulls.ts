@@ -77,12 +77,18 @@ export function parsePulls(json: unknown): Pull[] {
 
 export type PullAction = "fragua" | "merge";
 
+function mergeRefusal(pull: Pick<Pull, "draft" | "checks">): string | undefined {
+  if (pull.draft) return "the PR is a draft";
+  if (pull.checks !== "pass") return `checks are ${pull.checks}`;
+  return undefined;
+}
+
+export function isReady(pull: Pick<Pull, "draft" | "checks">): boolean {
+  return mergeRefusal(pull) === undefined;
+}
+
 export function refusal(pull: Pull, action: PullAction): string | undefined {
-  if (action === "merge") {
-    if (pull.draft) return "the PR is a draft";
-    if (pull.checks !== "pass") return `checks are ${pull.checks}`;
-    return undefined;
-  }
+  if (action === "merge") return mergeRefusal(pull);
   // GitHub fires no event for a label that is already there, so adding it again would silently do nothing.
   return pull.labels.includes(FRAGUA_LABEL) ? `${FRAGUA_LABEL} is already on the PR` : undefined;
 }
