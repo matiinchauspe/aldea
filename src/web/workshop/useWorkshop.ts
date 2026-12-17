@@ -10,8 +10,11 @@ export type WorkshopState = { status: "loading" } | { status: "error" } | { stat
 
 const POLL_MS = 60_000;
 
-/** Polls on the same 60 s beat as the server's cache. */
-export function useWorkshop(selection: Selection | undefined) {
+/**
+ * Refetches when `labels` changes: the payload marks which tickets a live agent holds, and the streamed
+ * village learns of one starting or ending before the poll does.
+ */
+export function useWorkshop(selection: Selection | undefined, labels = "") {
   const [state, setState] = useState<WorkshopState>({ status: "loading" });
   const [tick, setTick] = useState(0);
   const [forced, setForced] = useState(false);
@@ -43,7 +46,7 @@ export function useWorkshop(selection: Selection | undefined) {
     return () => {
       cancelled = true;
     };
-  }, [open, project, tick]);
+  }, [open, project, tick, labels]);
 
   useEffect(() => {
     if (!open) return;

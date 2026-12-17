@@ -264,13 +264,17 @@ function PullRow({
 function TicketRow({
   ticket,
   project,
+  agent,
   lang,
   onCreated,
+  onOpen,
 }: {
   ticket: Ticket;
   project: string;
+  agent?: { apprentice: Apprentice; state: SessionState };
   lang: Lang;
   onCreated(window: TerminalWindow, title: string): void;
+  onOpen(apprentice: Apprentice): void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
@@ -311,9 +315,18 @@ function TicketRow({
           ticket.title
         )}
       </span>
-      <button className="btn" disabled={busy} onClick={() => void create()}>
-        {t(lang, "delegate")}
-      </button>
+      {agent ? (
+        <span className="wp-ticket-agent">
+          <span className={`wp-state wp-state-${agent.state}`}>{t(lang, STATE_KEY[agent.state])}</span>
+          <button className="btn" onClick={() => onOpen(agent.apprentice)}>
+            {t(lang, "openAgent")}
+          </button>
+        </span>
+      ) : (
+        <button className="btn" disabled={busy} onClick={() => void create()}>
+          {t(lang, "delegate")}
+        </button>
+      )}
       {error && (
         <p className="wp-unavailable" role="alert">
           <b>{t(lang, "actionFailed")}</b> {error}
@@ -509,9 +522,20 @@ function Panel({
               payload.tickets.unavailable.length === 0 && <p className="wp-empty">{t(lang, "noTickets")}</p>
             ) : (
               <ul>
-                {payload.tickets.items.map((ticket) => (
-                  <TicketRow key={ticket.id} ticket={ticket} project={payload.project!} lang={lang} onCreated={onCreated} />
-                ))}
+                {payload.tickets.items.map((ticket) => {
+                  const apprentice = apprentices.find((a) => a.id === ticket.agent);
+                  return (
+                    <TicketRow
+                      key={ticket.id}
+                      ticket={ticket}
+                      project={payload.project!}
+                      agent={apprentice && { apprentice, state: stateOf(apprentice) }}
+                      lang={lang}
+                      onCreated={onCreated}
+                      onOpen={onSelectApprentice}
+                    />
+                  );
+                })}
               </ul>
             )}
           </Section>
@@ -536,7 +560,8 @@ export function WorkshopPanel({
   training,
   onClose,
 }: Props) {
-  const { state, refresh } = useWorkshop(selection);
+  const labels = apprentices.flatMap((a) => (a.ticket === undefined ? [] : [`${a.id}=${a.ticket}`])).sort().join(" ");
+  const { state, refresh } = useWorkshop(selection, labels);
   return (
     <aside className="workshop-panel" aria-label={title}>
       <header className="wp-head">

@@ -439,6 +439,7 @@ kbd { font: 10.5px ui-monospace, monospace; padding: 1px 5px; border-radius: 4px
 .wp-source[data-source="linear"] { background: #2a2c4d; color: #b9bdf2; }
 .wp-source[data-source="github"] { background: #22303a; color: #b7d3e6; }
 .wp-ticket .wp-unavailable { grid-column: 1 / -1; }
+.wp-ticket-agent { display: flex; align-items: center; gap: 6px; }
 .wp-section > .wp-unavailable + .wp-unavailable, .wp-section > .wp-unavailable + ul { margin-top: 6px; }
 @media (prefers-reduced-motion: reduce) {
   .chip-alert[data-active="true"] .dot { animation: none; }
