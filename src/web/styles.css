@@ -438,5 +438,7 @@ kbd { font: 10.5px ui-monospace, monospace; padding: 1px 5px; border-radius: 4px
 @media (prefers-reduced-motion: reduce) {
   .chip-alert[data-active="true"] .dot { animation: none; }
 }
+/* Any running animation keeps frames in flight, and a typed key's echo then queues behind them. */
+.app:has(:is(input, textarea, select, [contenteditable]):focus) .chip-alert[data-active="true"] .dot { animation: none; }
 .clock[data-dev="true"] { border-color: #7a5bd6; }
 .dev-tag { background: #3b2a6b; color: #d6c8ff; border-radius: 4px; padding: 1px 6px; font: 650 10.5px ui-monospace, monospace; letter-spacing: 0.6px; }
