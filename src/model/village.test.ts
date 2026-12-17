@@ -194,6 +194,19 @@ tickets = "linear:RES"
     expect(village.apprentices.find((a) => a.id === "s-path")?.dir).toBe("/Users/someone/work/reservee");
   });
 
+  test("an apprentice carries the tmux pane its session runs in, and a subagent its parent's", () => {
+    const tmux = { pane: "%7", socket: "/private/tmp/tmux-501/default" };
+    const parsed = parseBoard({
+      sessions: [
+        { id: "lead", project: "/w", tmux },
+        { id: "sub", parentId: "lead", project: "/w", role: "subagente", tmux },
+        { id: "plain", project: "/w" },
+      ],
+    })!;
+    const panes = Object.fromEntries(buildVillage(parsed).apprentices.map((a) => [a.id, a.tmux]));
+    expect(panes).toEqual({ lead: tmux, sub: tmux, plain: undefined });
+  });
+
   test("a sheet project with no live session still has its workshop", () => {
     const village = buildVillage({ sessions: [] }, sources(sheet));
     expect(village.workshops.map((w) => w.project)).toEqual(["reservee", "yunque"]);

@@ -1,4 +1,4 @@
-import type { Board, BoardSession, Policy } from "./board";
+import type { Board, BoardSession, Policy, TmuxPane } from "./board";
 import { activityOf, type Activity } from "./activity";
 import { assignWork, type SpotBook, type Work } from "./gathering";
 import { doorOf, FORGE_DOOR, SITES_OF } from "./pockets";
@@ -29,8 +29,9 @@ export interface Apprentice {
   place: "workshop" | "outskirts" | "square";
   ticket?: string;
   nameplate: string;
-  /** Where the session runs, the only link to its tmux window; `project` may be a workshop's name instead. */
+  /** Where the session runs; `project` may be a workshop's name instead. */
   dir?: string;
+  tmux?: TmuxPane;
   role?: string;
   parentId?: string;
   facts: SessionStateFacts;
@@ -260,6 +261,7 @@ export function buildVillage(board: Board, sources: Sources = NO_SOURCES): Villa
       dir: session.project,
       role: session.role,
       parentId: session.parentId,
+      tmux: session.tmux,
       facts: {
         ended: session.endedAt !== undefined,
         waitingForHuman: session.turnWait !== undefined || session.nativeWait !== undefined,
