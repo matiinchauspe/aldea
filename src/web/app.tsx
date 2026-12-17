@@ -1,7 +1,9 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import { BRAND, loadLang, saveLang, t, type Key, type Lang } from "../i18n";
+import { loadMuted, saveMuted } from "../model/alerts";
 import { countStates, stateOf } from "../model/states";
 import type { Apprentice } from "../model/village";
+import { useAlerts } from "./alerts/useAlerts";
 import { ActivityLog } from "./chrome/ActivityLog";
 import logo from "./logo.svg";
 import { KeyHints } from "./chrome/KeyHints";
@@ -56,6 +58,7 @@ export function App() {
   const [roofsOff, setRoofsOff] = useState(false);
   const [devHour, dev] = useReducer(devHourReducer, undefined, () => parseTime(window.location.search));
   const [scrubOpen, setScrubOpen] = useState(false);
+  const [muted, setMuted] = useState(() => loadMuted(storage()));
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -73,6 +76,12 @@ export function App() {
   const { phase } = sky;
   const counts = village ? countStates(village, new Date(now)) : undefined;
   const entries = useJournal(village, now);
+  useAlerts(village, plates, terminal.open?.apprenticeId, muted);
+
+  const toggleMuted = () => {
+    setMuted(!muted);
+    saveMuted(storage(), !muted);
+  };
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), CLOCK_MS);
@@ -191,6 +200,9 @@ export function App() {
         <button className="tool-button" title={t(lang, roofsOff ? "roofsOn" : "roofsOff")} aria-pressed={roofsOff} onClick={() => setRoofsOff((off) => !off)}>
           <span aria-hidden="true">⌂</span> <span className="tool-label">{t(lang, roofsOff ? "roofsOn" : "roofsOff")}</span> <kbd>R</kbd>
         </button>
+        <button className="tool-button" title={t(lang, muted ? "unmuteAlerts" : "muteAlerts")} aria-pressed={muted} onClick={toggleMuted}>
+          <span aria-hidden="true">{muted ? "🔇" : "🔊"}</span> <span className="tool-label">{t(lang, muted ? "alertsMuted" : "alertsOn")}</span>
+        </button>
         <div className="seg" role="group" aria-label={t(lang, "language")}>
           {(["en", "es"] as const).map((code) => (
             <button key={code} aria-pressed={lang === code} onClick={() => choose(code)}>
@@ -262,6 +274,7 @@ export function App() {
             color={selected ? colorOf(selected) : undefined}
             stateOf={(apprentice) => stateOf(apprentice, village, new Date(now))}
             apprentices={village.apprentices.filter((a) => a.place === "workshop" && a.project === selection.project)}
+            openApprentice={terminal.open?.apprenticeId}
             lang={lang}
             onSelectApprentice={openApprentice}
             onCreated={terminal.show}

@@ -25,8 +25,8 @@ describe("workshop plate badges", () => {
     const badges = badgesOf({
       tickets: 3,
       pulls: [
-        { number: 41, checks: "fail" },
-        { number: 3, checks: "pass" },
+        { number: 41, checks: "fail", draft: false },
+        { number: 3, checks: "pass", draft: false },
       ],
     });
     expect(badges.map((b) => b.text)).toEqual(["▤ 3", "PR #41 ✕", "PR #3 ✓"]);
@@ -35,8 +35,8 @@ describe("workshop plate badges", () => {
   test("pending checks wait with an hourglass, no checks show the bare number", () => {
     const badges = badgesOf({
       pulls: [
-        { number: 7, checks: "pending" },
-        { number: 8, checks: "none" },
+        { number: 7, checks: "pending", draft: false },
+        { number: 8, checks: "none", draft: false },
       ],
     });
     expect(badges.map((b) => b.text)).toEqual(["PR #7 ⏳", "PR #8"]);
@@ -49,7 +49,7 @@ describe("workshop plate badges", () => {
   });
 
   test("past two PRs the rest collapse into a count", () => {
-    const pulls = [5, 4, 3, 2].map((number) => ({ number, checks: "pass" as const }));
+    const pulls = [5, 4, 3, 2].map((number) => ({ number, checks: "pass" as const, draft: false }));
     expect(badgesOf({ pulls }).map((b) => b.text)).toEqual(["PR #5 ✓", "PR #4 ✓", "+2"]);
   });
 });

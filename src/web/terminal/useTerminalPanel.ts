@@ -17,7 +17,7 @@ export function useTerminalPanel() {
           return (await response.json()) as TerminalWindow[];
         }),
       );
-      setOpen({ ...linkFor(apprentice.dir ?? apprentice.project, own!, elsewhere!), title: apprentice.nameplate, apprenticeId: apprentice.id });
+      setOpen({ ...linkFor(apprentice.dir ?? apprentice.project, own!, elsewhere!, apprentice.tmux), title: apprentice.nameplate, apprenticeId: apprentice.id });
     } catch {
       // aldea's own server is unreachable; the village's connecting state already says so.
     }

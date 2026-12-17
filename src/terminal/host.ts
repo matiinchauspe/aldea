@@ -3,8 +3,9 @@ export interface TerminalWindow {
   id: string;
   name: string;
   command: string;
-  /** The window's current directory, the only thing that ties it to a Tenaza project today. */
+  /** The window's current directory, which ties it to a Tenaza session that reports no pane. */
   path: string;
+  tmux?: { socket: string; panes: string[] };
 }
 
 export interface TerminalViewer {
@@ -22,7 +23,10 @@ export interface ViewerEvents {
 export interface OpenWindow {
   name: string;
   cwd: string;
-  command: string;
+  /** Absent runs the host's default shell. */
+  command?: string;
+  /** A window already open under this name is returned as it is, so what runs in it survives. */
+  reuse?: boolean;
 }
 
 /** tmux is the only adapter in v1; Orca plugs in here later. */

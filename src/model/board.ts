@@ -1,3 +1,9 @@
+export interface TmuxPane {
+  pane: string;
+  /** The server's socket path: pane ids are only unique within one server. */
+  socket: string;
+}
+
 /** Tenaza's `GET /events` board payload, as far as aldea reads it. */
 export interface BoardSession {
   id: string;
@@ -15,6 +21,8 @@ export interface BoardSession {
   lastTool?: { name: string; ts: string };
   /** The last shell or MCP action: the only place a Bash command is visible. */
   lastSignal?: { kind: "shell" | "mcp"; tool: string; command?: string };
+  /** A subagent's is its parent's; a session outside tmux has none. */
+  tmux?: TmuxPane;
 }
 
 /** The board carries no state, so these two numbers are what turn its timestamps into one. */
@@ -50,6 +58,11 @@ function parseLastSignal(value: unknown): BoardSession["lastSignal"] {
   return { kind, tool, command: typeof command === "string" ? command : undefined };
 }
 
+function parseTmux(value: unknown): TmuxPane | undefined {
+  const { pane, socket } = (value ?? {}) as Record<string, unknown>;
+  return typeof pane === "string" && typeof socket === "string" ? { pane, socket } : undefined;
+}
+
 export function parseBoard(value: unknown): Board | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   const sessions = (value as { sessions?: unknown }).sessions;
@@ -72,6 +85,7 @@ export function parseBoard(value: unknown): Board | undefined {
       nativeWait: wait(s.nativeWait),
       lastTool: parseLastTool(s.lastTool),
       lastSignal: parseLastSignal(s.lastSignal),
+      tmux: parseTmux(s.tmux),
     });
   }
   return { sessions: kept, policy: parsePolicy((value as { policy?: unknown }).policy) };

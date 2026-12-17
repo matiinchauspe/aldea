@@ -26,6 +26,15 @@ tickets = "linear:RES"
     expect(result.sheet.get("reservee")).toEqual({ tickets: "linear:RES", forge: false });
   });
 
+  test("a workshop may say where its repo lives, as an absolute or home-relative path", () => {
+    const result = parseSheet(`[aldea]\npath = "/code/aldea"\n\n[tenaza]\npath = "~/code/tenaza"\n\n[rudy]\nrepo = "me/rudy"\n`);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.sheet.get("aldea")).toEqual({ path: "/code/aldea", forge: false });
+    expect(result.sheet.get("tenaza")).toEqual({ path: "~/code/tenaza", forge: false });
+    expect(result.sheet.get("rudy")).toEqual({ repo: "me/rudy", forge: false });
+  });
+
   test("an empty sheet is a valid sheet with no projects", () => {
     expect(parseSheet("")).toEqual({ ok: true, sheet: new Map() });
   });
@@ -54,6 +63,8 @@ repo =
     ['color = "blue"', 2, "color"],
     ['barrio = "norte"', 2, "barrio"],
     ["edificio = 3", 2, "edificio"],
+    ['path = "code/aldea"', 2, "path"],
+    ['path = ""', 2, "path"],
     ['colour = "#fff"', 2, "unknown key"],
   ])("a bad value (%s) is reported on its own line", (line, at, word) => {
     const result = parseSheet(`[a]\n${line}\n`);

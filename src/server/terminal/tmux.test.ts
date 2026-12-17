@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { realpathSync } from "node:fs";
 import { KEYS } from "../../terminal/keys";
 import type { TerminalHost, TerminalViewer } from "../../terminal/host";
 import { createTmuxHost } from "./tmux";
@@ -51,6 +52,42 @@ describe("tmux adapter", () => {
     const away = (await host.elsewhere()).map((w) => w.name);
     expect(away).toContain("away");
     expect((await host.elsewhere()).map((w) => w.id)).not.toContain(own.id);
+  });
+
+  test("a window names every pane in it and the server they are on, so a session's pane finds it", async () => {
+    const window = await host.open({ name: "split", cwd: "/tmp", command: "sleep 30" });
+    const added = tmux("split-window", "-d", "-t", window.id, "-c", "/", "-P", "-F", "#{pane_id}", "sleep 30");
+    const listed = (await host.windows()).find((w) => w.id === window.id);
+    expect(listed?.tmux?.socket).toBe(tmux("display-message", "-p", "#{socket_path}"));
+    expect(listed?.tmux?.panes).toEqual([...window.tmux!.panes, added]);
+    expect(listed?.path).toBe(window.path);
+    tmux("new-session", "-d", "-s", "panes-away", "-n", "far", "sleep 30");
+    tmux("new-session", "-d", "-t", "=panes-away", "-s", "panes-away-viewer");
+    const far = (await host.elsewhere()).find((w) => w.name === "far");
+    expect(far?.tmux?.panes).toHaveLength(1);
+  });
+
+  test("a reused window opens once: the second open finds it by name and leaves what runs there alone", async () => {
+    const first = await host.open({ name: "sh:keep", cwd: "/tmp", reuse: true });
+    const pid = () => tmux("display-message", "-p", "-t", first.id, "#{pane_pid}");
+    const before = pid();
+    const second = await host.open({ name: "sh:keep", cwd: "/", reuse: true });
+    expect(second.id).toBe(first.id);
+    expect(pid()).toBe(before);
+    expect((await host.windows()).filter((w) => w.name === "sh:keep")).toHaveLength(1);
+  });
+
+  test("two reused opens at once still make one window", async () => {
+    const [a, b] = await Promise.all([1, 2].map(() => host.open({ name: "sh:twice", cwd: "/tmp", reuse: true })));
+    expect(a!.id).toBe(b!.id);
+    expect((await host.windows()).filter((w) => w.name === "sh:twice")).toHaveLength(1);
+  });
+
+  test("a window opened without a command runs the default shell in its directory", async () => {
+    const window = await host.open({ name: "sh:plain", cwd: "/tmp", reuse: true });
+    const { viewer, seen } = await watch(host, window.id);
+    viewer.write("echo at-$(pwd -P)\r");
+    await until(() => seen().includes(`at-${realpathSync("/tmp")}`), "the shell to answer from its directory");
   });
 
   test("an unknown window is refused", async () => {

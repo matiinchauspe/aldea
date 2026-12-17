@@ -20,6 +20,7 @@ const { server } = startServer({
   development: process.env.NODE_ENV !== "production",
   world: { home, commitCount: process.env.ALDEA_COMMITS ? fileCommitCount(process.env.ALDEA_COMMITS) : ghCommitCount },
   apprentice: { workspace: process.env.ALDEA_WORKSPACE, claude: process.env.ALDEA_CLAUDE },
+  shell: { workspace: process.env.ALDEA_WORKSPACE },
   workshop: { workspace: process.env.ALDEA_WORKSPACE, linearKey: process.env.LINEAR_API_KEY, listPulls: ghPulls, pullActions: ghPullActions },
 });
 console.log(`Age of Agents on http://${server.hostname}:${server.port}, reading Tenaza at ${tenazaUrl} and the sheet in ${home}`);

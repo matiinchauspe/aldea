@@ -16,6 +16,10 @@ const en = {
   entryTipSub: "Click to go to the Town Square",
   roofsOff: "Roofs off",
   roofsOn: "Roofs on",
+  alertsOn: "Alerts on",
+  alertsMuted: "Alerts muted",
+  muteAlerts: "Mute alerts",
+  unmuteAlerts: "Turn alerts on",
   zoom: "Zoom",
   devTag: "DEV",
   devTime: "Time",
@@ -59,6 +63,9 @@ const en = {
   trainAgent: "Train agent",
   trainNoWorkspace: "Can't train: ALDEA_WORKSPACE is not set",
   trainNoTmux: "Can't train: tmux is not installed",
+  openShell: "Shell",
+  shellNoRepo: "Can't find this workshop's repo: set `path` on its table in talleres.toml",
+  shellTitle: "Shell · {name}",
   mergePr: "Merge",
   confirmMerge: "Confirm merge",
   cancel: "Cancel",
@@ -145,6 +152,10 @@ const es: Record<Key, string> = {
   entryTipSub: "Click para ir a la plaza",
   roofsOff: "Sin techos",
   roofsOn: "Con techos",
+  alertsOn: "Alertas activas",
+  alertsMuted: "Alertas silenciadas",
+  muteAlerts: "Silenciar alertas",
+  unmuteAlerts: "Activar alertas",
   zoom: "Zoom",
   devTag: "DEV",
   devTime: "Hora",
@@ -188,6 +199,9 @@ const es: Record<Key, string> = {
   trainAgent: "Entrenar agente",
   trainNoWorkspace: "No se puede entrenar: falta ALDEA_WORKSPACE",
   trainNoTmux: "No se puede entrenar: tmux no está instalado",
+  openShell: "Shell",
+  shellNoRepo: "No encuentro el repo de este taller: poné `path` en su tabla de talleres.toml",
+  shellTitle: "Shell · {name}",
   mergePr: "Mergear",
   confirmMerge: "Confirmar merge",
   cancel: "Cancelar",
@@ -267,7 +281,6 @@ export function parseLang(raw: string | null | undefined): Lang {
   return raw === "es" ? "es" : "en";
 }
 
-/** `storage` is injected because the browser may deny `localStorage`, and the choice must still apply. */
 export function loadLang(storage: Pick<Storage, "getItem"> | undefined): Lang {
   try {
     return parseLang(storage?.getItem(LANG_STORAGE_KEY));

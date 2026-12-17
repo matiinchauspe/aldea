@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Board } from "../model/board";
@@ -7,7 +7,7 @@ import { board } from "../model/fixtures";
 import { startServer, type ServerOptions, type VillageMessage } from "./server";
 import { fileCommitCount } from "./github";
 import { frameData, takeFrames } from "./tenaza";
-import type { TerminalHost, TerminalViewer, ViewerEvents } from "../terminal/host";
+import type { OpenWindow, TerminalHost, TerminalViewer, ViewerEvents } from "../terminal/host";
 import { resizeMessage } from "../terminal/protocol";
 
 const cleanup: (() => void)[] = [];
@@ -284,7 +284,7 @@ describe("terminal websocket", () => {
 
 describe("create apprentice", () => {
   function withHost(workspace: string | null = "/work/yunque") {
-    const opened: { name: string; cwd: string; command: string }[] = [];
+    const opened: OpenWindow[] = [];
     const host: TerminalHost = {
       ...fakeTerminals().host,
       open: async (window) => {
@@ -349,7 +349,7 @@ describe("train agent", () => {
     for (const n of ["01", "02", "03"]) writeFileSync(join(feature, `${n}-t.md`), `# ${n} — T${n}\n\n**Status:** open\n`);
     const home = tempHome();
     writeFileSync(join(home, "talleres.toml"), '[yunque]\ntickets = "artifacts:yunque"\n');
-    const opened: { name: string; cwd: string; command: string }[] = [];
+    const opened: OpenWindow[] = [];
     const terminals: TerminalHost = {
       ...fakeTerminals().host,
       open: async (window) => {
@@ -424,6 +424,90 @@ describe("train agent", () => {
     expect(await (await fetch(`${noTmux.base}/api/apprentice`)).json()).toEqual({ ready: false, reason: "tmux" });
     const bare = aldea(fakeTenaza());
     expect(await (await fetch(`http://127.0.0.1:${bare.port}/api/apprentice`)).json()).toEqual({ ready: false, reason: "tmux" });
+  });
+});
+
+describe("a workshop's shell", () => {
+  function withShells(sessions: Board["sessions"], sheet = "") {
+    const workspace = tempHome();
+    mkdirSync(join(workspace, "repos", "tenaza"), { recursive: true });
+    const home = tempHome();
+    writeFileSync(join(home, "talleres.toml"), sheet);
+    const opened: OpenWindow[] = [];
+    const terminals: TerminalHost = {
+      ...fakeTerminals().host,
+      open: async (window) => {
+        opened.push(window);
+        return { id: "@9", name: window.name, command: "zsh", path: window.cwd };
+      },
+    };
+    const running = startServer({
+      port: 0,
+      tenazaUrl: fakeTenaza({ sessions }),
+      page: new Response("page"),
+      retryMs: 20,
+      terminals,
+      world: { home },
+      shell: { workspace },
+    });
+    cleanup.push(running.stop);
+    const base = `http://127.0.0.1:${running.server.port}`;
+    const ready = async () => void (await nextMessage(await fetch(`${base}/api/village`)));
+    const where = async (project: string, headers: Record<string, string> = {}) => {
+      const response = await fetch(`${base}/api/shell?project=${encodeURIComponent(project)}`, { headers });
+      return { status: response.status, body: response.ok ? ((await response.json()) as { cwd?: string; reason?: string }) : undefined };
+    };
+    const open = (project: string, headers: Record<string, string> = {}) =>
+      fetch(`${base}/api/shell`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify({ project }) });
+    return { workspace, home, opened, ready, where, open };
+  }
+
+  test("says where each workshop's shell would open, rung by rung, and when it cannot tell", async () => {
+    const repo = mkdtempSync(join(tmpdir(), "aldea-repo-"));
+    cleanup.push(() => rmSync(repo, { recursive: true, force: true }));
+    Bun.spawnSync(["git", "init", "-q", repo]);
+    mkdirSync(join(repo, "src"));
+    const sheetPath = tempHome();
+    const { workspace, ready, where } = withShells(
+      [
+        { id: "t", project: "tenaza" },
+        { id: "y", project: "yunque" },
+        { id: "f", project: "fragua" },
+        { id: "r", project: repo },
+        { id: "a", project: "aldea" },
+      ],
+      `[aldea]\npath = "${sheetPath}"\n`,
+    );
+    await ready();
+    expect((await where("aldea")).body).toEqual({ cwd: sheetPath });
+    expect((await where(repo)).body).toEqual({ cwd: realpathSync(repo) });
+    expect((await where("tenaza")).body).toEqual({ cwd: join(workspace, "repos", "tenaza") });
+    expect((await where("yunque")).body).toEqual({ cwd: workspace });
+    expect((await where("fragua")).body).toEqual({ reason: "no-repo" });
+    expect((await where("nowhere")).status).toBe(404);
+  });
+
+  test("opens the shell by its name in the resolved directory, reusing a window already open", async () => {
+    const { workspace, opened, ready, open } = withShells([{ id: "t", project: "tenaza" }]);
+    await ready();
+    const response = await open("tenaza");
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as { window: { id: string } }).window.id).toBe("@9");
+    expect(opened).toEqual([{ name: "sh:tenaza", cwd: join(workspace, "repos", "tenaza"), reuse: true }]);
+  });
+
+  test("never opens a shell it cannot place, and guards its routes like the others", async () => {
+    const { opened, ready, open, where } = withShells([{ id: "f", project: "fragua" }]);
+    await ready();
+    const refused = await open("fragua");
+    expect(refused.status).toBe(409);
+    expect(((await refused.json()) as { reason: string }).reason).toBe("no-repo");
+    expect((await open("nowhere")).status).toBe(404);
+    expect((await open("fragua", { origin: "http://evil.example" })).status).toBe(403);
+    expect((await where("fragua", { origin: "http://evil.example" })).status).toBe(403);
+    expect(opened).toEqual([]);
+    const bare = aldea(fakeTenaza());
+    expect((await fetch(`http://127.0.0.1:${bare.port}/api/shell?project=yunque`)).status).toBe(404);
   });
 });
 
