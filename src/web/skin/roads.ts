@@ -286,11 +286,7 @@ interface Features {
   woods: { trails: [Pair, Pair][]; sites: Pair[] };
 }
 
-const featureCache = new WeakMap<Village, Features>();
-
-export function groundFeatures(village: Village): Features {
-  const cached = featureCache.get(village);
-  if (cached) return cached;
+export const groundFeatures = byLayout((village: Village): Features => {
   const net = roadsOf(village);
   const all = sitesOf(village);
   const fronts = all.filter((p) => p.kind === "forest").map(trailEnd);
@@ -301,46 +297,30 @@ export function groundFeatures(village: Village): Features {
   const sites: Pair[] = all.filter((p) => p.kind !== "forest").map((p) => [p.at.x, p.at.y]);
   for (const m of marketsFor(village.world)) sites.push([m.at.x, m.at.y]);
   const woods = { trails: net.grass.filter(inWoods).map(pair), sites: all.filter((p) => p.kind === "forest").map((p): Pair => [p.at.x, p.at.y]) };
-  const features = { roads, sites, woods };
-  featureCache.set(village, features);
-  return features;
-}
+  return { roads, sites, woods };
+});
 
 const AVENUE_POST_STEP = 7;
 const AVENUE_POST_OFFSET = 1.7;
 
-const postCache = new WeakMap<Village, Spot[]>();
-
-export function postsOf(village: Village): Spot[] {
-  let posts = postCache.get(village);
-  if (!posts) {
-    const strokes = strokesOf(village);
-    posts = rawPosts(village).filter((p) => strokes.every(([a, b, pad]) => pointGap(p, a, b) >= pad - 0.15));
-    postCache.set(village, posts);
-  }
-  return posts;
-}
+export const postsOf = byLayout((village: Village): Spot[] => {
+  const strokes = strokesOf(village);
+  return rawPosts(village).filter((p) => strokes.every(([a, b, pad]) => pointGap(p, a, b) >= pad - 0.15));
+});
 
 /** The prototype's (1.25, 0.2) sits on our wider avenue, so the corners between the roads are tried a little further out. */
 const SIGN_SPOTS: readonly Pair[] = [1.5, 1.75, 2].flatMap((s) => ([[1, 0.16], [0.16, 1], [-1, -0.16], [-0.16, -1]] as const).map(([x, y]): Pair => [x * s, y * s]));
 
-const signCache = new WeakMap<Village, Spot[]>();
-
-export function signpostsOf(village: Village): Spot[] {
-  let signs = signCache.get(village);
-  if (!signs) {
-    const strokes = strokesOf(village);
-    const posts = postsOf(village);
-    signs = roadsOf(village).crossings.flatMap((at) => {
-      const spot = SIGN_SPOTS.map(([dx, dy]) => ({ x: at.x + dx, y: at.y + dy })).find(
-        (p) => strokes.every(([a, b, pad]) => pointGap(p, a, b) >= pad + 0.2) && posts.every((q) => dist(p, q) >= 0.8),
-      );
-      return spot ? [spot] : [];
-    });
-    signCache.set(village, signs);
-  }
-  return signs;
-}
+export const signpostsOf = byLayout((village: Village): Spot[] => {
+  const strokes = strokesOf(village);
+  const posts = postsOf(village);
+  return roadsOf(village).crossings.flatMap((at) => {
+    const spot = SIGN_SPOTS.map(([dx, dy]) => ({ x: at.x + dx, y: at.y + dy })).find(
+      (p) => strokes.every(([a, b, pad]) => pointGap(p, a, b) >= pad + 0.2) && posts.every((q) => dist(p, q) >= 0.8),
+    );
+    return spot ? [spot] : [];
+  });
+});
 
 function pointGap(p: Spot, a: readonly [number, number], b: readonly [number, number]): number {
   const dx = b[0] - a[0];

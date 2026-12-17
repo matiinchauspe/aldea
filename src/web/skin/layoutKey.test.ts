@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { parseBoard } from "../../model/board";
 import { buildVillage, NO_SOURCES, type Village } from "../../model/village";
 import { layoutKey } from "./layoutKey";
-import { roadsOf } from "./roads";
+import { groundFeatures, postsOf, roadsOf, signpostsOf } from "./roads";
 import { routeOf } from "./sites";
 import { treesOf } from "./terrain";
 
@@ -22,6 +22,9 @@ describe("the layout key", () => {
     expect(treesOf(again)).toBe(treesOf(v));
     expect(roadsOf(again)).toBe(roadsOf(v));
     expect(routeOf(again)).toBe(routeOf(v));
+    expect(postsOf(again)).toBe(postsOf(v));
+    expect(signpostsOf(again)).toBe(signpostsOf(v));
+    expect(groundFeatures(again)).toBe(groundFeatures(v));
   });
 
   test("an extra site coming into use changes the key and re-plants the trees; a fixed site does not", () => {
