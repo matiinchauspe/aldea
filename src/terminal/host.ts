@@ -3,8 +3,9 @@ export interface TerminalWindow {
   id: string;
   name: string;
   command: string;
-  /** The window's current directory, the only thing that ties it to a Tenaza project today. */
+  /** The window's current directory, which ties it to a Tenaza session that reports no pane. */
   path: string;
+  tmux?: { socket: string; panes: string[] };
 }
 
 export interface TerminalViewer {

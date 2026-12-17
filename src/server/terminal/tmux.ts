@@ -6,16 +6,22 @@ export interface TmuxOptions {
   socket?: string;
 }
 
-const WINDOW_FORMAT = "#{window_id}\t#{window_name}\t#{pane_current_command}\t#{pane_current_path}";
+const PANE_FORMAT = "#{window_id}\t#{window_name}\t#{pane_active}\t#{pane_current_command}\t#{pane_current_path}\t#{pane_id}\t#{socket_path}";
 
+/**
+ * One line per pane, and once per session for a window grouped sessions share. A window shows its
+ * active pane's command and directory, as tmux's own window list does.
+ */
 function parseWindows(output: string): TerminalWindow[] {
-  return output
-    .split("\n")
-    .filter(Boolean)
-    .map((line) => {
-      const [id = "", name = "", command = "", path = ""] = line.split("\t");
-      return { id, name, command, path };
-    });
+  const windows = new Map<string, TerminalWindow & { tmux: { socket: string; panes: string[] } }>();
+  for (const line of output.split("\n").filter(Boolean)) {
+    const [id = "", name = "", active = "", command = "", path = "", pane = "", socket = ""] = line.split("\t");
+    const window = windows.get(id) ?? { id, name, command, path, tmux: { socket, panes: [] } };
+    if (!window.tmux.panes.includes(pane)) window.tmux.panes.push(pane);
+    if (active === "1") Object.assign(window, { command, path });
+    windows.set(id, window);
+  }
+  return [...windows.values()];
 }
 
 export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}): TerminalHost {
@@ -33,13 +39,13 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
   }
 
   const windows = async () => {
-    const listed = await run(["list-windows", "-t", `${exact}:`, "-F", WINDOW_FORMAT]);
+    const listed = await run(["list-panes", "-s", "-t", exact, "-F", PANE_FORMAT]);
     return listed.ok ? parseWindows(listed.out) : [];
   };
 
   // Viewer sessions share aldea's windows; the server-wide window id drops those duplicates.
   const elsewhere = async () => {
-    const [all, own] = await Promise.all([run(["list-windows", "-a", "-F", WINDOW_FORMAT]), windows()]);
+    const [all, own] = await Promise.all([run(["list-panes", "-a", "-F", PANE_FORMAT]), windows()]);
     if (!all.ok) return [];
     const owned = new Set(own.map((w) => w.id));
     return parseWindows(all.out).filter((w) => !owned.has(w.id));
@@ -53,8 +59,8 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
     async open({ name, cwd, command }: OpenWindow) {
       const exists = (await run(["has-session", "-t", exact])).ok;
       const created = exists
-        ? await run(["new-window", "-t", `${exact}:`, "-n", name, "-c", cwd, "-P", "-F", WINDOW_FORMAT, command])
-        : await run(["new-session", "-d", "-s", session, "-n", name, "-c", cwd, "-P", "-F", WINDOW_FORMAT, command]);
+        ? await run(["new-window", "-t", `${exact}:`, "-n", name, "-c", cwd, "-P", "-F", PANE_FORMAT, command])
+        : await run(["new-session", "-d", "-s", session, "-n", name, "-c", cwd, "-P", "-F", PANE_FORMAT, command]);
       const [window] = parseWindows(created.out);
       if (!created.ok || !window) throw new Error("tmux could not open the window");
       return window;

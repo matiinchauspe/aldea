@@ -53,6 +53,19 @@ describe("tmux adapter", () => {
     expect((await host.elsewhere()).map((w) => w.id)).not.toContain(own.id);
   });
 
+  test("a window names every pane in it and the server they are on, so a session's pane finds it", async () => {
+    const window = await host.open({ name: "split", cwd: "/tmp", command: "sleep 30" });
+    const added = tmux("split-window", "-d", "-t", window.id, "-c", "/", "-P", "-F", "#{pane_id}", "sleep 30");
+    const listed = (await host.windows()).find((w) => w.id === window.id);
+    expect(listed?.tmux?.socket).toBe(tmux("display-message", "-p", "#{socket_path}"));
+    expect(listed?.tmux?.panes).toEqual([...window.tmux!.panes, added]);
+    expect(listed?.path).toBe(window.path);
+    tmux("new-session", "-d", "-s", "panes-away", "-n", "far", "sleep 30");
+    tmux("new-session", "-d", "-t", "=panes-away", "-s", "panes-away-viewer");
+    const far = (await host.elsewhere()).find((w) => w.name === "far");
+    expect(far?.tmux?.panes).toHaveLength(1);
+  });
+
   test("an unknown window is refused", async () => {
     await expect(host.attach("@9999", { onData: () => {}, onExit: () => {} })).rejects.toThrow("no window");
   });
