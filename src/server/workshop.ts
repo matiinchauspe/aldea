@@ -10,6 +10,7 @@ import {
   type LastActivity,
   type NextTicket,
 } from "../model/notebook";
+import { batonFiles, handoffsDir } from "./handoffs";
 import { FRAGUA_LABEL, parsePulls, refusal, type Pull, type PullAction } from "../model/pulls";
 import type { Source } from "../model/source";
 import { nextTakeable, openTickets, parseArtifacts, type ArtifactFile, type Ticket } from "../model/tickets";
@@ -48,22 +49,16 @@ export interface WorkshopOptions {
 
 export type ActionResult = { ok: true } | { ok: false; status: 404 | 409 | 502 | 503; error: string };
 
-const BATON_FILE = /^handoff-[\w.-]+\.md$/;
-
 const unavailable = (error: unknown): { status: "unavailable"; reason: string } => ({
   status: "unavailable",
   reason: error instanceof Error ? error.message : String(error),
 });
 
 function readBatons(workspace: string): Baton[] {
-  const dir = join(workspace, ".yun", "handoffs");
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir)
-    .filter((file) => BATON_FILE.test(file))
-    .map((file) => {
-      const path = join(dir, file);
-      return parseBaton(file, readFileSync(path, "utf8"), statSync(path).mtimeMs);
-    });
+  return batonFiles(workspace).map((file) => {
+    const path = join(handoffsDir(workspace), file);
+    return parseBaton(file, readFileSync(path, "utf8"), statSync(path).mtimeMs);
+  });
 }
 
 function readArtifacts(workspace: string, folder: string): ArtifactFile[] {
@@ -241,12 +236,9 @@ export function createWorkshopService(options: WorkshopOptions) {
       return { pulls, tickets };
     },
 
-    /** The name is matched against the real listing, never joined into a path. */
     baton(file: string): string | undefined {
-      if (workspace === undefined || !BATON_FILE.test(file)) return undefined;
-      const dir = join(workspace, ".yun", "handoffs");
-      if (!existsSync(dir) || !readdirSync(dir).includes(file)) return undefined;
-      return readFileSync(join(dir, file), "utf8");
+      if (workspace === undefined || !batonFiles(workspace).includes(file)) return undefined;
+      return readFileSync(join(handoffsDir(workspace), file), "utf8");
     },
   };
   return service;
