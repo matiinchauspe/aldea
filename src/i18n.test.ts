@@ -35,6 +35,21 @@ describe("Age of Agents copy", () => {
     expect(t("en", "noTerminalElsewhere")).toContain("`aldea` session");
   });
 
+  test("the alerts toggle reads its state in both languages", () => {
+    expect([t("en", "alertsOn"), t("en", "alertsMuted"), t("en", "muteAlerts"), t("en", "unmuteAlerts")]).toEqual([
+      "Alerts on",
+      "Alerts muted",
+      "Mute alerts",
+      "Turn alerts on",
+    ]);
+    expect([t("es", "alertsOn"), t("es", "alertsMuted"), t("es", "muteAlerts"), t("es", "unmuteAlerts")]).toEqual([
+      "Alertas activas",
+      "Alertas silenciadas",
+      "Silenciar alertas",
+      "Activar alertas",
+    ]);
+  });
+
   test("names a tribe with its size", () => {
     expect(t("en", "tribeOf", { count: 4 })).toBe("tribe of 4");
     expect(t("es", "tribeOf", { count: 4 })).toBe("tribu de 4");

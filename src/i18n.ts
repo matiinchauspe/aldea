@@ -16,6 +16,10 @@ const en = {
   entryTipSub: "Click to go to the Town Square",
   roofsOff: "Roofs off",
   roofsOn: "Roofs on",
+  alertsOn: "Alerts on",
+  alertsMuted: "Alerts muted",
+  muteAlerts: "Mute alerts",
+  unmuteAlerts: "Turn alerts on",
   zoom: "Zoom",
   devTag: "DEV",
   devTime: "Time",
@@ -145,6 +149,10 @@ const es: Record<Key, string> = {
   entryTipSub: "Click para ir a la plaza",
   roofsOff: "Sin techos",
   roofsOn: "Con techos",
+  alertsOn: "Alertas activas",
+  alertsMuted: "Alertas silenciadas",
+  muteAlerts: "Silenciar alertas",
+  unmuteAlerts: "Activar alertas",
   zoom: "Zoom",
   devTag: "DEV",
   devTime: "Hora",
@@ -267,7 +275,6 @@ export function parseLang(raw: string | null | undefined): Lang {
   return raw === "es" ? "es" : "en";
 }
 
-/** `storage` is injected because the browser may deny `localStorage`, and the choice must still apply. */
 export function loadLang(storage: Pick<Storage, "getItem"> | undefined): Lang {
   try {
     return parseLang(storage?.getItem(LANG_STORAGE_KEY));
