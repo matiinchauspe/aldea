@@ -15,7 +15,7 @@ afterEach(() => {
   while (cleanup.length) cleanup.pop()!();
 });
 
-function fakeTenaza(frame: Board = board) {
+function fakeTenaza(frame: Board = board, ...more: Board[]) {
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -24,7 +24,7 @@ function fakeTenaza(frame: Board = board) {
       if (new URL(request.url).pathname !== "/events") return new Response("no", { status: 404 });
       const body = new ReadableStream({
         start(controller) {
-          controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ v: 1, ...frame })}\n\n`));
+          for (const f of [frame, ...more]) controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ v: 1, ...f })}\n\n`));
         },
       });
       return new Response(body, { headers: { "content-type": "text/event-stream" } });
@@ -70,6 +70,19 @@ describe("server", () => {
     if (message.status !== "up") return;
     expect(message.village.workshops.map((w) => w.name)).toEqual(["tenaza", "yunque"]);
     expect(message.village.apprentices).toHaveLength(5);
+  });
+
+  test("a reload keeps every apprentice's trade: the server holds it, not the page", async () => {
+    const at = (s: number) => new Date(Date.parse("2026-12-14T10:00:00Z") + s * 1000).toISOString();
+    const call = (s: number, name: string): Board => ({ sessions: [{ id: "a", project: "p", lastTool: { name, ts: at(s) } }] });
+    const frames = [...Array.from({ length: 20 }, (_, i) => call(i * 3, "Read")), call(60, "Edit")];
+    const server = aldea(fakeTenaza(...frames));
+    let message = await village(server);
+    while (message.status !== "up" || message.village.apprentices[0]?.activity !== "edit") message = await village(server);
+    for (const reload of [message, await village(server)]) {
+      if (reload.status !== "up") throw new Error("down");
+      expect(reload.village.apprentices[0]).toMatchObject({ activity: "edit", trade: "read" });
+    }
   });
 
   test("says Tenaza is down instead of an empty village when the daemon is unreachable", async () => {
@@ -306,14 +319,14 @@ describe("create apprentice", () => {
     expect(opened[0]!.command).toStartWith("'/stubs/claude' 'Your first shell command must be exactly: tenaza label project=yunque ticket=aldea-v1/10.");
   });
 
-  test("answers 403 to a foreign Origin, 405 to a GET, 404 for an unknown workshop, 400 for an unsafe word", async () => {
+  test("answers 403 to a foreign Origin, 405 to a PUT, 404 for an unknown workshop, 400 for an unsafe word", async () => {
     const { opened, ready, post, base } = withHost();
     await ready();
     expect((await post({ project: "yunque", ticket: "1" }, { origin: "http://evil.example" })).status).toBe(403);
-    expect((await fetch(`${base}/api/apprentice`)).status).toBe(405);
+    expect((await fetch(`${base}/api/apprentice`, { method: "PUT" })).status).toBe(405);
     expect((await post({ project: "nowhere", ticket: "1" })).status).toBe(404);
     expect((await post({ project: "yunque", ticket: "1; rm -rf ~" })).status).toBe(400);
-    expect((await post({ project: "yunque" })).status).toBe(400);
+    expect((await post({ project: "yunque", ticket: 7 })).status).toBe(400);
     expect(opened).toEqual([]);
   });
 
@@ -325,6 +338,92 @@ describe("create apprentice", () => {
     const response = await post({ project: "yunque", ticket: "1" });
     expect(response.status).toBe(503);
     expect(opened).toEqual([]);
+  });
+});
+
+describe("train agent", () => {
+  function withTickets(sessions: Board["sessions"], workspace: string | null = "init", host?: Partial<TerminalHost>) {
+    const root = tempHome();
+    const feature = join(root, ".yun", "artifacts", "yunque", "v1");
+    mkdirSync(feature, { recursive: true });
+    for (const n of ["01", "02", "03"]) writeFileSync(join(feature, `${n}-t.md`), `# ${n} — T${n}\n\n**Status:** open\n`);
+    const home = tempHome();
+    writeFileSync(join(home, "talleres.toml"), '[yunque]\ntickets = "artifacts:yunque"\n');
+    const opened: { name: string; cwd: string; command: string }[] = [];
+    const terminals: TerminalHost = {
+      ...fakeTerminals().host,
+      open: async (window) => {
+        opened.push(window);
+        return { id: `@${opened.length}`, name: window.name, command: "claude", path: window.cwd };
+      },
+      ...host,
+    };
+    const running = startServer({
+      port: 0,
+      tenazaUrl: fakeTenaza({ sessions }),
+      page: new Response("page"),
+      retryMs: 20,
+      terminals,
+      world: { home },
+      workshop: { workspace: root },
+      apprentice: { workspace: workspace === null ? undefined : root, claude: "/stubs/claude" },
+    });
+    cleanup.push(running.stop);
+    const base = `http://127.0.0.1:${running.server.port}`;
+    const ready = async () => void (await nextMessage(await fetch(`${base}/api/village`)));
+    const train = async () => {
+      const response = await fetch(`${base}/api/apprentice`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ project: "yunque" }) });
+      return { status: response.status, body: (await response.json()) as { ticket?: string; window?: { id: string }; error?: string } };
+    };
+    return { opened, ready, train, base };
+  }
+
+  test("takes the first open ticket no live agent holds, in the panel's order", async () => {
+    const { opened, ready, train } = withTickets([{ id: "a", project: "yunque", ticket: "v1/01" }]);
+    await ready();
+    const { status, body } = await train();
+    expect(status).toBe(200);
+    expect(body.ticket).toBe("v1/02");
+    expect(opened[0]!.command).toContain("tenaza label project=yunque ticket=v1/02.");
+  });
+
+  test("two trainings in a row take different tickets: a window still waiting holds its own", async () => {
+    const { opened, ready, train } = withTickets([{ id: "a", project: "yunque", ticket: "v1/01" }]);
+    await ready();
+    const [first, second] = await Promise.all([train(), train()]);
+    expect([first.body.ticket, second.body.ticket].sort()).toEqual(["v1/02", "v1/03"]);
+    expect(opened).toHaveLength(2);
+  });
+
+  test("with every open ticket held, the agent starts free, labelled with its project alone", async () => {
+    const held = ["v1/01", "v1/02", "v1/03"].map((ticket, i) => ({ id: `s${i}`, project: "yunque", ticket }));
+    const { opened, ready, train } = withTickets(held);
+    await ready();
+    const { status, body } = await train();
+    expect(status).toBe(200);
+    expect(body.ticket).toBeUndefined();
+    expect(opened[0]).toMatchObject({ name: "yunque" });
+    expect(opened[0]!.command).toContain("tenaza label project=yunque. Then wait for instructions");
+    expect(opened[0]!.command).not.toContain("ticket=");
+  });
+
+  test("a project with no ticket source starts a free agent too", async () => {
+    const { opened, ready, base } = withTickets([{ id: "a", project: "tenaza" }]);
+    await ready();
+    const response = await fetch(`${base}/api/apprentice`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ project: "tenaza" }) });
+    expect(response.status).toBe(200);
+    expect(opened[0]!.command).toContain("tenaza label project=tenaza. Then wait");
+  });
+
+  test("a GET says whether training can work, and why not", async () => {
+    const ok = withTickets([]);
+    expect(await (await fetch(`${ok.base}/api/apprentice`)).json()).toEqual({ ready: true });
+    const noWorkspace = withTickets([], null);
+    expect(await (await fetch(`${noWorkspace.base}/api/apprentice`)).json()).toEqual({ ready: false, reason: "workspace" });
+    const noTmux = withTickets([], "init", { available: async () => false });
+    expect(await (await fetch(`${noTmux.base}/api/apprentice`)).json()).toEqual({ ready: false, reason: "tmux" });
+    const bare = aldea(fakeTenaza());
+    expect(await (await fetch(`http://127.0.0.1:${bare.port}/api/apprentice`)).json()).toEqual({ ready: false, reason: "tmux" });
   });
 });
 

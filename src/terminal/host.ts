@@ -27,6 +27,8 @@ export interface OpenWindow {
 
 /** tmux is the only adapter in v1; Orca plugs in here later. */
 export interface TerminalHost {
+  /** Absent means the host cannot tell, and is taken as there. */
+  available?(): Promise<boolean>;
   windows(): Promise<TerminalWindow[]>;
   /** Windows the host runs outside aldea's own session, so a miss can say "not here" rather than "nowhere". */
   elsewhere(): Promise<TerminalWindow[]>;

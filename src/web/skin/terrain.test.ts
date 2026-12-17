@@ -37,7 +37,7 @@ describe("the forest", () => {
       expect(fields).toHaveLength(Math.min(8, 2 + Math.floor(n / 3)));
       for (const f of fields) expect(Math.min(...roads.map(([a, b]) => gap(f.x, f.y, a, b)))).toBeLessThan(11);
       for (const f of fields) for (const t of trees) expect(Math.hypot(t.x - f.x, t.y - f.y)).toBeGreaterThan(2);
-      const inland = (x: number, y: number) => Math.max(Math.abs(x), Math.abs(y)) < R - 9;
+      const inland = (x: number, y: number) => Math.max(Math.abs(x), Math.abs(y)) < R - 5;
       let far = 0;
       for (let x = -R + 1.5; x < R - 1.5; x += 1) for (let y = -R + 1.5; y < R - 1.5; y += 1) if (inland(x, y) && reach(x, y) > 8) far++;
       const farTrees = trees.filter((t) => inland(t.x, t.y) && reach(t.x, t.y) > 8).length;

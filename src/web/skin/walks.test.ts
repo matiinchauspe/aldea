@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Apprentice } from "../../model/village";
 import { FOUNTAIN_REACH } from "./plaza";
-import { advanceWalks, gaitAt, PLAZA_WAIT_MS, plazaSpot, pruneWalks, walkAt, walkHeading, WALK_SPEED, type Route, type Seen, type Spot, type WalkState } from "./walks";
+import { advanceWalks, gaitAt, HOLD, PLAZA_WAIT_MS, REST, plazaSpot, pruneWalks, walkAt, walkHeading, WALK_SPEED, type Route, type Seen, type Spot, type WalkState } from "./walks";
 
 const person = (id: string): Apprentice => ({ id, project: "p", place: "workshop", nameplate: id, facts: { ended: false, waitingForHuman: false } });
 const seen = (...ids: string[]) => new Map<string, Seen>(ids.map((id) => [id, { apprentice: person(id), color: "#fff", at: { x: 5, y: 6 }, dest: "stand" }]));
@@ -35,6 +35,18 @@ describe("apprentice walks", () => {
     expect(walkAt(walk, reach + PLAZA_WAIT_MS + 200).paused).toBe(false);
     expect(walkAt(walk, 100 + walk.duration).done).toBe(false);
     expect(walkAt(walk, 100 + walk.duration + PLAZA_WAIT_MS).done).toBe(true);
+  });
+
+  test("an agent trained at a workshop steps out of its door to its spot, never in through the gate", () => {
+    const first = advance(empty, seen("a"), 0);
+    const next = seen("a", "b");
+    const door = { x: 3, y: 4 };
+    next.set("b", { ...next.get("b")!, door });
+    const walk = advance(first, next, 100).walks.get("b")!;
+    expect(walk.path[0]).toEqual(door);
+    expect(walk.path.at(-1)).toEqual({ x: 5, y: 6 });
+    expect(walk.pause).toBeUndefined();
+    expect(walk.path).not.toContainEqual(GATE);
   });
 
   test("an arrival skirts the fountain, though the road graph meets at its centre", () => {
@@ -111,8 +123,42 @@ describe("apprentice walks", () => {
     expect(third.walks.get("a")!.path[0]).toEqual(halfway);
   });
 
+  describe("waiting and resting", () => {
+    const to = (dest: string, at: Spot) => new Map([["a", { apprentice: person("a"), color: "#fff", at, dest }]]);
+
+    test("a wait begun mid-walk stops the walk where it is, so the first frame of the wait is already still", () => {
+      const first = advance(empty, to("stand", { x: 0, y: 0 }), 0);
+      const going = advance(first, to("g.1#0", { x: 10, y: 0 }), 0);
+      const here = walkAt(going.walks.get("a")!, 1000).at;
+      expect(advance(going, to(HOLD, here), 1000).walks.has("a")).toBe(false);
+    });
+
+    test("a wait begun mid-trip, away from the spot the last village saw, is no walk either", () => {
+      const first = advance(empty, to("g.1#0", { x: 10, y: 0 }), 0);
+      expect(advance(first, to(HOLD, { x: 11.5, y: 0.8 }), 10).walks.size).toBe(0);
+    });
+
+    test("a wait that ends walks back to the spot from where it waited", () => {
+      const first = advance(empty, to(HOLD, { x: 11.5, y: 0.8 }), 0);
+      expect(advance(first, to("g.1#0", { x: 10, y: 0 }), 10).walks.get("a")!.path).toEqual([{ x: 11.5, y: 0.8 }, { x: 10, y: 0 }]);
+    });
+
+    test("a wait that ends on the spot it waited at takes up the work in place, with no walk", () => {
+      const first = advance(empty, to(HOLD, { x: 10, y: 0 }), 0);
+      expect(advance(first, to("g.1#0", { x: 10, y: 0 }), 10).walks.size).toBe(0);
+    });
+
+    test("a stalled apprentice walks the few steps to its tree empty-handed", () => {
+      const worker: Apprentice = { ...person("a"), work: { activity: "read", site: "s", n: 0 } };
+      const first = advance(empty, new Map([["a", { apprentice: worker, color: "#fff", at: { x: 10, y: 0 }, dest: "s#0" }]]), 0);
+      const walk = advance(first, new Map([["a", { apprentice: worker, color: "#fff", at: { x: 11, y: 1 }, dest: REST }]]), 10).walks.get("a")!;
+      expect(walk.path).toEqual([{ x: 10, y: 0 }, { x: 11, y: 1 }]);
+      expect(walk.trip).toBeUndefined();
+    });
+  });
+
   describe("trips", () => {
-    const worker = (activity: Apprentice["activity"]): Apprentice => ({ ...person("a"), activity });
+    const worker = (activity: NonNullable<Apprentice["activity"]>): Apprentice => ({ ...person("a"), work: { activity, site: "s", n: 0 } });
     const at = (apprentice: Apprentice, dest: string, spot: Spot) => new Map<string, Seen>([["a", { apprentice, color: "#fff", at: spot, dest }]]);
 
     test("going out to a gathering site the apprentice carries its tool, not a load", () => {

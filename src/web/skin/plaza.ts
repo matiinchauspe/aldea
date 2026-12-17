@@ -1,8 +1,8 @@
-import { MARKET } from "../../model/pockets";
 import { ellipse, fp, solid } from "./buildings";
 import { drawFigure } from "./figure";
 import { stall } from "./goods";
 import { iso, type Pt } from "./iso";
+import { OVEN, SELLER_AT, STALL, WELL_AT } from "./layout";
 import { lookOf } from "./look";
 import { poseOf } from "./pose";
 import type { Prop } from "./props";
@@ -10,12 +10,7 @@ import type { Prop } from "./props";
 type Ctx = CanvasRenderingContext2D;
 
 export const FOUNTAIN_REACH = 1.1;
-export const WELL_AT = { x: -2.0, y: -2.3 };
-/** The one spot near the Square clear of lanes, trails and plots, so it sits off the MARKET label. */
-export const STALL = { x: -1.8, y: 2.6, w: 1.2, d: 1.0 };
-/** Clear of roads, between the well and the stall. */
-export const OVEN = { x: -1.0, y: -4.0, w: 1.0, d: 0.8, H: 22 };
-export const SELLER_AT = { x: STALL.x - 0.55, y: STALL.y + STALL.d * 0.8 };
+export { OVEN, SELLER_AT, STALL, WELL_AT };
 
 function cylinder(ctx: Ctx, px: number, py: number, rx: number, ry: number, h: number, top: string, side: string) {
   ellipse(ctx, px, py, rx, ry, side);

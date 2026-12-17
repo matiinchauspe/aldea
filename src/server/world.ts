@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, watch, writeFileSync } from "node:
 import { join } from "node:path";
 import type { Board } from "../model/board";
 import { parseSheet, type Sheet, type SheetError } from "../model/sheet";
-import { assignSlots, buildVillage, rememberGathering, type SlotBook, type Sources, type Spawn, type Village } from "../model/village";
+import { assignSlots, buildVillage, rememberGathering, ticketsHeld, type SlotBook, type Sources, type Spawn, type Village } from "../model/village";
 import type { CommitCounter } from "./github";
 
 export type VillageMessage =
@@ -35,8 +35,9 @@ function readSlots(file: string): SlotBook {
     const raw = JSON.parse(readFileSync(file, "utf8")) as Record<string, { zone?: unknown; index?: unknown }>;
     const book: SlotBook = {};
     for (const [project, slot] of Object.entries(raw)) {
-      if ((slot.zone === "forge" || slot.zone === "ring") && Number.isInteger(slot.index)) {
-        book[project] = { zone: slot.zone, index: slot.index as number };
+      // A plots.json from before the scatter says "ring"; its indexes simply read onto the scatter.
+      if ((slot.zone === "forge" || slot.zone === "scatter" || slot.zone === "ring") && Number.isInteger(slot.index)) {
+        book[project] = { zone: slot.zone === "forge" ? "forge" : "scatter", index: slot.index as number };
       }
     }
     return book;
@@ -55,7 +56,7 @@ export function createWorld(options: WorldOptions) {
   let sheetError: SheetError | undefined;
   const now = options.now ?? Date.now;
   let spawns: { spawn: Spawn; at: number }[] = [];
-  let gathering: Pick<Sources, "activities" | "spots"> = {};
+  let gathering: Pick<Sources, "activities" | "spots" | "trades"> = {};
   let latest: { village: Village; board: Board; sheet: Sheet } | undefined;
 
   function loadSheet() {
@@ -146,6 +147,11 @@ export function createWorld(options: WorldOptions) {
       if (first) void refreshCommits();
     },
     liveIds: () => (board?.sessions ?? []).filter((s) => s.endedAt === undefined).map((s) => s.id),
+    ticketsHeld: () =>
+      ticketsHeld(
+        (board?.sessions ?? []).filter((s) => s.endedAt === undefined),
+        spawns.filter(({ at }) => now() - at < SPAWN_TTL_MS).map(({ spawn }) => spawn),
+      ),
     addSpawn(spawn: Spawn) {
       spawns.push({ spawn, at: now() });
       rebuild();

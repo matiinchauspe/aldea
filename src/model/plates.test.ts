@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { badgesOf, sourceLine, tagOf } from "./plates";
+import { badgesOf, sourceLine, tagOf, tribesOf } from "./plates";
 import type { Apprentice, Village } from "./village";
 
 const NO_LABEL = "no label yet…";
@@ -8,7 +8,7 @@ const village: Village = {
   apprentices: [],
   outskirts: { x: 0, y: 0 },
   policy: { stallMinutes: 10, contextThresholdTokens: 200_000 },
-  rings: 1,
+  world: 1,
 };
 
 const person = (over: Partial<Apprentice>): Apprentice => ({
@@ -89,5 +89,28 @@ describe("apprentice tag", () => {
   test("outside a workshop the project reads as the folder name", () => {
     const tag = tagOf(person({ place: "square", project: "/home/me/code/aldea" }), village, NO_LABEL);
     expect(tag.project).toBe("aldea");
+  });
+});
+
+describe("tribe", () => {
+  test("a workshop's tribe is every agent at it, whatever it is doing; the Outskirts and the Square join none", () => {
+    const v: Village = {
+      ...village,
+      workshops: [...village.workshops, { project: "reservee", name: "reservee", plot: { x: 9, y: 9 }, inForge: false, tier: "house" }],
+      apprentices: [
+        person({ id: "1" }),
+        person({ id: "2", project: "reservee" }),
+        person({ id: "3", project: "reservee", facts: { ended: false, waitingForHuman: true } }),
+        person({ id: "4", project: "reservee", place: "outskirts" }),
+        person({ id: "5", project: "reservee", place: "square" }),
+      ],
+    };
+    const tribes = tribesOf(v);
+    expect(tribes.get("reservee")).toBe(2);
+    expect(tribes.get("fragua")).toBe(1);
+  });
+
+  test("a workshop with no agents has no tribe", () => {
+    expect(tribesOf(village).get("fragua")).toBeUndefined();
   });
 });

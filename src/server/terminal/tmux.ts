@@ -46,6 +46,7 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
   };
 
   return {
+    available: async () => Bun.which("tmux") !== null,
     windows,
     elsewhere,
 

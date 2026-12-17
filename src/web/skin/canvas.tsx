@@ -5,14 +5,19 @@ import { clampCamera, fitCamera, framed, minZoom, openingCamera, panBy, zoomAt, 
 import { hourOf, lanternsLit, skyAt } from "./daylight";
 import { CloudLayer } from "./clouds";
 import { GroundBake } from "./ground";
-import { apprenticeSpots, destinationOf, footprintOf, grownRadius, islandBounds, islandRadius, rimPoint } from "./layout";
+import { apprenticeSpots, footprintOf, grownRadius, islandBounds, islandRadius, rimPoint } from "./layout";
 import { colorOf } from "./buildings";
+import { TRIBELESS } from "./colors";
 import { iso, type Pt } from "./iso";
-import { roadsOf } from "./roads";
-import { advanceWalks, pruneWalks, type Seen, type WalkState } from "./walks";
+import { ownerOf } from "./owner";
+import { destinationOf, routeOf } from "./sites";
+import { advanceWalks, pruneWalks, REST, walkAt, type Seen, type Spot, type WalkState } from "./walks";
+import { carriedAt } from "./carry";
+import { treesOf } from "./terrain";
 import { hovered, pick, reselect } from "./pick";
 import { easeOpen, opensFor } from "./roofs";
 import { stateOf } from "../../model/states";
+import type { SessionState } from "../../model/sessionstate";
 import { drawVillage, type Picks } from "./scene";
 import { levelUps, tiersOf } from "./levelup";
 import { AMBIENT_FPS, paceOf } from "./frames";
@@ -24,7 +29,7 @@ import type { Plates } from "../usePlates";
 import { hoveredAt, tipOf, type Hovered } from "./tooltip";
 import { HoverTip } from "../chrome/HoverTip";
 
-const EMPTY: Village = { workshops: [], apprentices: [], outskirts: { x: 0, y: 28 }, rings: 1 };
+const EMPTY: Village = { workshops: [], apprentices: [], outskirts: { x: 0, y: 28 }, world: 1 };
 
 const DRAG_PX = 4;
 
@@ -102,12 +107,13 @@ interface Live {
   hour: number | undefined;
   picks: Picks;
   frame: number;
-  /** The timer holding ambient-only frames to their slower pace. */
   ambient: ReturnType<typeof setTimeout> | undefined;
   /** Unset while no roof moves, so a roof that starts after an idle spell starts from rest. */
   eased: number | undefined;
   walking: WalkState;
   spots: Map<string, { x: number; y: number }>;
+  /** Kept across villages: a stall comes with the clock, not with a new village. */
+  states: Map<string, SessionState>;
   flight: Flight | undefined;
   reduced: boolean;
   shown: { radius: number; at: number } | undefined;
@@ -123,6 +129,36 @@ export function typing(target: EventTarget | null): boolean {
 
 const keyOf = (h: Hovered | undefined) =>
   h === undefined ? "" : h.kind === "apprentice" ? `a:${h.id}` : h.kind === "workshop" ? `w:${h.project}` : h.kind === "cluster" ? `c:${h.ids.join(",")}` : "camp";
+
+function settleApprentices(state: Live, village: Village, now: number) {
+  const spots = apprenticeSpots(village);
+  const workshops = new Map(village.workshops.map((w) => [w.project, w] as const));
+  const clock = new Date(now);
+  const seen = state.walking.seen;
+  let planted: readonly Spot[] | undefined;
+  const trees = () => (planted ??= treesOf(village));
+  const taken = village.apprentices.flatMap((a) => {
+    const was = seen?.get(a.id);
+    return was?.dest === REST && stateOf(a, village, clock) === "stalled" ? [was.at] : [];
+  });
+  const next = new Map<string, Seen>();
+  state.spots = new Map();
+  state.states = new Map();
+  for (const apprentice of village.apprentices) {
+    state.states.set(apprentice.id, stateOf(apprentice, village, clock));
+    const standing = spots.get(apprentice.id);
+    if (!standing) continue;
+    const workshop = workshops.get(apprentice.project);
+    const was = seen?.get(apprentice.id);
+    const walk = state.walking.walks.get(apprentice.id);
+    const here = walk && !walk.leaving ? walkAt(walk, now).at : (carriedAt(village, apprentice, apprentice.place === "workshop" ? workshop : undefined, now) ?? was?.at);
+    const { at, key } = destinationOf(village, apprentice, standing, clock, workshops, { was: was && { at: was.at, key: was.dest }, here, trees, taken });
+    state.spots.set(apprentice.id, at);
+    const door = apprentice.trained && ownerOf(village, apprentice)?.door;
+    next.set(apprentice.id, { apprentice, at, dest: key, color: workshop ? colorOf(workshop) : TRIBELESS, ...(door && { door }) });
+  }
+  state.walking = advanceWalks(state.walking, next, { x: 0, y: 0 }, rimPoint(village), now, routeOf(village));
+}
 
 export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, selected, selectedApprentice, onSelect, onSelectWorkshop, onSelectOutskirts, focus }: Props) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -150,6 +186,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
     eased: undefined,
     walking: { seen: undefined, walks: new Map() },
     spots: new Map(),
+    states: new Map(),
     flight: undefined,
     reduced: false,
     shown: undefined,
@@ -275,6 +312,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
       state.eased = easing ? now : undefined;
       const moving = easing || state.flight !== undefined || shown < target;
 
+      if (state.hasVillage && current.apprentices.some((a) => state.states.get(a.id) !== stateOf(a, current, new Date(now)))) settleApprentices(state, current, now);
       state.grown = levelUps(undefined, [], state.grown, now);
       state.walking = { ...state.walking, walks: state.reduced ? new Map() : pruneWalks(state.walking.walks, now) };
       const owned = [...new Set([state.hoverApprentice, state.selectedApprentice])].filter((id): id is string => id !== undefined);
@@ -313,9 +351,12 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
             unlabelled: t(state.lang, "noLabelYet"),
             grove: t(state.lang, "grove"),
             quarry: t(state.lang, "quarry"),
+            gold: t(state.lang, "gold"),
             lake: t(state.lang, "lake"),
+            hunting: t(state.lang, "hunting"),
             road: t(state.lang, "road"),
             noSource: t(state.lang, "noSource"),
+            tribeOf: (size) => t(state.lang, "tribeOf", { count: size }),
             tiers: { cabin: t(state.lang, "tierCabin"), house: t(state.lang, "tierHouse"), hall: t(state.lang, "tierHall") },
             counts: `${current.apprentices.length} ${t(state.lang, "apprentices")} · ${current.workshops.length} ${t(state.lang, "workshops")}`,
           },
@@ -406,20 +447,8 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
     state.village = village ?? EMPTY;
     state.hasVillage = village !== undefined;
     if (village) {
-      const spots = apprenticeSpots(village);
-      const workshops = new Map(village.workshops.map((w) => [w.project, w] as const));
       const now = Date.now();
-      const next = new Map<string, Seen>();
-      state.spots = new Map();
-      for (const apprentice of village.apprentices) {
-        const standing = spots.get(apprentice.id);
-        if (!standing) continue;
-        const workshop = workshops.get(apprentice.project);
-        const { at, key } = destinationOf(village, apprentice, standing, new Date(now), workshops);
-        state.spots.set(apprentice.id, at);
-        next.set(apprentice.id, { apprentice, at, dest: key, color: workshop ? colorOf(workshop) : "#8a8178" });
-      }
-      state.walking = advanceWalks(state.walking, next, { x: 0, y: 0 }, rimPoint(village), now, roadsOf(village).route);
+      settleApprentices(state, village, now);
       state.grown = levelUps(state.tiers, village.workshops, state.grown, now);
       state.tiers = tiersOf(village.workshops);
     }

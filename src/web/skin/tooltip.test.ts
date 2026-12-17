@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Board, BoardSession } from "../../model/board";
 import type { Sheet } from "../../model/sheet";
-import { buildVillage, type Village } from "../../model/village";
+import { buildVillage, rememberGathering, type Village } from "../../model/village";
 import type { Hits } from "./pick";
 import { campOutline } from "./props";
 import { hoveredAt, placeTip, tipOf } from "./tooltip";
@@ -54,6 +54,15 @@ describe("an apprentice's tooltip", () => {
     expect(tip.bar).toBeUndefined();
   });
 
+  test("shows the current tool's activity, which may differ from the trade", () => {
+    const at = (s: number) => new Date(NOW.getTime() + s * 1000).toISOString();
+    const reading = village([session("a", "reservee", { lastTool: { name: "Read", ts: at(0) } })], SHEET);
+    const board = { sessions: [session("a", "reservee", { lastTool: { name: "Edit", ts: at(3) } })], policy: POLICY } as Board;
+    const v = buildVillage(board, { sheet: SHEET, slots: {}, commits: {}, outside: new Set(), ...rememberGathering(reading) });
+    expect(v.apprentices[0]!.trade).toBe("read");
+    expect(tipOf({ kind: "apprentice", id: "a" }, v, "en", NOW)!.lines[0]!.text).toBe("reservee · editing code");
+  });
+
   test("an apprentice that has left has no tooltip", () => {
     expect(tipOf({ kind: "apprentice", id: "gone" }, village([]), "en", NOW)).toBeUndefined();
   });
@@ -66,6 +75,17 @@ describe("a workshop's tooltip", () => {
     expect(tip.title).toBe("Open reservee");
     expect(tip.lines.map((l) => l.text)).toEqual(["1,234 commits · Hall"]);
     expect(tipOf({ kind: "workshop", project: "reservee" }, v, "es", NOW)!.lines[0]!.text).toBe("1.234 commits · Salón");
+  });
+
+  test("names the tribe with its size first, counting only the agents at the workshop", () => {
+    const v = village(
+      [session("a", "reservee", { ticket: "RES-1" } as never), session("b", "reservee", { ticket: "RES-2" } as never), session("c", "tenaza", { ticket: "TEN-1" } as never)],
+      SHEET,
+      { "o/reservee": 1234, "o/tenaza": 80 },
+    );
+    expect(tipOf({ kind: "workshop", project: "reservee" }, v, "en", NOW)!.lines[0]!.text).toBe("tribe of 2 · 1,234 commits · Hall");
+    expect(tipOf({ kind: "workshop", project: "reservee" }, v, "es", NOW)!.lines[0]!.text).toBe("tribu de 2 · 1.234 commits · Salón");
+    expect(tipOf({ kind: "workshop", project: "tenaza" }, v, "en", NOW)!.lines[0]!.text).toBe("tribe of 1 · Station in The Forge · 80 commits");
   });
 
   test("a Forge station gets its own line, and a workshop with no repo gives only its tier", () => {

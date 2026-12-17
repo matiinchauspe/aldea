@@ -1,10 +1,11 @@
 import type { Board, BoardSession, Policy } from "./board";
 import { activityOf, type Activity } from "./activity";
 import { assignWork, type SpotBook, type Work } from "./gathering";
-import { doorOf } from "./pockets";
-import { FIRST_RING, RING_STEP, ringPlot, ringSlot, type Plot } from "./rings";
+import { doorOf, FORGE_DOOR, SITES_OF } from "./pockets";
+import { outskirtsAt, scatterPlot, scatterSlot, seedOf, type Plot } from "./scatter";
 import type { SessionStateFacts } from "./sessionstate";
 import type { Sheet } from "./sheet";
+import { recordCall, type TradeBook } from "./trade";
 
 export type Tier = "cabin" | "house" | "hall";
 
@@ -34,8 +35,12 @@ export interface Apprentice {
   parentId?: string;
   facts: SessionStateFacts;
   contextTokens?: number;
+  /** The current tool's activity, which the tooltip shows; where it works follows `trade`. */
   activity?: Activity;
+  trade?: Activity;
   work?: Work;
+  /** Aldea opened its window from this workshop, so it first walks out of the door rather than in from the gate. */
+  trained?: true;
 }
 
 export interface Village {
@@ -43,14 +48,14 @@ export interface Village {
   apprentices: Apprentice[];
   outskirts: Plot;
   policy?: Policy;
-  /** Rings of plots in use, at least one: the resource pockets reach one band beyond them. */
-  rings: number;
+  /** Bands of the scatter in use, at least one: the resource sites lie one band beyond them. */
+  world: number;
 }
 
 /** Where each project stands, kept between runs: a new project never moves an existing one. */
 export type SlotBook = Record<string, Slot>;
 export interface Slot {
-  zone: "forge" | "ring";
+  zone: "forge" | "scatter";
   index: number;
 }
 
@@ -64,14 +69,14 @@ export interface Sources {
   /** A tool the mapping does not name leaves the apprentice doing what it last showed. */
   activities?: Readonly<Record<string, Activity>>;
   spots?: Readonly<SpotBook>;
+  trades?: Readonly<TradeBook>;
 }
 
-/** One "+ Create apprentice" press, remembered until it expires. */
 export interface Spawn {
   /** Where the window opened: an unlabelled session reports this as its project. */
   dir: string;
   project: string;
-  ticket: string;
+  ticket?: string;
   /** Every live session when the window opened, so only a newcomer can be the one it started. */
   before: readonly string[];
 }
@@ -98,50 +103,51 @@ export function forgePlot(index: number): Plot {
   return { x: -7.7, y: -4.8 + index * 1.35 };
 }
 
-export { ringPlot, type Plot };
+export { scatterPlot, type Plot };
 
-export function rememberGathering(village: Village): Pick<Sources, "activities" | "spots"> {
+/**
+ * The call history behind each trade, kept off the Village itself: the village is streamed to every
+ * page, and the history would weigh more than the rest of it.
+ */
+const tradeBooks = new WeakMap<Village, TradeBook>();
+
+export function rememberGathering(village: Village): Pick<Sources, "activities" | "spots" | "trades"> {
   const activities: Record<string, Activity> = {};
   const spots: SpotBook = {};
   for (const a of village.apprentices) {
     if (a.activity) activities[a.id] = a.activity;
-    if (a.work) spots[a.id] = { site: a.work.site, n: a.work.n };
+    if (a.work) spots[a.id] = { site: a.work.site, n: a.work.n, ...(a.work.drop ? { drop: a.work.drop } : {}) };
   }
-  return { activities, spots };
+  return { activities, spots, trades: tradeBooks.get(village) ?? {} };
 }
 
 export function slotPlot(slot: Slot): Plot {
-  return slot.zone === "forge" ? forgePlot(slot.index) : ringPlot(slot.index);
+  return slot.zone === "forge" ? forgePlot(slot.index) : scatterPlot(slot.index);
 }
+
+/** Choosing among a few free plots by name scatters the village instead of filling it in index order. */
+const CHOICE = 3;
 
 /** In name order so board order never matters. */
 export function assignSlots(book: SlotBook, wanted: { project: string; forge: boolean }[]): SlotBook {
   const next: SlotBook = { ...book };
-  const taken = { forge: new Set<number>(), ring: new Set<number>() };
+  const taken = { forge: new Set<number>(), scatter: new Set<number>() };
   for (const slot of Object.values(next)) taken[slot.zone].add(slot.index);
-  const lowestFree = (zone: Slot["zone"]) => {
-    let index = 0;
-    while (taken[zone].has(index)) index++;
-    return index;
+  const lowestFree = (zone: Slot["zone"], count: number) => {
+    const free: number[] = [];
+    for (let index = 0; free.length < count; index++) if (!taken[zone].has(index)) free.push(index);
+    return free;
   };
   for (const { project, forge } of [...wanted].sort((a, b) => (a.project < b.project ? -1 : 1))) {
     if (Object.hasOwn(next, project)) continue;
-    const forgeIndex = lowestFree("forge");
-    const zone = forge && forgeIndex < FORGE_CAPACITY ? "forge" : "ring";
-    const index = zone === "forge" ? forgeIndex : lowestFree("ring");
+    const forgeIndex = lowestFree("forge", 1)[0]!;
+    const zone = forge && forgeIndex < FORGE_CAPACITY ? "forge" : "scatter";
+    const choices = lowestFree(zone, zone === "forge" ? 1 : CHOICE);
+    const index = choices[seedOf(project) % choices.length]!;
     next[project] = { zone, index };
     taken[zone].add(index);
   }
   return next;
-}
-
-/** Beyond the outermost ring in use, so growth pushes the Outskirts out rather than into a plot. */
-function outskirtsPlot(slots: SlotBook): Plot {
-  let outer = 0;
-  for (const slot of Object.values(slots)) if (slot.zone === "ring") outer = Math.max(outer, ringSlot(slot.index).ring);
-  const radius = FIRST_RING + outer * RING_STEP + 12;
-  const angle = (3 * Math.PI) / 4;
-  return { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius };
 }
 
 export function sheetKey(project: string, sheet: Sheet): string | undefined {
@@ -150,7 +156,7 @@ export function sheetKey(project: string, sheet: Sheet): string | undefined {
   return sheet.has(folder) ? folder : undefined;
 }
 
-export function waitingSpawns(live: BoardSession[], spawns: readonly Spawn[]): Spawn[] {
+function matchSpawns(live: BoardSession[], spawns: readonly Spawn[]): { waiting: Spawn[]; arrived: Set<string> } {
   const arrived = new Set<string>();
   const waiting: Spawn[] = [];
   for (const spawn of spawns) {
@@ -161,23 +167,37 @@ export function waitingSpawns(live: BoardSession[], spawns: readonly Spawn[]): S
     if (labelled) arrived.add(labelled.id);
     else waiting.push(spawn);
   }
-  return waiting;
+  return { waiting, arrived };
+}
+
+export function waitingSpawns(live: BoardSession[], spawns: readonly Spawn[]): Spawn[] {
+  return matchSpawns(live, spawns).waiting;
+}
+
+/** A window still waiting for its session counts, or two quick trainings would both take the same ticket. */
+export function ticketsHeld(live: BoardSession[], spawns: readonly Spawn[]): Set<string> {
+  const held = new Set(live.flatMap((s) => (s.ticket === undefined ? [] : [s.ticket])));
+  for (const spawn of waitingSpawns(live, spawns)) if (spawn.ticket !== undefined) held.add(spawn.ticket);
+  return held;
 }
 
 /**
  * Tenaza's board does not say which tmux window a session runs in, so a session that has not labelled
  * itself is matched to a spawn by directory and by being new. More newcomers than waiting spawns means
- * one of them is someone else's, and none of them is held: a guess would leave a stranger in the Square.
+ * one of them is someone else's, and none of them is held: a guess would leave a stranger in a workshop.
+ * A held session waits at the workshop its windows share; windows from different workshops leave it in the Square.
  */
-export function heldSessions(live: BoardSession[], spawns: readonly Spawn[]): Set<string> {
+export function heldSessions(live: BoardSession[], spawns: readonly Spawn[]): Map<string, string | undefined> {
   const waiting = waitingSpawns(live, spawns);
-  const held = new Set<string>();
+  const held = new Map<string, string | undefined>();
   for (const dir of new Set(waiting.map((spawn) => spawn.dir))) {
     const here = waiting.filter((spawn) => spawn.dir === dir);
     const known = new Set(here[0]!.before);
     for (const spawn of here) for (const id of [...known]) if (!spawn.before.includes(id)) known.delete(id);
+    const projects = new Set(here.map((spawn) => spawn.project));
+    const workshop = projects.size === 1 ? here[0]!.project : undefined;
     const newcomers = live.filter((s) => s.project === dir && s.ticket === undefined && !known.has(s.id));
-    if (newcomers.length <= here.length) for (const s of newcomers) held.add(s.id);
+    if (newcomers.length <= here.length) for (const s of newcomers) held.set(s.id, workshop);
   }
   return held;
 }
@@ -195,6 +215,7 @@ export function buildVillage(board: Board, sources: Sources = NO_SOURCES): Villa
   const live = board.sessions.filter((session) => session.endedAt === undefined);
 
   const held = heldSessions(live, sources.spawns ?? []);
+  const { arrived } = matchSpawns(live, sources.spawns ?? []);
   const home = new Map<string, { key: string; outskirts: boolean }>();
   for (const session of live) {
     if (held.has(session.id)) continue;
@@ -227,6 +248,12 @@ export function buildVillage(board: Board, sources: Sources = NO_SOURCES): Villa
     };
   });
 
+  const trades: TradeBook = {};
+  for (const session of live) {
+    const memory = recordCall(sources.trades?.[session.id], sessionActivity(session), session.lastTool?.ts);
+    if (memory) trades[session.id] = memory;
+  }
+
   const apprentices: Apprentice[] = live.map((session) => {
     const common = {
       id: session.id,
@@ -240,8 +267,14 @@ export function buildVillage(board: Board, sources: Sources = NO_SOURCES): Villa
       },
       contextTokens: session.contextTokens,
       activity: sessionActivity(session) ?? sources.activities?.[session.id],
+      trade: trades[session.id]?.trade,
     };
     if (held.has(session.id)) {
+      const workshop = held.get(session.id);
+      if (workshop !== undefined && keys.has(workshop)) {
+        const name = sheet.has(workshop) ? workshop : projectName(workshop);
+        return { ...common, project: workshop, place: "workshop" as const, nameplate: name, trained: true as const };
+      }
       return { ...common, project: session.project, place: "square" as const, nameplate: projectName(session.project) };
     }
     const { key, outskirts } = home.get(session.project)!;
@@ -252,24 +285,31 @@ export function buildVillage(board: Board, sources: Sources = NO_SOURCES): Villa
       place: outskirts ? ("outskirts" as const) : ("workshop" as const),
       ticket: session.ticket,
       nameplate: session.ticket ? `${session.ticket} · ${name}` : name,
+      ...(arrived.has(session.id) && { trained: true as const }),
     };
   });
   apprentices.sort((a, b) => a.id.localeCompare(b.id));
 
-  const rings = Math.max(1, 1 + Math.max(-1, ...Object.values(slots).filter((slot) => slot.zone === "ring").map((slot) => ringSlot(slot.index).ring)));
+  const world = Math.max(1, 1 + Math.max(-1, ...Object.values(slots).filter((slot) => slot.zone === "scatter").map((slot) => scatterSlot(slot.index).band)));
   const byProject = new Map(workshops.map((w) => [w.project, w] as const));
+  const outskirts = outskirtsAt(world);
   const work = assignWork(
     apprentices.flatMap((a) => {
+      if (!a.trade) return [];
+      if (a.place === "outskirts") return SITES_OF[a.trade] ? [{ id: a.id, project: a.project, activity: a.trade, door: outskirts }] : [];
       const workshop = a.place === "workshop" ? byProject.get(a.project) : undefined;
-      return workshop && a.activity ? [{ id: a.id, project: a.project, activity: a.activity, door: doorOf(workshop.plot) }] : [];
+      if (!workshop) return [];
+      return [{ id: a.id, project: a.project, activity: a.trade, door: workshop.inForge ? FORGE_DOOR : doorOf(workshop.plot) }];
     }),
     sources.spots ?? {},
-    rings,
+    world,
   );
   for (const a of apprentices) {
     const w = work.get(a.id);
     if (w) a.work = w;
   }
 
-  return { workshops, apprentices, outskirts: outskirtsPlot(slots), policy: board.policy, rings };
+  const village: Village = { workshops, apprentices, outskirts, policy: board.policy, world };
+  tradeBooks.set(village, trades);
+  return village;
 }

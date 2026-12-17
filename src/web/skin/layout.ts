@@ -1,8 +1,6 @@
-import type { Apprentice, Tier, Village, Workshop } from "../../model/village";
-import type { Work } from "../../model/gathering";
-import { overflowFor } from "../../model/pockets";
-import { bandRadius } from "../../model/rings";
-import { stateOf } from "../../model/states";
+import type { Tier, Village, Workshop } from "../../model/village";
+import { marketBox, marketsFor, sitesInUse } from "../../model/pockets";
+import { bandRadius } from "../../model/scatter";
 import { hash } from "./colors";
 import { iso, type Rect } from "./iso";
 
@@ -45,8 +43,6 @@ export function styleFor(workshop: Workshop): Style {
 export const TIER_SCALE: Record<Tier, number> = { cabin: 0.64, house: 0.82, hall: 1 };
 /** The roof shrinks less than the walls, so a Cabin's roof reads steep and a Hall's reads tall. */
 const ROOF_SCALE: Record<Tier, number> = { cabin: 0.72, house: 0.85, hall: 1 };
-/** A plot is sized for a Hall at this fraction of its style's footprint: any wider and a Hall brushes the lanes. */
-const PLOT_FIT = 0.92;
 
 export interface Footprint {
   /** `x`, `y`, `w`, `d` in tiles; `H`, `rh` in pixels. */
@@ -61,8 +57,8 @@ export interface Footprint {
 export function footprintOf(workshop: Workshop): Footprint {
   const style = styleFor(workshop);
   const k = TIER_SCALE[workshop.tier];
-  const w = style.w * k * PLOT_FIT;
-  const d = style.d * k * PLOT_FIT;
+  const w = style.w * k;
+  const d = style.d * k;
   return { x: workshop.plot.x - w / 2, y: workshop.plot.y - d / 2, w, d, H: style.H * k, rh: style.rh * ROOF_SCALE[workshop.tier] };
 }
 
@@ -76,24 +72,6 @@ export function standingSpot(workshop: Workshop, index: number): { x: number; y:
 export function scaffoldSpot(workshop: Workshop, n: number): { x: number; y: number } {
   const f = footprintOf(workshop);
   return { x: workshop.plot.x + f.w / 2 + 0.9 + Math.floor(n / 3) * 0.8, y: workshop.plot.y - f.d / 2 + 0.2 + (n % 3) * 0.8 };
-}
-
-export function workSpot(work: Work, workshop: Workshop | undefined): { x: number; y: number } | undefined {
-  if (work.at) return work.at;
-  return workshop ? scaffoldSpot(workshop, work.n) : undefined;
-}
-
-/** Tenaza's state wins over the tool: only a working apprentice is at its work. */
-export function destinationOf(
-  village: Village,
-  apprentice: Apprentice,
-  standing: { x: number; y: number },
-  now: Date,
-  workshops: ReadonlyMap<string, Workshop>,
-): { at: { x: number; y: number }; key: string } {
-  const work = apprentice.work && stateOf(apprentice, village, now) === "working" ? apprentice.work : undefined;
-  const at = work && workSpot(work, workshops.get(apprentice.project));
-  return at ? { at, key: `${work!.site}#${work!.n}` } : { at: standing, key: "stand" };
 }
 
 export function outskirtsSpot(at: { x: number; y: number }, index: number): { x: number; y: number } {
@@ -133,6 +111,11 @@ export function apprenticeSpots(village: Village): Map<string, { x: number; y: n
 }
 
 export const SQUARE_HALF = 2.5;
+export const WELL_AT = { x: -2.0, y: -2.3 };
+/** The one spot near the Square clear of paths, trails and plots. */
+export const STALL = { x: -1.8, y: 2.6, w: 1.2, d: 1.0 };
+export const OVEN = { x: -1.0, y: -4.0, w: 1.0, d: 0.8, H: 22 };
+export const SELLER_AT = { x: STALL.x - 0.55, y: STALL.y + STALL.d * 0.8 };
 export const FORGE_BODY: Footprint = { x: -10.2, y: -5.5, w: 5, d: 11, H: 58, rh: 34 };
 /** Body plus the cobbled front, which runs up to the Square. */
 export const FORGE_YARD = { x0: FORGE_BODY.x - 0.4, x1: FORGE_BODY.x + FORGE_BODY.w + 2.4, y0: FORGE_BODY.y - 0.4, y1: FORGE_BODY.y + FORGE_BODY.d + 0.4 };
@@ -170,12 +153,15 @@ export function leanToAt(count: number): { x: number; y: number } {
 export const OUTSKIRTS_HALF = 4;
 
 const ISLAND_MARGIN = 10;
+/** A site's shore, rock or trees past its centre; the woods round the sites are what the margin above is for. */
+const SITE_REACH = 3;
+const SITE_MARGIN = 2;
 const MIN_ISLAND = 22;
 const PLOT_HALF = 3;
 const SOIL_DEPTH = 34;
 const GATE_IN = 5;
 const RIM_IN = 2.5;
-const GATE_BEYOND_LANE = 2;
+const GATE_BEYOND = 2;
 
 const chebyshev = (p: { x: number; y: number }) => Math.max(Math.abs(p.x), Math.abs(p.y));
 
@@ -186,12 +172,13 @@ export function grownRadius(shown: number | undefined, target: number, seconds: 
 }
 
 export function islandRadius(village: Village): number {
-  const rings = village.rings ?? 0;
+  const world = village.world ?? 0;
   let reach = chebyshev(village.outskirts) + OUTSKIRTS_HALF;
   for (const w of village.workshops) reach = Math.max(reach, chebyshev(w.plot) + PLOT_HALF);
-  for (const kind of ["grove", "outcrop", "pond"] as const) reach = Math.max(reach, chebyshev(overflowFor(kind, rings).at));
-  const gate = (bandRadius(rings) + GATE_BEYOND_LANE) * Math.SQRT1_2 + GATE_IN;
-  return Math.max(MIN_ISLAND, Math.ceil(reach + ISLAND_MARGIN), Math.ceil(gate));
+  let sites = 0;
+  for (const site of sitesInUse(world, (village.apprentices ?? []).flatMap((a) => (a.work ? [a.work.site] : [])))) sites = Math.max(sites, chebyshev(site.at) + SITE_REACH);
+  const gate = (bandRadius(world) + GATE_BEYOND) * Math.SQRT1_2 + GATE_IN;
+  return Math.max(MIN_ISLAND, Math.ceil(reach + ISLAND_MARGIN), Math.ceil(sites + SITE_MARGIN), Math.ceil(gate));
 }
 
 export function islandBounds(radius: number): Rect {
@@ -264,6 +251,7 @@ export function keepClear(village: Village): { x0: number; y0: number; x1: numbe
   if (village.workshops.some((w) => w.inForge)) {
     boxes.push({ x0: FORGE_YARD.x0 - 1, y0: FORGE_YARD.y0 - 1, x1: FORGE_YARD.x1 + 1, y1: FORGE_YARD.y1 + 1 });
   }
+  for (const m of marketsFor(village.world)) boxes.push(marketBox(m, 1));
   const g = entrance(village);
   boxes.push({ x0: g.x - 4, y0: g.y - 4, x1: g.x + 4, y1: g.y + 4 });
   return boxes;

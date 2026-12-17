@@ -1,8 +1,9 @@
 import { useEffect, useReducer, useRef, useState } from "react";
-import { loadLang, saveLang, t, type Key, type Lang } from "../i18n";
+import { BRAND, loadLang, saveLang, t, type Key, type Lang } from "../i18n";
 import { countStates, stateOf } from "../model/states";
 import type { Apprentice } from "../model/village";
 import { ActivityLog } from "./chrome/ActivityLog";
+import logo from "./logo.svg";
 import { KeyHints } from "./chrome/KeyHints";
 import { ScrubBar } from "./chrome/ScrubBar";
 import "./chrome/overlay.css";
@@ -10,6 +11,8 @@ import { useJournal } from "./chrome/useJournal";
 import { colorOf } from "./skin/buildings";
 import { typing, VillageCanvas } from "./skin/canvas";
 import { WorkshopPanel } from "./workshop/WorkshopPanel";
+import { trainTarget } from "./workshop/train";
+import { useTrain } from "./workshop/useTrain";
 import type { Selection } from "./workshop/useWorkshop";
 import { hourOf, type Phase } from "./skin/daylight";
 import { devHourReducer, parseTime, skyView } from "./skin/devhour";
@@ -98,9 +101,16 @@ export function App() {
   };
   const step = useRef(() => {});
   step.current = () => dev({ kind: "step", real: hourOf(new Date()) });
+  const training = useTrain(selection?.project, terminal.show);
+  const trainKey = useRef((_event: KeyboardEvent) => {});
+  trainKey.current = (event) => {
+    const project = trainTarget({ key: event.key, repeat: event.repeat, typing: typing(event.target), selection, workshops: village?.workshops ?? [] });
+    if (project !== undefined) training.train(project);
+  };
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey || typing(event.target)) return;
+      trainKey.current(event);
       if (event.key === "t" || event.key === "T") step.current();
       if (event.key === "d" || event.key === "D") setScrubOpen((open) => !open);
       if (event.key === "n" || event.key === "N") jump.current();
@@ -125,10 +135,8 @@ export function App() {
     <div className="app">
       <header className="top">
         <span className="brand">
-          <span className="logo" aria-hidden="true">
-            ⚒
-          </span>
-          Aldea
+          <img className="logo" src={logo} alt="" />
+          <span className="brand-name">{BRAND}</span>
         </span>
         {village && (
           <div className="chips">
@@ -176,12 +184,12 @@ export function App() {
           {t(lang, PHASE_KEY[phase])}
         </span>
         {village && (
-          <button className="tool-button" onClick={() => setSelection({})}>
-            <span aria-hidden="true">⛺</span> {t(lang, "outskirtsPanel")}
+          <button className="tool-button" title={t(lang, "outskirtsPanel")} onClick={() => setSelection({})}>
+            <span aria-hidden="true">⛺</span> <span className="tool-label">{t(lang, "outskirtsPanel")}</span>
           </button>
         )}
-        <button className="tool-button" aria-pressed={roofsOff} onClick={() => setRoofsOff((off) => !off)}>
-          <span aria-hidden="true">⌂</span> {t(lang, roofsOff ? "roofsOn" : "roofsOff")} <kbd>R</kbd>
+        <button className="tool-button" title={t(lang, roofsOff ? "roofsOn" : "roofsOff")} aria-pressed={roofsOff} onClick={() => setRoofsOff((off) => !off)}>
+          <span aria-hidden="true">⌂</span> <span className="tool-label">{t(lang, roofsOff ? "roofsOn" : "roofsOff")}</span> <kbd>R</kbd>
         </button>
         <div className="seg" role="group" aria-label={t(lang, "language")}>
           {(["en", "es"] as const).map((code) => (
@@ -257,6 +265,7 @@ export function App() {
             lang={lang}
             onSelectApprentice={openApprentice}
             onCreated={terminal.show}
+            training={selection.project === undefined ? undefined : training}
             onClose={() => setSelection(undefined)}
           />
         )}

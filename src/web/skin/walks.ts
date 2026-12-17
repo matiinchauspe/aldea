@@ -37,7 +37,10 @@ function walkTo(path: Spot[], now: number): Pick<Walk, "path" | "start" | "durat
   return { path, start: now, duration: Math.max(MIN_WALK_MS, (lengthOf(path) / WALK_SPEED) * 1000) };
 }
 
-export function walkAt(walk: Walk, now: number): { at: Spot; done: boolean; paused: boolean } {
+/** What a track needs to place a body on it: a carry leg has no apprentice or destination. */
+export type Track = Pick<Walk, "path" | "start" | "duration" | "pause">;
+
+export function walkAt(walk: Track, now: number): { at: Spot; done: boolean; paused: boolean } {
   const { path, pause } = walk;
   const total = lengthOf(path);
   let elapsed = Math.max(0, now - walk.start);
@@ -113,6 +116,8 @@ export interface Seen {
   at: Spot;
   /** Keeps a spot that merely shifted from counting as a trip: only a change of destination walks. */
   dest: string;
+  /** A newcomer with a door was trained there, so it steps out of it instead of arriving through the gate. */
+  door?: Spot;
 }
 
 export interface WalkState {
@@ -128,7 +133,9 @@ function moved(was: Seen, now: Seen): boolean {
 
 export type Route = (from: Spot, to: Spot) => Spot[];
 
-const STAND = "stand";
+export const STAND = "stand";
+export const HOLD = "hold";
+export const REST = "rest";
 
 /**
  * A load rides the way back from a gathering site, and planks ride the way out to a scaffold. The
@@ -136,11 +143,12 @@ const STAND = "stand";
  * nothing yet.
  */
 function tripOf(was: Seen, now: Seen, arrived: boolean): Trip | undefined {
+  if (now.dest === REST) return undefined;
   if (now.dest !== STAND) {
-    const activity = now.apprentice.activity;
+    const activity = now.apprentice.work?.activity;
     return activity && { activity, loaded: activity === "edit" };
   }
-  const activity = was.apprentice.activity;
+  const activity = was.apprentice.work?.activity;
   if (was.dest === STAND || !activity) return undefined;
   return { activity, loaded: arrived && activity !== "edit" };
 }
@@ -159,13 +167,19 @@ export function advanceWalks(state: WalkState, next: Map<string, Seen>, square: 
     for (const [id, entry] of next) {
       const walk = walks.get(id);
       const was = state.seen.get(id);
-      if (!was) {
+      if (!was && entry.door) walks.set(id, { ...entry, ...walkTo(route(entry.door, entry.at), now), leaving: false });
+      else if (!was) {
         const { path, pause } = arrival(id, gate, square, entry.at, route);
         walks.set(id, { ...entry, ...walkTo(path, now), pause, leaving: false });
       }
       else if (moved(was, entry)) {
-        const arrived = !walk || walk.leaving || walkAt(walk, now).done;
-        walks.set(id, { ...entry, ...walkTo(route(here(id, was), entry.at), now), leaving: false, trip: tripOf(was, entry, arrived) });
+        const from = here(id, was);
+        // A wait must show on its first frame, and a walk would hold back the raised hand.
+        if (entry.dest === HOLD || Math.hypot(entry.at.x - from.x, entry.at.y - from.y) < 1e-3) walks.delete(id);
+        else {
+          const arrived = !walk || walk.leaving || walkAt(walk, now).done;
+          walks.set(id, { ...entry, ...walkTo(route(from, entry.at), now), leaving: false, trip: tripOf(was, entry, arrived) });
+        }
       }
       else if (walk) walks.set(id, { ...walk, path: [...walk.path.slice(0, -1), entry.at] });
     }
@@ -179,7 +193,7 @@ export function pruneWalks(walks: Map<string, Walk>, now: number): Map<string, W
 
 const LOOK_AHEAD_MS = 150;
 
-export function walkHeading(walk: Walk, now: number): Dir {
+export function walkHeading(walk: Track, now: number): Dir {
   const here = walkAt(walk, now).at;
   const ahead = walkAt(walk, now + LOOK_AHEAD_MS).at;
   let dx = ahead.x - here.x;
@@ -194,8 +208,8 @@ export function walkHeading(walk: Walk, now: number): Dir {
 }
 
 /** Tied to WALK_SPEED, so it matches the feet only on walks not stretched to MIN_WALK_MS. */
-export function gaitAt(walk: Walk, now: number): number {
+export function gaitAt(walk: Pick<Walk, "start">, now: number): number {
   return Math.max(0, (now - walk.start) / 1000) * WALK_SPEED * GAIT_PER_TILE;
 }
 
-const GAIT_PER_TILE = 3.4;
+export const GAIT_PER_TILE = 3.4;

@@ -24,7 +24,7 @@ function village(...apprentices: Apprentice[]): Village {
     workshops: [{ project: "yunque", name: "Yunque", plot: { x: 0, y: 0 }, inForge: true, tier: "hall" }],
     apprentices,
     outskirts: { x: 0, y: 28 },
-    rings: 1,
+    world: 1,
     policy: { stallMinutes: 10, contextThresholdTokens: 200_000 },
   };
 }

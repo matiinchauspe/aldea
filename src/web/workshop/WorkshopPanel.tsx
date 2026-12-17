@@ -8,6 +8,7 @@ import type { SessionState } from "../../model/sessionstate";
 import type { Apprentice, Tier } from "../../model/village";
 import type { WorkshopPayload } from "../../server/workshop";
 import type { TerminalWindow } from "../../terminal/host";
+import type { Training } from "./useTrain";
 import { useWorkshop, type Selection } from "./useWorkshop";
 
 export type Place = "workshop" | "station" | "camp";
@@ -23,6 +24,8 @@ interface Props {
   lang: Lang;
   onSelectApprentice(apprentice: Apprentice): void;
   onCreated(window: TerminalWindow, title: string): void;
+  /** Absent for the Outskirts, which train no one. */
+  training?: Training;
   onClose(): void;
 }
 
@@ -267,6 +270,30 @@ function TicketRow({
   );
 }
 
+const NOT_READY: Record<"workspace" | "tmux", Key> = { workspace: "trainNoWorkspace", tmux: "trainNoTmux" };
+
+function TrainButton({ project, training, lang }: { project: string; training: Training; lang: Lang }) {
+  const { readiness, busy, error, train } = training;
+  const why = readiness?.ready === false ? t(lang, NOT_READY[readiness.reason]) : undefined;
+  return (
+    <>
+      <button className="btn btn-gold" disabled={busy || readiness?.ready !== true} title={why} onClick={() => train(project)}>
+        {t(lang, "trainAgent")} <kbd>A</kbd>
+      </button>
+      {why && (
+        <p className="wp-train-why" role="status">
+          {why}
+        </p>
+      )}
+      {error && (
+        <p className="wp-unavailable wp-train-why" role="alert">
+          <b>{t(lang, "actionFailed")}</b> {error}
+        </p>
+      )}
+    </>
+  );
+}
+
 function initials(nameplate: string): string {
   return nameplate.replace(/^#/, "").slice(0, 3);
 }
@@ -309,7 +336,7 @@ function Panel({
   onSelectApprentice,
   onCreated,
   onChanged,
-}: Omit<Props, "selection" | "title" | "place" | "tier" | "onClose"> & { payload: WorkshopPayload; onChanged(): void }) {
+}: Omit<Props, "selection" | "title" | "place" | "tier" | "training" | "onClose"> & { payload: WorkshopPayload; onChanged(): void }) {
   const { notebook } = payload;
   return (
     <>
@@ -426,6 +453,7 @@ export function WorkshopPanel({
   lang,
   onSelectApprentice,
   onCreated,
+  training,
   onClose,
 }: Props) {
   const { state, refresh } = useWorkshop(selection);
@@ -439,8 +467,10 @@ export function WorkshopPanel({
         <div className="wp-place">
           {t(lang, PLACE_KEY[place])}
           {tier && ` · ${t(lang, TIER_KEY[tier])}`}
+          {place !== "camp" && apprentices.length > 0 && ` · ${t(lang, "tribeOf", { count: apprentices.length })}`}
         </div>
         <div className="wp-tools">
+          {training && selection.project !== undefined && <TrainButton project={selection.project} training={training} lang={lang} />}
           <button className="btn" onClick={refresh}>
             ↻ {t(lang, "refresh")}
           </button>

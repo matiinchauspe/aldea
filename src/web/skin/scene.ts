@@ -1,13 +1,18 @@
-import { badgesOf, sourceLine, tagOf } from "../../model/plates";
+import { BRAND } from "../../i18n";
+import { badgesOf, sourceLine, tagOf, tribesOf } from "../../model/plates";
 import type { SessionState } from "../../model/sessionstate";
 import { contextBarOf, stateOf } from "../../model/states";
 import type { Plates } from "../usePlates";
 import type { Apprentice, Tier, Village, Workshop } from "../../model/village";
+import { campsOf, siteCampProps, withCamps } from "./camps";
+import { carryFor, type Carry } from "./carry";
+import { drawLakeLife, mineMouth, siteProps } from "./siteprops";
+import { fireflySites, keepOffOf, piersOf, sitesOf, spotAt } from "./sites";
 import { ambientPlan, butterfliesOf, critterProps, drawBirds, drawButterflies, fireflyAt, pierProps, type Ambient } from "./ambient";
 import { buildingDepth, buildingHit, colorOf, drawBuilding, fp, screenGlows, solid, windowGlows, type Inside } from "./buildings";
 import { toScreen, type Camera, type Cover, type Size } from "./camera";
 import { CloudLayer, drawCloudBodies, drawCloudShadows } from "./clouds";
-import { noise } from "./colors";
+import { noise, TRIBELESS } from "./colors";
 import { dayGrade, lanternsLit, nightFinish, vignetteAt, type Grade, type Light } from "./daylight";
 import { DESKS, screenOf } from "./desks";
 import { drawForge, drawLeanTo, drawPlaque, FORGE_CHIMNEYS, forgeDepth, forgeGlows, forgeHits, hearthGlows, leanToDepth, plaqueAt, plaqueBox, plaqueDepth, stationGlows } from "./forge";
@@ -22,7 +27,6 @@ import {
   type Gate,
   islandBounds,
   islandRadius,
-  keepClear,
   leanToAt,
   styleFor,
   OUTSKIRTS_HALF,
@@ -30,24 +34,26 @@ import {
   apprenticeSpots,
 } from "./layout";
 import type { BuildingHit, PersonHit, Picked, PlateHit } from "./pick";
-import { MARKET, overflowFor, reachedPockets } from "../../model/pockets";
+import { marketsFor } from "../../model/pockets";
 import { centerOf } from "../../model/gathering";
-import { clusterPlates, placeOf, type PlateSpot } from "./clusters";
+import { clusterPlates, placeOf, type Clustered, type PlateSpot } from "./clusters";
 import { drawFarFigure, drawFigure } from "./figure";
 import { lookOf, phaseOf } from "./look";
 import { modeOf, poseOf, type Dir } from "./pose";
 import { arrange, RANK, type Box, type Plate } from "./declutter";
 import { edgeArrows, type Arrow, type Insets, type Target } from "./edge";
 import { clusterBox, drawArrow, drawCaption, drawCluster, drawTag, drawWorkshopPlate, NEEDS_YOU, tagBox, workshopBox, type WorkshopSign } from "./plates";
-import { campOutline, campProps, drawClearing, forgeProps, sceneryPlan, sceneryProp, yardProps, type Foot, type Prop, type Scenery } from "./props";
-import { groundFeatures, keepOffOf, postsOf, signpostsOf, type Spot } from "./roads";
+import { marketProps } from "./market";
+import { campOutline, campProps, drawClearing, forgeProps, sceneryProp, yardProps, type Foot, type Prop, type Scenery } from "./props";
+import { groundFeatures, postsOf, signpostsOf, type Spot } from "./roads";
+import { layoutKey } from "./layoutKey";
 import { OVEN, ovenMouth, plazaProps } from "./plaza";
 import { chimneyMouth, drawSmoke } from "./smoke";
 import { drawLevelUpLabel, drawScaffold } from "./levelup";
 import { drawShadows, type Caster } from "./shadows";
 import { drawOwnerLine, drawOwnerYard, ownerOf } from "./owner";
 import { drawSurface, type Viewport } from "./surface";
-import { paintGround, paintSoil } from "./terrain";
+import { paintGround, paintSoil, sceneryOf } from "./terrain";
 import { gaitAt, walkAt, walkHeading, type Walk } from "./walks";
 
 type Ctx = CanvasRenderingContext2D;
@@ -62,9 +68,12 @@ export interface Labels {
   counts: string;
   grove: string;
   quarry: string;
+  gold: string;
   lake: string;
+  hunting: string;
   road: string;
   noSource: string;
+  tribeOf: (size: number) => string;
   tiers: Record<Tier, string>;
 }
 
@@ -79,7 +88,6 @@ export interface SceneState {
   /** Settled by the canvas when the village arrived, so a state flip between messages never teleports an apprentice. */
   spots?: ReadonlyMap<string, Spot>;
   plates?: Plates;
-  /** Project to the ms its level-up beat started. */
   grown?: ReadonlyMap<string, number>;
   /** Wall-clock ms, shared by the state ladder and the pulse phase. */
   now?: number;
@@ -107,7 +115,6 @@ export interface Picks {
   buildings: BuildingHit[];
   arrows: Arrow[];
   plates: PlateHit[];
-  /** The welcome board's screen rect; absent off screen. */
   entrance?: Box;
   camp?: Pt[];
 }
@@ -258,7 +265,7 @@ function drawWelcomeBoard(ctx: Ctx, at: Pt, labels: Labels, scale: number, hover
   ctx.translate(at[0], at[1]);
   ctx.scale(scale, scale);
   ctx.font = "800 20px Georgia, system-ui, serif";
-  const tw = ctx.measureText("Aldea").width;
+  const tw = ctx.measureText(BRAND).width;
   ctx.font = "600 11px system-ui, sans-serif";
   const sw = ctx.measureText(labels.subtitle).width;
   const w = Math.max(tw + 34, sw + 24);
@@ -294,7 +301,7 @@ function drawWelcomeBoard(ctx: Ctx, at: Pt, labels: Labels, scale: number, hover
   ctx.textBaseline = "middle";
   ctx.fillStyle = SIGN_INK.title;
   ctx.font = "800 20px Georgia, system-ui, serif";
-  ctx.fillText("Aldea", 6, y + 18);
+  ctx.fillText(BRAND, 6, y + 18);
   ctx.fillStyle = "#2b2520";
   ctx.fillRect(-tw / 2 - 14, y + 15, 10, 4);
   ctx.fillRect(-tw / 2 - 12, y + 19, 6, 3);
@@ -332,8 +339,8 @@ function drawWelcomeBoard(ctx: Ctx, at: Pt, labels: Labels, scale: number, hover
 }
 
 const PULSE_MS = 1400;
-/** A standing figure's height in world pixels, so a tag sits just above the head. */
-const HEAD = 60;
+/** Tallest dwarf's height in world pixels, crown included. */
+const HEAD = 54;
 
 function facingOf(at: Pt, target: Pt | undefined, working: boolean): Dir {
   return working && target ? (target[0] >= at[0] ? "right" : "left") : "front";
@@ -345,22 +352,28 @@ interface Standing {
   color: string;
   state: SessionState;
   walk?: Walk;
+  carry?: Carry;
   /** Where the apprentice looks while it works: the pocket's centre or the scaffold's building. */
   target?: Pt;
 }
 
-function drawApprentice(ctx: Ctx, s: Standing, zoom: number, now: number, still: boolean) {
+function drawApprentice(ctx: Ctx, s: Standing, zoom: number, now: number, still: boolean, lamps?: number[]) {
   const at = iso(s.spot.x, s.spot.y);
   const { apprentice, walk, state } = s;
   const seconds = still ? 0 : now / 1000;
   const working = !walk && apprentice.work !== undefined && state === "working";
   const paused = walk !== undefined && walkAt(walk, now).paused;
-  const mode = paused ? { kind: "stand" as const } : modeOf({ state, walking: walk !== undefined, trip: walk?.trip, atWork: working ? apprentice.work!.activity : undefined });
+  const carry = !walk && s.carry?.phase !== "gather" ? s.carry : undefined;
+  const mining = working && !carry && /(^|\.)gold\./.test(apprentice.work!.site);
+  const mode = paused
+    ? { kind: "stand" as const }
+    : modeOf({ state, walking: walk !== undefined, trip: walk?.trip, atWork: working ? (mining ? "run" : apprentice.work!.activity) : undefined, carry: carry?.phase });
   const phase = phaseOf(apprentice.id);
-  const pose = poseOf(mode, seconds, walk ? gaitAt(walk, now) : 0, phase);
+  const pose = poseOf(mode, seconds, walk ? gaitAt(walk, now) : (carry?.gait ?? 0), phase);
   const look = lookOf(apprentice.id);
+  const pit = apprentice.work?.activity === "run" || apprentice.work?.activity === "git";
   if (zoom < LOD_ZOOM) {
-    drawFarFigure(ctx, at, look, s.color, pose);
+    drawFarFigure(ctx, at, look, s.color, pose, pit, lamps);
     return;
   }
   if (state === "waiting" && !walk) {
@@ -373,8 +386,8 @@ function drawApprentice(ctx: Ctx, s: Standing, zoom: number, now: number, still:
     ctx.stroke();
     ctx.globalAlpha = 1;
   }
-  const dir = walk && !paused ? walkHeading(walk, now) : facingOf(at, s.target, working);
-  drawFigure(ctx, at, { look, color: s.color, pose, dir, clock: seconds + phase * 10, target: s.target });
+  const dir = walk && !paused ? walkHeading(walk, now) : carry ? walkHeading(carry.track, now) : facingOf(at, s.target, working);
+  drawFigure(ctx, at, { look, color: s.color, pose, dir, clock: seconds + phase * 10, target: s.target, pit, glows: lamps });
 }
 
 function drawNight(ctx: Ctx, size: Size, light: Light) {
@@ -431,27 +444,24 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   const ambientMs = still ? 0 : now;
   const seconds = ambientMs / 1000;
   const frame = groundFrame(bounds);
-  const key = `${radius}|${village.rings}|${village.workshops.map((w) => `${w.plot.x.toFixed(2)},${w.plot.y.toFixed(2)},${w.tier},${w.building}`).join(";")}|${village.outskirts.x.toFixed(2)}`;
+  const key = layoutKey(village);
   if (scenery?.key !== key) {
-    const { roads, sites } = groundFeatures(village);
-    const plan = sceneryPlan(radius, keepClear(village), roads, sites, village.workshops.length);
+    const roads = groundFeatures(village).roads;
+    const plan = sceneryOf(village);
     const yards = village.workshops
       .filter((w) => !w.inForge)
       .map((w) => ({ ...footprintOf(w), hall: w.tier === "hall", grown: w.tier !== "cabin", key: w.plot.x * 1.7 + w.plot.y }));
-    const keepOff = keepOffOf(village);
+    const keepOff = withCamps(keepOffOf(village), village);
     const yardsByKey = new Map<string, Prop[]>();
     const ambientOf = (blocked: Foot[]) =>
       ambientPlan({
         blocked,
         radius,
         roads,
-        clear: keepClear(village),
         yards,
         burrows: plan.filter((s) => s.kind === "bush").map((s): Pt => [s.x, s.y]),
-        ponds: reachedPockets(village.rings, village.workshops.map((w) => w.plot)).filter((p) => p.kind === "pond"),
-        overflowPond: overflowFor("pond", village.rings),
-        pockets: reachedPockets(village.rings, village.workshops.map((w) => w.plot)).map((p): Pt => [p.at.x, p.at.y]),
-        overflows: (["grove", "outcrop", "pond"] as const).map((kind): Pt => [overflowFor(kind, village.rings).at.x, overflowFor(kind, village.rings).at.y]),
+        piers: piersOf(village),
+        ...fireflySites(village),
       });
     // Piers do not depend on the props, so planning them first lets the yards keep off them.
     const taken: Foot[] = plazaProps(0).flatMap((p) => (p.foot ? [p.foot] : []));
@@ -463,6 +473,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
         yardsByKey.set(yardKeyOf(w), props);
         return props.flatMap((p) => (p.foot ? [p.foot] : []));
       });
+    for (const p of marketProps(marketsFor(village.world), 0, () => true)) if (p.foot) blocked.push(p.foot);
     const ambient = ambientOf(blocked);
     scenery = { key, plan, ambient, keepOff, yards: yardsByKey, taken };
   }
@@ -491,6 +502,8 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   };
   const grounded = (p: Pt) => visible(p) && onGrown(p);
   drawCloudShadows(ctx, scenery.ambient.clouds, seconds, radius, light, lod, visible);
+  const worked = sitesOf(village);
+  if (!lod) drawLakeLife(ctx, worked.values(), seconds, light.night, visible);
 
   const lit = lanternsLit(light);
   const gate = gateOf(village);
@@ -513,6 +526,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   const forgeCrew = forgeMembers(village.workshops);
   const glows: { at: Pt; radius: number; haze?: false; alpha?: number; rgb?: string; squash?: number }[] = [];
   const screens: { at: Pt; rgb: string; k: number }[] = [];
+  const lamps: number[] = [];
   const asScreen = (p: Pt) => toScreen(camera, p, size);
   /** Keyed by project, or `FORGE_CROWD` for the plaque. */
   const crowdAt = new Map<string, number>();
@@ -521,6 +535,9 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     const n = crowdAt.get(key);
     return n ? `${name} · ${n}` : name;
   };
+  // The tribe already counts everyone a folded yard crowd would, so a workshop's plate shows only the tribe.
+  const tribes = tribesOf(village);
+  const tribed = (name: string, size: number | undefined) => (size ? `${name} · ${view.labels.tribeOf(size)}` : name);
   const clock = new Date(now);
   const rising: { text: string; at: Pt; age: number }[] = [];
   for (const workshop of village.workshops) {
@@ -547,7 +564,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
         const [ax, ay] = asScreen(iso(f.x + f.w + 0.25, f.y + f.d + 0.25));
         const facts = state.plates?.[workshop.project];
         const sign: WorkshopSign = {
-          name: titled(workshop.name, workshop.project),
+          name: tribed(workshop.name, tribes.get(workshop.project)),
           color: colorOf(workshop),
           badges: badgesOf(facts),
           source: facts && zoom >= DETAIL_ZOOM ? sourceLine(facts.source, view.labels.noSource) : undefined,
@@ -586,6 +603,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     items.push({ depth: buildingDepth(workshop) + 0.5, draw: () => drawSmoke(ctx, mouth, ambientMs, f.x * 0.37 + f.y * 0.11, crew > 0 ? 8 : 5, false, lit ? light.night : 0, 1 - light.night) });
   }
   plazaProps(ambientMs).forEach(stand);
+  marketProps(marketsFor(village.world), ambientMs, (m) => grounded(iso(m.at.x, m.at.y))).forEach(stand);
   if (!lod) {
     const mouth = ovenMouth();
     items.push({ depth: OVEN.x + OVEN.y + OVEN.d + 0.5, draw: () => drawSmoke(ctx, mouth, ambientMs, 0.43, 7, false, lit ? light.night : 0, 1 - light.night) });
@@ -638,19 +656,27 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     critterProps(scenery.ambient, seconds, grounded).forEach(stand);
     pierProps(scenery.ambient, grounded).forEach(stand);
   }
+  siteProps(worked.values(), visible, seconds).forEach(stand);
+  siteCampProps(campsOf(village).values(), visible).forEach(stand);
+  if (lit) for (const site of worked.values()) if (site.kind === "quarry" && visible(iso(site.at.x, site.at.y))) glows.push({ at: mineMouth(site), radius: 34 });
   scenery.plan.forEach((item, i) => {
     if (grounded(iso(item.x, item.y))) stand(sceneryProp(item, i));
   });
   if (grounded(iso(village.outskirts.x, village.outskirts.y))) campProps(village.outskirts, ambientMs).forEach(stand);
   const spots = apprenticeSpots(village);
-  const names = { square: view.labels.square, forge: view.labels.forge, outskirts: view.labels.outskirts, market: view.labels.market, grove: view.labels.grove, quarry: view.labels.quarry, lake: view.labels.lake, road: view.labels.road };
+  const names = { square: view.labels.square, forge: view.labels.forge, outskirts: view.labels.outskirts, market: view.labels.market, grove: view.labels.grove, quarry: view.labels.quarry, gold: view.labels.gold, lake: view.labels.lake, hunting: view.labels.hunting, road: view.labels.road };
   const plateSpots: PlateSpot[] = [];
   const folded = new Set<string>();
   const away: Target[] = [];
   const targetOf = (apprentice: Apprentice, workshop: Workshop | undefined): Pt | undefined => {
     const site = apprentice.work?.site;
     if (!site) return undefined;
-    const center = centerOf(site, village.rings);
+    const worksite = worked.get(site);
+    if (worksite) {
+      const { look } = spotAt(worksite, apprentice.work!.n);
+      return iso(look.x, look.y, worksite.kind === "quarry" ? 10 : 0);
+    }
+    const center = centerOf(site, village.world);
     if (center) return iso(center.x, center.y);
     if (!workshop) return undefined;
     const f = footprintOf(workshop);
@@ -672,14 +698,14 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     const working = !standing.walk && apprentice.work !== undefined && standing.state === "working";
     const where = placeOf({ apprentice, workshop, at: spot, walking: standing.walk !== undefined, site: working ? apprentice.work!.site : undefined }, names);
     if (!lod) casters.push({ kind: "blob", x: spot.x, y: spot.y, reach: 0.45, half: 3.5 });
-    plateSpots.push({ id: apprentice.id, place: where.key, label: where.label, waiting, x: p[0], y: p[1], color });
+    plateSpots.push({ id: apprentice.id, place: where.key, label: where.label, kind: where.kind, waiting, x: p[0], y: p[1], color });
     items.push({
       depth: spot.x + spot.y + 0.01,
       draw: () => {
-        drawApprentice(ctx, standing, zoom, now, still);
+        drawApprentice(ctx, standing, zoom, now, still, lit ? lamps : undefined);
         if (!pickable) return;
         const [sx, sy] = asScreen(p);
-        people.push({ apprentice, left: sx - 11 * zoom, right: sx + 11 * zoom, top: sy - 58 * zoom, bottom: sy + 4 * zoom });
+        people.push({ apprentice, left: sx - 14 * zoom, right: sx + 14 * zoom, top: sy - 52 * zoom, bottom: sy + 4 * zoom });
       },
       plate: () => {
         if (folded.has(apprentice.id)) return undefined;
@@ -699,13 +725,16 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     if (!spot) continue;
     const workshop: Workshop | undefined = apprentice.place === "workshop" ? workshops.get(apprentice.project) : undefined;
     const walk = state.walks?.get(apprentice.id);
+    const apprenticeState = stateOf(apprentice, village, clock);
+    const carry = still ? undefined : carryFor({ village, apprentice, workshop, working: apprenticeState === "working", walking: walk !== undefined, now });
     place(
       {
         apprentice,
-        spot: walk ? walkAt(walk, now).at : spot,
-        color: workshop ? colorOf(workshop) : "#8a8178",
-        state: stateOf(apprentice, village, clock),
+        spot: walk ? walkAt(walk, now).at : carry && carry.phase !== "gather" ? carry.at : spot,
+        color: workshop ? colorOf(workshop) : TRIBELESS,
+        state: apprenticeState,
         walk,
+        carry,
         target: targetOf(apprentice, workshop),
       },
       tagOf(apprentice, village, view.labels.unlabelled),
@@ -778,6 +807,16 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     // A lantern hazes from its ground pool only: hazing its head too washes the dense square out at close zoom.
     for (const { at, radius: r, haze, alpha, rgb, squash } of glows) spot(at, r, (alpha ?? 0.34) * n, rgb ?? "255,190,100", squash ?? 1, haze ?? true);
     for (const f of bugs) spot(iso(f.x, f.y, f.z), 12, 0.5 * f.k * n, "200,255,120");
+    for (let i = 0; i < lamps.length; i += 2) {
+      const sx = lamps[i]! / dpr;
+      const sy = lamps[i + 1]! / dpr;
+      const rr = 14 * zoom;
+      if (sx < -rr || sy < -rr || sx > size.width + rr || sy > size.height + rr) continue;
+      ctx.save();
+      ctx.translate(sx, sy);
+      fill(rr, 0.55 * n, "255,205,120");
+      ctx.restore();
+    }
     const { pool, head } = lamplight(n);
     for (const post of postsOf(village)) {
       spot(iso(post.x, post.y), pool.radius, pool.alpha, "255,170,90", pool.squash, true);
@@ -827,14 +866,15 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   };
   if (!lod) {
     caption(view.labels.square, iso(SQUARE_HALF - 0.2, SQUARE_HALF - 0.2), 6);
-    caption(view.labels.market, iso(MARKET.x, MARKET.y), -30);
+    for (const m of marketsFor(village.world)) caption(view.labels.market, iso(m.at.x, m.at.y), -62);
     caption(view.labels.outskirts, iso(village.outskirts.x, village.outskirts.y + OUTSKIRTS_HALF + 0.3), 12);
   }
   // A crowd in a workshop's yard or at its scaffold already has that workshop's plate: it becomes a count on it.
   const crowds = clusterPlates(plateSpots, zoom)
-    .flatMap((c) => (c.kind === "cluster" ? [c] : []))
-    .filter((crowd) => {
+    .flatMap((c) => (c.kind === "single" ? [] : [c]))
+    .filter((crowd): crowd is Extract<Clustered, { kind: "cluster" }> => {
       for (const id of crowd.ids) folded.add(id);
+      if (crowd.kind === "quiet") return false;
       const project = /^(?:yard|scaffold):(.*)$/.exec(crowd.place)?.[1];
       const key = crowd.place === "forge" || (project !== undefined && workshops.get(project)?.inForge) ? FORGE_CROWD : project;
       if (key === undefined || !plated.has(key)) return true;

@@ -49,6 +49,13 @@ export function roofColor(color: string): string {
   return hslHex((EARTH_HUE + offset / 7 + 360) % 360, 28, 32);
 }
 
+export const TRIBELESS = "#8a8178";
+
+/** Too dark and grey to tell tribes apart on a figure this small, so the cloth keeps only the hue. */
+export function tribeCloth(color: string): string {
+  return hslHex(hueOf(color), 62, 48);
+}
+
 export function parseHex(color: string): Rgb {
   const raw = color.replace("#", "");
   const full = raw.length === 3 ? [...raw].map((c) => c + c).join("") : raw;

@@ -1,12 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import type { Sheet } from "../../model/sheet";
-import { MARKET, overflowFor, pocketsFor } from "../../model/pockets";
+import { marketsFor } from "../../model/pockets";
 import { buildVillage, type Village } from "../../model/village";
 import { ambientPlan, butterfliesOf, drawButterflies, critterAt, fireflyAt, flockAt, nearRoad, type Ambient } from "./ambient";
 import type { Pt } from "./iso";
 import { footprintOf, islandRadius, keepClear } from "./layout";
 import { sceneryPlan } from "./props";
 import { roadsOf } from "./roads";
+import { allPockets, fireflySites, piersOf } from "./sites";
 
 function city(n: number, commits: number): Village {
   const sheet: Sheet = new Map();
@@ -27,21 +28,18 @@ function planOf(village: Village) {
   for (const line of [network.avenue, ...network.lanes]) {
     for (let i = 1; i < line.length; i++) roads.push([[line[i - 1]!.x, line[i - 1]!.y], [line[i]!.x, line[i]!.y]]);
   }
-  const sites: Pt[] = [...pocketsFor(village.rings), overflowFor("grove", village.rings), overflowFor("outcrop", village.rings), overflowFor("pond", village.rings)].map((p) => [p.at.x, p.at.y]);
-  sites.push([MARKET.x, MARKET.y]);
+  const sites: Pt[] = allPockets(village).map((p): Pt => [p.at.x, p.at.y]);
+  for (const m of marketsFor(village.world)) sites.push([m.at.x, m.at.y]);
   const clear = keepClear(village);
   const scenery = sceneryPlan(radius, clear, roads, sites, village.workshops.length);
   const yards = village.workshops.filter((w) => !w.inForge).map((w) => ({ ...footprintOf(w), hall: w.tier === "hall", grown: w.tier !== "cabin", key: w.plot.x * 1.7 + w.plot.y }));
   const input = {
     radius,
     roads,
-    clear,
     yards,
     burrows: scenery.filter((s) => s.kind === "bush").map((s): Pt => [s.x, s.y]),
-    ponds: pocketsFor(village.rings).filter((p) => p.kind === "pond"),
-    overflowPond: overflowFor("pond", village.rings),
-    pockets: pocketsFor(village.rings).map((p): Pt => [p.at.x, p.at.y]),
-    overflows: (["grove", "outcrop", "pond"] as const).map((kind): Pt => [overflowFor(kind, village.rings).at.x, overflowFor(kind, village.rings).at.y]),
+    piers: piersOf(village),
+    ...fireflySites(village),
   };
   return { input, plan: ambientPlan(input) };
 }
@@ -109,8 +107,9 @@ describe("the critters", () => {
 describe("the fireflies", () => {
   const { plan } = planOf(city(15, 300));
 
-  test("gather over every pocket and every overflow site", () => {
-    expect(plan.fireflies.length).toBe(pocketsFor(city(15, 300).rings).length * 5 + 3 * 6);
+  test("gather over every site, and in a bigger swarm over each new one", () => {
+    const { pockets, overflows } = fireflySites(city(15, 300));
+    expect(plan.fireflies.length).toBe(pockets.length * 5 + overflows.length * 6);
   });
 
   test("are the same on every call, so a reload keeps each one where the clock puts it", () => {
@@ -160,10 +159,9 @@ describe("the piers", () => {
     return bad;
   }
 
-  test("ponds have piers, and the overflow pond has the long one", () => {
+  test("lakes have piers", () => {
     const { plan } = planOf(city(15, 300));
     expect(plan.piers.length).toBeGreaterThan(0);
-    expect(plan.piers.some((p) => p.long)).toBe(true);
   });
 
   test("no pier lies over a plot or a road, at any village size", () => {

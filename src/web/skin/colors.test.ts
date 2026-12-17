@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { hslHex, roofColor } from "./colors";
+import { hslHex, roofColor, tribeCloth, workshopColor } from "./colors";
 
 const hslOf = (hex: string) => {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number];
@@ -35,5 +35,31 @@ describe("roofColor", () => {
     const [magenta, lime] = [roofColor("#e040fb"), roofColor("#9ccc3a")];
     expect(magenta).not.toBe(lime);
     expect(Math.abs(hslOf(magenta).h - hslOf(lime).h)).toBeGreaterThan(20);
+  });
+});
+
+describe("tribeCloth", () => {
+  const rgbOf = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+
+  test("keeps the project's hue, lifted to a cloth bright enough to read on a small figure", () => {
+    for (let h = 0; h < 360; h += 15) {
+      const own = hslOf(hslHex(h, 38, 36));
+      const cloth = hslOf(tribeCloth(hslHex(h, 38, 36)));
+      expect(Math.abs(((cloth.h - own.h + 540) % 360) - 180)).toBeLessThan(3);
+      expect(cloth.s).toBeGreaterThan(55);
+      expect(cloth.l).toBeGreaterThan(42);
+      expect(cloth.l).toBeLessThan(56);
+    }
+  });
+
+  test("two projects' tribes read apart further than the workshop colours they come from", () => {
+    const [a, b] = ["reservee", "tenaza"].map(workshopColor) as [string, string];
+    const distance = (x: string, y: string) => Math.hypot(...rgbOf(x).map((v, i) => v - rgbOf(y)[i]!));
+    expect(distance(tribeCloth(a), tribeCloth(b))).toBeGreaterThan(distance(a, b));
+    expect(distance(tribeCloth(a), tribeCloth(b))).toBeGreaterThan(90);
+  });
+
+  test("a colour the sheet sets is honoured the same way", () => {
+    expect(hslOf(tribeCloth("#3366cc")).h).toBeCloseTo(hslOf("#3366cc").h, 0);
   });
 });
