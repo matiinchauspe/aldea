@@ -9,7 +9,7 @@ export interface PlateFacts {
   tickets?: number;
   /** One entry per open ticket, true where it is AFK. */
   board?: boolean[];
-  pulls: { number: number; checks: ChecksState }[];
+  pulls: { number: number; checks: ChecksState; draft: boolean }[];
 }
 
 export type BadgeTone = "tickets" | "pass" | "fail" | "pending" | "none" | "more";

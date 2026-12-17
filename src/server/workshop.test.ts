@@ -88,7 +88,7 @@ describe("workshop panel data", () => {
       workspace: workspace(),
       listPulls: async () => [{ number: 9, url: "u", title: "t", statusCheckRollup: [] }],
     }).plates(snapshot('[yunque]\ntickets = "artifacts:yunque"\nrepo = "me/yunque"\n'));
-    expect(plates).toEqual({ yunque: { source: "artifacts:yunque", tickets: 1, board: [false], pulls: [{ number: 9, checks: "none" }] } });
+    expect(plates).toEqual({ yunque: { source: "artifacts:yunque", tickets: 1, board: [false], pulls: [{ number: 9, checks: "none", draft: false }] } });
   });
 
   test("a source that cannot answer leaves its part of the plate empty instead of zero", async () => {
