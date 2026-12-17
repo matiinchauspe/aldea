@@ -23,3 +23,17 @@ _Avoid_: notification, ping
 **Ready PR**:
 An open pull request that is not a draft and whose checks all pass, so the village lets you merge it.
 _Avoid_: green PR, mergeable PR
+
+## Work
+
+**Ticket**:
+A unit of work from a tracker: a Linear issue, a `.yun/artifacts` ticket or a GitHub issue. An agent takes it.
+_Avoid_: task, issue (for the general concept)
+
+**Baton**:
+The saved state of an unfinished session, a `.yun/handoffs` file shown under "Where you left off". An agent resumes it; it is never a ticket.
+_Avoid_: handoff, effort
+
+**Delegate**:
+To hand one ticket to a new agent: a claude window opens in the terminal panel, labelled with the project and the ticket, and the harness takes the ticket from there.
+_Avoid_: dispatch, create agent, train
