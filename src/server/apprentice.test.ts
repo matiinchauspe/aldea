@@ -1,8 +1,8 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { apprenticePrompt, createApprentices, freePrompt, launchCommand } from "./apprentice";
+import { apprenticePrompt, createApprentices, freePrompt, launchCommand, resumePrompt } from "./apprentice";
 import { createTmuxHost } from "./terminal/tmux";
 
 setDefaultTimeout(20_000);
@@ -32,6 +32,52 @@ describe("a free agent's prompt", () => {
     expect(prompt.startsWith("Your first shell command must be exactly: tenaza label project=yunque.")).toBe(true);
     expect(prompt).not.toContain("ticket=");
     expect(prompt).toMatch(/wait/i);
+  });
+});
+
+describe("a resume prompt", () => {
+  test("labels the project alone, names the baton file, and has the agent check it against git, report and wait", () => {
+    const prompt = resumePrompt("yunque", "handoff-yunque-x.md");
+    expect(prompt.startsWith("Your first shell command must be exactly: tenaza label project=yunque.")).toBe(true);
+    expect(prompt).not.toContain("ticket=");
+    expect(prompt).toContain(".yun/handoffs/handoff-yunque-x.md");
+    expect(prompt).toMatch(/against git/);
+    expect(prompt).toMatch(/report/i);
+    expect(prompt).toMatch(/wait for instructions/);
+  });
+});
+
+describe("resuming a baton", () => {
+  function withBaton() {
+    const workspace = join(dir, `resume-${Math.random().toString(36).slice(2)}`);
+    mkdirSync(join(workspace, ".yun", "handoffs"), { recursive: true });
+    writeFileSync(join(workspace, ".yun", "handoffs", "handoff-yunque-x.md"), "# Handoff\n");
+    writeFileSync(join(workspace, ".yun", "secret.md"), "not a baton\n");
+    const opened: { name: string; cwd: string; command: string }[] = [];
+    const host = { ...never, open: async (w: { name: string; cwd: string; command: string }) => (opened.push(w), { id: "@4", name: w.name, command: "claude", path: w.cwd }) };
+    return { apprentices: createApprentices(host, { workspace, claude: "/c" }), opened, workspace };
+  }
+
+  test("opens a window at the workspace root with the resume prompt, and its spawn carries no ticket", async () => {
+    const { apprentices, opened, workspace } = withBaton();
+    const result = await apprentices.resume("yunque", "handoff-yunque-x.md", ["old"]);
+    expect(result).toMatchObject({ ok: true, spawn: { dir: workspace, project: "yunque", before: ["old"] } });
+    expect(result.ok && "ticket" in result.spawn).toBe(false);
+    expect(opened).toEqual([{ name: "yunque", cwd: workspace, command: launchCommand("/c", resumePrompt("yunque", "handoff-yunque-x.md")) }]);
+  });
+
+  test("refuses a file outside the real listing of .yun/handoffs before anything opens", async () => {
+    const { apprentices, opened } = withBaton();
+    for (const file of ["handoff-missing.md", "../secret.md", "../../etc/passwd", "secret.md", "handoff-yunque-x.md; rm -rf ~", ""]) {
+      expect(await apprentices.resume("yunque", file, [])).toMatchObject({ ok: false, status: 404 });
+    }
+    expect(opened).toEqual([]);
+  });
+
+  test("refuses an unsafe project word and a missing workspace", async () => {
+    const { apprentices } = withBaton();
+    expect(await apprentices.resume("a b", "handoff-yunque-x.md", [])).toMatchObject({ ok: false, status: 400 });
+    expect(await createApprentices(never, {}).resume("yunque", "handoff-yunque-x.md", [])).toMatchObject({ ok: false, status: 503 });
   });
 });
 

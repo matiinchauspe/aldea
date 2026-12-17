@@ -375,7 +375,7 @@ describe("train agent", () => {
       const response = await fetch(`${base}/api/apprentice`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ project: "yunque" }) });
       return { status: response.status, body: (await response.json()) as { ticket?: string; window?: { id: string }; error?: string } };
     };
-    return { opened, ready, train, base };
+    return { opened, ready, train, base, root };
   }
 
   test("takes the first open ticket no live agent holds, in the panel's order", async () => {
@@ -413,6 +413,24 @@ describe("train agent", () => {
     const response = await fetch(`${base}/api/apprentice`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ project: "tenaza" }) });
     expect(response.status).toBe(200);
     expect(opened[0]!.command).toContain("tenaza label project=tenaza. Then wait");
+  });
+
+  test("resumes a baton with an agent labelled by its project alone, and refuses a file .yun/handoffs does not list", async () => {
+    const { opened, ready, base, root } = withTickets([]);
+    mkdirSync(join(root, ".yun", "handoffs"), { recursive: true });
+    writeFileSync(join(root, ".yun", "handoffs", "handoff-yunque-x.md"), "# Handoff\n");
+    await ready();
+    const post = (body: unknown) =>
+      fetch(`${base}/api/apprentice`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    expect((await post({ project: "yunque", baton: "../handoffs/handoff-yunque-x.md" })).status).toBe(404);
+    expect((await post({ project: "yunque", baton: "handoff-yunque-x.md", ticket: "v1/01" })).status).toBe(400);
+    expect((await post({ project: "yunque", baton: 7 })).status).toBe(400);
+    expect(opened).toEqual([]);
+    const response = await post({ project: "yunque", baton: "handoff-yunque-x.md" });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ window: { id: "@1", name: "yunque", command: "claude", path: root } });
+    expect(opened[0]!.command).toContain("tenaza label project=yunque. Then read the baton .yun/handoffs/handoff-yunque-x.md");
+    expect(opened[0]!.command).not.toContain("ticket=");
   });
 
   test("a GET says whether training can work, and why not", async () => {

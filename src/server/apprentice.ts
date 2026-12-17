@@ -1,5 +1,6 @@
 import type { TerminalHost, TerminalWindow } from "../terminal/host";
 import type { Spawn } from "../model/village";
+import { batonFiles } from "./handoffs";
 
 export interface ApprenticeOptions {
   /** The Yunque workspace root: the window opens there so claude loads the harness. */
@@ -10,7 +11,7 @@ export interface ApprenticeOptions {
 
 export type CreateResult =
   | { ok: true; window: TerminalWindow; spawn: Spawn }
-  | { ok: false; status: 400 | 502 | 503; error: string };
+  | { ok: false; status: 400 | 404 | 502 | 503; error: string };
 
 /** Asked before any press, so the button can say why it is off rather than fail when used. */
 export type Readiness = { ready: true } | { ready: false; reason: "workspace" | "tmux" };
@@ -27,6 +28,11 @@ export function freePrompt(project: string): string {
   return `Your first shell command must be exactly: tenaza label project=${project}. Then wait for instructions: do nothing else until you are told what to do.`;
 }
 
+/** A baton can be stale, so the agent reports against git and waits rather than run its next step. */
+export function resumePrompt(project: string, file: string): string {
+  return `Your first shell command must be exactly: tenaza label project=${project}. Then read the baton .yun/handoffs/${file}, the saved state of an unfinished session (it is not a ticket). Check its world-state against git, report where the work was left, and wait for instructions: do not start its next step until you are told to.`;
+}
+
 function quote(word: string): string {
   return `'${word.replaceAll("'", `'\\''`)}'`;
 }
@@ -37,29 +43,38 @@ export function launchCommand(claude: string, prompt: string): string {
 }
 
 export function createApprentices(terminals: TerminalHost, options: ApprenticeOptions) {
+  const { workspace, claude = "claude" } = options;
+
+  async function open(workspace: string, project: string, ticket: string | undefined, prompt: string, liveIds: string[]): Promise<CreateResult> {
+    try {
+      const window = await terminals.open({ name: ticket ?? project, cwd: workspace, command: launchCommand(claude, prompt) });
+      return { ok: true, window, spawn: { dir: workspace, project, ...(ticket !== undefined && { ticket }), before: liveIds } };
+    } catch (error) {
+      return { ok: false, status: 502, error: error instanceof Error ? error.message : String(error) };
+    }
+  }
+
   return {
     async readiness(): Promise<Readiness> {
-      if (options.workspace === undefined) return { ready: false, reason: "workspace" };
+      if (workspace === undefined) return { ready: false, reason: "workspace" };
       if (terminals.available && !(await terminals.available())) return { ready: false, reason: "tmux" };
       return { ready: true };
     },
 
     async create(project: string, ticket: string | undefined, liveIds: string[]): Promise<CreateResult> {
-      const { workspace, claude = "claude" } = options;
       if (workspace === undefined) return { ok: false, status: 503, error: "ALDEA_WORKSPACE is not set" };
       if (!WORD.test(project) || (ticket !== undefined && !WORD.test(ticket))) {
         return { ok: false, status: 400, error: "The project and ticket must each be one word, with no spaces or quotes" };
       }
-      try {
-        const window = await terminals.open({
-          name: ticket ?? project,
-          cwd: workspace,
-          command: launchCommand(claude, ticket === undefined ? freePrompt(project) : apprenticePrompt(project, ticket)),
-        });
-        return { ok: true, window, spawn: { dir: workspace, project, ...(ticket !== undefined && { ticket }), before: liveIds } };
-      } catch (error) {
-        return { ok: false, status: 502, error: error instanceof Error ? error.message : String(error) };
-      }
+      const prompt = ticket === undefined ? freePrompt(project) : apprenticePrompt(project, ticket);
+      return open(workspace, project, ticket, prompt, liveIds);
+    },
+
+    async resume(project: string, file: string, liveIds: string[]): Promise<CreateResult> {
+      if (workspace === undefined) return { ok: false, status: 503, error: "ALDEA_WORKSPACE is not set" };
+      if (!WORD.test(project)) return { ok: false, status: 400, error: "The project must be one word, with no spaces or quotes" };
+      if (!batonFiles(workspace).includes(file)) return { ok: false, status: 404, error: "No such baton" };
+      return open(workspace, project, undefined, resumePrompt(project, file), liveIds);
     },
   };
 }

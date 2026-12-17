@@ -69,6 +69,11 @@ export function startServer(options: ServerOptions) {
   }
   // Choosing a ticket and recording its spawn must not interleave, or two presses take the same ticket.
   let training: Promise<unknown> = Promise.resolve();
+  function serial<T>(job: () => Promise<T>): Promise<T> {
+    const run = training.then(job);
+    training = run.catch(() => {});
+    return run;
+  }
   void watchBoard(
     options.tenazaUrl,
     {
@@ -120,19 +125,29 @@ export function startServer(options: ServerOptions) {
         const snapshot = world.snapshot();
         if (!snapshot) return Response.json({ error: "Tenaza is down" }, { status: 503 });
         const body = (await request.json().catch(() => undefined)) as Record<string, unknown> | undefined;
-        const { project, ticket } = body ?? {};
-        if (typeof project !== "string" || (ticket !== undefined && typeof ticket !== "string"))
-          return Response.json({ error: "Expected a project, and a ticket or none" }, { status: 400 });
+        const { project, ticket, baton } = body ?? {};
+        if (
+          typeof project !== "string" ||
+          (ticket !== undefined && typeof ticket !== "string") ||
+          (baton !== undefined && (typeof baton !== "string" || ticket !== undefined))
+        )
+          return Response.json({ error: "Expected a project, and a ticket, a baton or neither" }, { status: 400 });
         if (!snapshot.village.workshops.some((w) => w.project === project))
           return Response.json({ error: "No such workshop" }, { status: 404 });
-        const run = training.then(async () => {
+        if (baton !== undefined) {
+          const created = await serial(async () => {
+            const created = await apprentices.resume(project, baton, world.liveIds());
+            if (created.ok) world.addSpawn(created.spawn);
+            return created;
+          });
+          return created.ok ? Response.json({ window: created.window }) : Response.json({ error: created.error }, { status: created.status });
+        }
+        const { created, chosen } = await serial(async () => {
           const chosen = ticket ?? (await firstFreeTicket(snapshot, project));
           const created = await apprentices.create(project, chosen, world.liveIds());
           if (created.ok) world.addSpawn(created.spawn);
           return { created, chosen };
         });
-        training = run.catch(() => {});
-        const { created, chosen } = await run;
         if (!created.ok) return Response.json({ error: created.error }, { status: created.status });
         return Response.json({ window: created.window, ...(chosen !== undefined && { ticket: chosen }) });
       },
