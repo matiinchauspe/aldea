@@ -3,7 +3,7 @@ import { t, type Key, type Lang } from "../../i18n";
 import type { Effort } from "../../model/notebook";
 import { refusal, type ChecksState, type Pull, type PullAction } from "../../model/pulls";
 import type { Source } from "../../model/source";
-import type { Ticket } from "../../model/tickets";
+import { ticketCount, type Ticket, type TicketSource } from "../../model/tickets";
 import type { SessionState } from "../../model/sessionstate";
 import type { Apprentice, Tier } from "../../model/village";
 import type { WorkshopPayload } from "../../server/workshop";
@@ -76,6 +76,11 @@ function countOf<T>(source: Source<T[]>): number | undefined {
   return source.status === "ok" ? source.items.length : undefined;
 }
 
+const SOURCE_KEY: Record<TicketSource, Key> = { artifacts: "sourceArtifacts", linear: "sourceLinear", github: "sourceGithub" };
+
+/** `no-repo` is the one reason the server sends as a code, so it reads in the viewer's language. */
+const why = (lang: Lang, reason: string) => (reason === "no-repo" ? t(lang, "shellNoRepo") : reason);
+
 function Unavailable({ lang, reason }: { lang: Lang; reason: string }) {
   return (
     <p className="wp-unavailable" role="status">
@@ -96,19 +101,52 @@ function Body<T>({
   empty: string;
   children(items: T): ReactNode;
 }) {
-  if (source.status === "unavailable") return <Unavailable lang={lang} reason={source.reason} />;
+  if (source.status === "unavailable") return <Unavailable lang={lang} reason={why(lang, source.reason)} />;
   if (source.status === "none") return <p className="wp-empty">{empty}</p>;
   return <>{children(source.items)}</>;
 }
 
-function Baton({ effort, lang }: { effort: Effort; lang: Lang }) {
+function Baton({
+  effort,
+  project,
+  lang,
+  onCreated,
+}: {
+  effort: Effort;
+  /** Absent in the Outskirts: a resumed agent is labelled with a project, and those batons have none. */
+  project?: string;
+  lang: Lang;
+  onCreated(window: TerminalWindow, title: string): void;
+}) {
   const [text, setText] = useState<string | undefined>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | undefined>();
   const load = (open: boolean) => {
     if (!open || text !== undefined) return;
     fetch(`/api/baton?file=${encodeURIComponent(effort.file)}`)
       .then((response) => response.text())
       .then(setText)
       .catch(() => setText(""));
+  };
+  const resume = async () => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      const response = await fetch("/api/apprentice", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ project, baton: effort.file }),
+      });
+      const body = (await response.json().catch(() => undefined)) as
+        | { window?: TerminalWindow; error?: string }
+        | undefined;
+      if (response.ok && body?.window) onCreated(body.window, effort.title);
+      else setError(body?.error ?? String(response.status));
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure));
+    } finally {
+      setBusy(false);
+    }
   };
   return (
     <li className="wp-effort">
@@ -117,10 +155,20 @@ function Baton({ effort, lang }: { effort: Effort; lang: Lang }) {
         <span className="wp-age">{age(lang, effort.mtimeMs)}</span>
       </div>
       {effort.firstStep && <div className="wp-step">{effort.firstStep}</div>}
+      {project !== undefined && (
+        <button className="btn" disabled={busy} onClick={() => void resume()}>
+          {t(lang, "resumeBaton")}
+        </button>
+      )}
       <details onToggle={(event) => load(event.currentTarget.open)}>
         <summary>{t(lang, "readBaton")}</summary>
         <pre className="wp-baton">{text ?? t(lang, "loading")}</pre>
       </details>
+      {error && (
+        <p className="wp-unavailable" role="alert">
+          <b>{t(lang, "actionFailed")}</b> {error}
+        </p>
+      )}
     </li>
   );
 }
@@ -216,13 +264,17 @@ function PullRow({
 function TicketRow({
   ticket,
   project,
+  agent,
   lang,
   onCreated,
+  onOpen,
 }: {
   ticket: Ticket;
   project: string;
+  agent?: { apprentice: Apprentice; state: SessionState };
   lang: Lang;
   onCreated(window: TerminalWindow, title: string): void;
+  onOpen(apprentice: Apprentice): void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
@@ -252,6 +304,9 @@ function TicketRow({
     <li className="wp-ticket">
       <span className="wp-num">{ticket.id}</span>
       <span className="wp-ticket-title">
+        <span className="wp-source" data-source={ticket.source}>
+          {t(lang, SOURCE_KEY[ticket.source])}
+        </span>{" "}
         {ticket.url ? (
           <a href={ticket.url} target="_blank" rel="noreferrer">
             {ticket.title}
@@ -260,9 +315,18 @@ function TicketRow({
           ticket.title
         )}
       </span>
-      <button className="btn" disabled={busy} onClick={() => void create()}>
-        {t(lang, "createApprentice")}
-      </button>
+      {agent ? (
+        <span className="wp-ticket-agent">
+          <span className={`wp-state wp-state-${agent.state}`}>{t(lang, STATE_KEY[agent.state])}</span>
+          <button className="btn" onClick={() => onOpen(agent.apprentice)}>
+            {t(lang, "openAgent")}
+          </button>
+        </span>
+      ) : (
+        <button className="btn" disabled={busy} onClick={() => void create()}>
+          {t(lang, "delegate")}
+        </button>
+      )}
       {error && (
         <p className="wp-unavailable" role="alert">
           <b>{t(lang, "actionFailed")}</b> {error}
@@ -377,7 +441,7 @@ function Panel({
               ) : (
                 <ul>
                   {efforts.map((effort) => (
-                    <Baton key={effort.file} effort={effort} lang={lang} />
+                    <Baton key={effort.file} effort={effort} project={payload.project} lang={lang} onCreated={onCreated} />
                   ))}
                 </ul>
               )
@@ -450,20 +514,30 @@ function Panel({
               }
             </Body>
           </Section>
-          <Section title={t(lang, "tickets")} count={countOf(payload.tickets)}>
-            <Body lang={lang} source={payload.tickets} empty={t(lang, "noTickets")}>
-              {(tickets) =>
-                tickets.length === 0 ? (
-                  <p className="wp-empty">{t(lang, "noTickets")}</p>
-                ) : (
-                  <ul>
-                    {tickets.map((ticket) => (
-                      <TicketRow key={ticket.id} ticket={ticket} project={payload.project!} lang={lang} onCreated={onCreated} />
-                    ))}
-                  </ul>
-                )
-              }
-            </Body>
+          <Section title={t(lang, "tickets")} count={ticketCount(payload.tickets)}>
+            {payload.tickets.unavailable.map(({ source, reason }) => (
+              <Unavailable key={source} lang={lang} reason={`${t(lang, SOURCE_KEY[source])}: ${why(lang, reason)}`} />
+            ))}
+            {payload.tickets.items.length === 0 ? (
+              payload.tickets.unavailable.length === 0 && <p className="wp-empty">{t(lang, "noTickets")}</p>
+            ) : (
+              <ul>
+                {payload.tickets.items.map((ticket) => {
+                  const apprentice = apprentices.find((a) => a.id === ticket.agent);
+                  return (
+                    <TicketRow
+                      key={ticket.id}
+                      ticket={ticket}
+                      project={payload.project!}
+                      agent={apprentice && { apprentice, state: stateOf(apprentice) }}
+                      lang={lang}
+                      onCreated={onCreated}
+                      onOpen={onSelectApprentice}
+                    />
+                  );
+                })}
+              </ul>
+            )}
           </Section>
         </>
       )}
@@ -486,7 +560,8 @@ export function WorkshopPanel({
   training,
   onClose,
 }: Props) {
-  const { state, refresh } = useWorkshop(selection);
+  const labels = apprentices.flatMap((a) => (a.ticket === undefined ? [] : [`${a.id}=${a.ticket}`])).sort().join(" ");
+  const { state, refresh } = useWorkshop(selection, labels);
   return (
     <aside className="workshop-panel" aria-label={title}>
       <header className="wp-head">

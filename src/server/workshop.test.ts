@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Board } from "../model/board";
+import type { Board, BoardSession } from "../model/board";
 import { parseSheet } from "../model/sheet";
 import { buildVillage } from "../model/village";
 import { fetchOpenIssues, type Fetcher } from "./linear";
@@ -32,15 +32,17 @@ function workspace() {
     "# 01 — The question\n\n**Blocked by:** None\n\n**Status:** open\n",
   );
   put(".yun/artifacts/yunque/feat/01-build.md", "# 01 — Build\n\n**Blocked by:** None\n\n**Status:** resolved\n");
+  put(".yun/artifacts/elsewhere/v2/03-other.md", "# 03 — Other\n\n**Blocked by:** None\n\n**Status:** open\n");
   return root;
 }
 
-function snapshot(sheetText: string): Snapshot {
+function snapshot(
+  sheetText: string,
+  sessions: BoardSession[] = [{ id: "s1", project: "yunque", ticket: "01", lastEventTs: "2026-12-14T10:00:00.000Z" }],
+): Snapshot {
   const parsed = parseSheet(sheetText);
   if (!parsed.ok) throw new Error(parsed.error.message);
-  const board: Board = {
-    sessions: [{ id: "s1", project: "yunque", ticket: "01", lastEventTs: "2026-12-14T10:00:00.000Z" }],
-  };
+  const board: Board = { sessions };
   const village = buildVillage(board, { sheet: parsed.sheet, slots: {}, commits: {}, outside: new Set() });
   return { village, board, sheet: parsed.sheet };
 }
@@ -50,7 +52,7 @@ const service = (options: WorkshopOptions) => createWorkshopService({ ...options
 describe("workshop panel data", () => {
   test("an artifacts project reads notebook, tickets and last activity from the workspace", async () => {
     const payload = await service({ workspace: workspace() }).workshop(
-      snapshot('[yunque]\ntickets = "artifacts:yunque"\n'),
+      snapshot('[yunque]\nartifacts = "yunque"\n'),
       "yunque",
       false,
     );
@@ -64,8 +66,8 @@ describe("workshop panel data", () => {
     });
     expect(payload?.notebook.lastActivity).toEqual({ ts: "2026-12-14T10:00:00.000Z", ticket: "01" });
     expect(payload?.tickets).toEqual({
-      status: "ok",
-      items: [{ id: "feat/D01", title: "The question", status: "open", afk: false }],
+      items: [{ id: "feat/D01", title: "The question", status: "open", afk: false, source: "artifacts" }],
+      unavailable: [],
     });
     expect(payload?.pulls).toEqual({ status: "none" });
   });
@@ -77,9 +79,7 @@ describe("workshop panel data", () => {
   });
 
   test("totals sum open tickets and open PRs over every workshop, an unavailable source counting zero", async () => {
-    const totals = await service({ workspace: workspace() }).totals(
-      snapshot('[yunque]\ntickets = "artifacts:yunque"\nrepo = "o/y"\n'),
-    );
+    const totals = await service({ workspace: workspace() }).totals(snapshot('[yunque]\nrepo = "o/y"\n'));
     expect(totals).toEqual({ pulls: 0, tickets: 1 });
   });
 
@@ -87,13 +87,22 @@ describe("workshop panel data", () => {
     const plates = await service({
       workspace: workspace(),
       listPulls: async () => [{ number: 9, url: "u", title: "t", statusCheckRollup: [] }],
-    }).plates(snapshot('[yunque]\ntickets = "artifacts:yunque"\nrepo = "me/yunque"\n'));
-    expect(plates).toEqual({ yunque: { source: "artifacts:yunque", tickets: 1, board: [false], pulls: [{ number: 9, checks: "none", draft: false }] } });
+    }).plates(snapshot('[yunque]\nrepo = "me/yunque"\n'));
+    expect(plates).toEqual({
+      yunque: {
+        sources: ["artifacts:yunque", "github:me/yunque"],
+        tickets: 1,
+        board: [false],
+        pulls: [{ number: 9, checks: "none", draft: false }],
+      },
+    });
   });
 
   test("a source that cannot answer leaves its part of the plate empty instead of zero", async () => {
-    const plates = await service({}).plates(snapshot('[yunque]\ntickets = "artifacts:yunque"\nrepo = "me/yunque"\n'));
-    expect(plates).toEqual({ yunque: { source: "artifacts:yunque", tickets: undefined, board: [], pulls: [] } });
+    const plates = await service({}).plates(snapshot('[yunque]\nrepo = "me/yunque"\n'));
+    expect(plates).toEqual({
+      yunque: { sources: ["artifacts:yunque", "github:me/yunque"], tickets: undefined, board: [], pulls: [] },
+    });
   });
 
   test("an unknown workshop is undefined", async () => {
@@ -106,18 +115,22 @@ describe("workshop panel data", () => {
       listPulls: async () => {
         throw new Error("gh: not logged in");
       },
-    }).workshop(snapshot('[yunque]\ntickets = "artifacts:yunque"\nrepo = "me/yunque"\n'), "yunque", false);
+    }).workshop(snapshot('[yunque]\nrepo = "me/yunque"\n'), "yunque", false);
     expect(payload?.pulls).toEqual({ status: "unavailable", reason: "gh: not logged in" });
-    expect(payload?.tickets.status).toBe("ok");
+    expect(payload?.tickets.items).toHaveLength(1);
     expect(payload?.notebook.efforts.status).toBe("ok");
   });
 
   test("no workspace makes batons and artifact tickets unavailable, and gh still answers", async () => {
     const payload = await service({
       listPulls: async () => [{ number: 1, url: "u", title: "t", statusCheckRollup: [] }],
-    }).workshop(snapshot('[yunque]\ntickets = "artifacts:yunque"\nrepo = "me/yunque"\n'), "yunque", false);
+      listIssues: async () => [],
+    }).workshop(snapshot('[yunque]\nrepo = "me/yunque"\n'), "yunque", false);
     expect(payload?.notebook.efforts.status).toBe("unavailable");
-    expect(payload?.tickets.status).toBe("unavailable");
+    expect(payload?.tickets).toEqual({
+      items: [],
+      unavailable: [{ source: "artifacts", reason: "ALDEA_WORKSPACE is not set" }],
+    });
     expect(payload?.pulls.status).toBe("ok");
   });
 
@@ -143,6 +156,142 @@ describe("workshop panel data", () => {
     expect(svc.baton("handoff-yq.md")).toContain("yunque effort");
     expect(svc.baton("../../etc/passwd")).toBeUndefined();
     expect(svc.baton("handoff-missing.md")).toBeUndefined();
+  });
+});
+
+describe("ticket sources", () => {
+  const linear: Fetcher = async () =>
+    Response.json({ data: { issues: { nodes: [{ identifier: "A-1", title: "T", state: { name: "Todo" } }] } } });
+  const ids = (payload: Awaited<ReturnType<ReturnType<typeof service>["workshop"]>>) =>
+    payload?.tickets.items.map((t) => [t.id, t.source]);
+
+  test("a workshop the sheet never names lists its own artifacts folder", async () => {
+    const payload = await service({ workspace: workspace() }).workshop(snapshot(""), "yunque", false);
+    expect(ids(payload)).toEqual([["feat/D01", "artifacts"]]);
+    expect(payload?.tickets.unavailable).toEqual([]);
+  });
+
+  test("a folder key redirects the artifacts source, in either spelling", async () => {
+    for (const sheet of ['[yunque]\nartifacts = "elsewhere"\n', '[yunque]\ntickets = "artifacts:elsewhere"\n']) {
+      const payload = await service({ workspace: workspace() }).workshop(snapshot(sheet), "yunque", false);
+      expect(ids(payload)).toEqual([["v2/03", "artifacts"]]);
+    }
+  });
+
+  test("a workshop that declares Linear lists Linear's tickets and its folder's together", async () => {
+    for (const sheet of ['[yunque]\nlinear = "A"\n', '[yunque]\ntickets = "linear:A"\n']) {
+      const payload = await service({ workspace: workspace(), linearKey: "k", fetcher: linear }).workshop(
+        snapshot(sheet),
+        "yunque",
+        false,
+      );
+      expect(ids(payload)).toEqual([
+        ["A-1", "linear"],
+        ["feat/D01", "artifacts"],
+      ]);
+    }
+  });
+
+  test("a failing Linear leaves the artifact tickets listed, with its own reason", async () => {
+    const payload = await service({ workspace: workspace(), fetcher: linear }).workshop(
+      snapshot('[yunque]\nlinear = "A"\n'),
+      "yunque",
+      false,
+    );
+    expect(ids(payload)).toEqual([["feat/D01", "artifacts"]]);
+    expect(payload?.tickets.unavailable).toEqual([{ source: "linear", reason: "LINEAR_API_KEY is not set" }]);
+  });
+
+  test("failing artifacts leave Linear's tickets listed, with their own reason", async () => {
+    const payload = await service({ linearKey: "k", fetcher: linear }).workshop(
+      snapshot('[yunque]\nlinear = "A"\n'),
+      "yunque",
+      false,
+    );
+    expect(ids(payload)).toEqual([["A-1", "linear"]]);
+    expect(payload?.tickets.unavailable).toEqual([
+      { source: "artifacts", reason: "ALDEA_WORKSPACE is not set" },
+      { source: "github", reason: "no-repo" },
+    ]);
+  });
+
+  test("plates and totals count every source's tickets, and a failed source counts none", async () => {
+    const sheet = snapshot('[yunque]\nlinear = "A"\n');
+    const both = service({ workspace: workspace(), linearKey: "k", fetcher: linear });
+    expect(await both.plates(sheet)).toEqual({
+      yunque: { sources: ["linear:A", "artifacts:yunque"], tickets: 2, board: [false, false], pulls: [] },
+    });
+    expect(await both.totals(sheet)).toEqual({ pulls: 0, tickets: 2 });
+    const linearDown = service({ workspace: workspace(), fetcher: linear });
+    expect((await linearDown.plates(sheet)).yunque?.tickets).toBe(1);
+    expect(await linearDown.totals(sheet)).toEqual({ pulls: 0, tickets: 1 });
+  });
+});
+
+describe("a ticket's live agent", () => {
+  const linear: Fetcher = async () =>
+    Response.json({ data: { issues: { nodes: [{ identifier: "A-1", title: "T", state: { name: "Todo" } }] } } });
+  const agents = (payload: Awaited<ReturnType<ReturnType<typeof service>["workshop"]>>) =>
+    payload?.tickets.items.map((t) => [t.id, t.agent]);
+  const yunque = () => service({ workspace: workspace(), linearKey: "k", fetcher: linear });
+
+  test("a ticket whose id a live session carries is marked with that session, of any source", async () => {
+    const payload = await yunque().workshop(
+      snapshot('[yunque]\nlinear = "A"\n', [
+        { id: "orca-run", project: "yunque", ticket: "feat/D01" },
+        { id: "village-run", project: "yunque", ticket: "A-1" },
+      ]),
+      "yunque",
+      false,
+    );
+    expect(agents(payload)).toEqual([
+      ["A-1", "village-run"],
+      ["feat/D01", "orca-run"],
+    ]);
+  });
+
+  test("a dispatched run's `ticket=<feature>/<NN>` marks the matching implementation ticket", async () => {
+    const payload = await service({ workspace: workspace() }).workshop(
+      snapshot('[yunque]\nartifacts = "elsewhere"\n', [{ id: "build-plan-run", project: "yunque", ticket: "v2/03" }]),
+      "yunque",
+      false,
+    );
+    expect(agents(payload)).toEqual([["v2/03", "build-plan-run"]]);
+  });
+
+  test("the same ticket label in another project does not mark the ticket", async () => {
+    const payload = await yunque().workshop(
+      snapshot('[yunque]\nlinear = "A"\n', [
+        { id: "rudy-run", project: "rudy", ticket: "feat/D01" },
+        { id: "rudy-linear", project: "rudy", ticket: "A-1" },
+      ]),
+      "yunque",
+      false,
+    );
+    expect(agents(payload)).toEqual([
+      ["A-1", undefined],
+      ["feat/D01", undefined],
+    ]);
+  });
+
+  test("the run is the agent, not a subagent that carries its labels", async () => {
+    const payload = await yunque().workshop(
+      snapshot("", [
+        { id: "helper", parentId: "run", project: "yunque", ticket: "feat/D01" },
+        { id: "run", project: "yunque", ticket: "feat/D01" },
+      ]),
+      "yunque",
+      false,
+    );
+    expect(agents(payload)).toEqual([["feat/D01", "run"]]);
+  });
+
+  test("once the session has ended or left the board, the ticket is not marked", async () => {
+    for (const sessions of [[{ id: "run", project: "yunque", ticket: "feat/D01", endedAt: "2026-12-17T10:00:00.000Z" }], []]) {
+      const payload = await yunque().workshop(snapshot("[yunque]\n", sessions), "yunque", false);
+      expect(agents(payload)).toEqual([["feat/D01", undefined]]);
+      expect(payload?.tickets.items[0]).not.toHaveProperty("agent");
+    }
   });
 });
 
@@ -247,7 +396,7 @@ describe("the Linear source", () => {
       });
     };
     const issues = await fetchOpenIssues("DZS", "lin_key", fetcher);
-    expect(issues).toEqual([{ id: "DZS-1", title: "Map", status: "Todo", url: "https://l/DZS-1" }]);
+    expect(issues).toEqual([{ id: "DZS-1", title: "Map", status: "Todo", url: "https://l/DZS-1", source: "linear" }]);
     expect((seen?.headers as Record<string, string>).authorization).toBe("lin_key");
     expect(JSON.parse(seen?.body as string).variables).toEqual({ team: "DZS" });
   });
@@ -266,11 +415,116 @@ describe("the Linear source", () => {
   test("a linear project's panel lists the issues, or is unavailable without a key, with the rest intact", async () => {
     const root = workspace();
     const fetcher = ok({ data: { issues: { nodes: [{ identifier: "A-1", title: "T", state: { name: "Todo" } }] } } });
-    const sheet = snapshot('[yunque]\ntickets = "linear:A"\n');
+    const sheet = snapshot('[yunque]\nlinear = "A"\n');
     const withKey = await service({ workspace: root, linearKey: "k", fetcher }).workshop(sheet, "yunque", false);
-    expect(withKey?.tickets).toMatchObject({ status: "ok", items: [{ id: "A-1" }] });
+    expect(withKey?.tickets.items[0]).toMatchObject({ id: "A-1", source: "linear" });
     const without = await service({ workspace: root, fetcher }).workshop(sheet, "yunque", false);
-    expect(without?.tickets).toEqual({ status: "unavailable", reason: "LINEAR_API_KEY is not set" });
+    expect(without?.tickets.unavailable).toEqual([{ source: "linear", reason: "LINEAR_API_KEY is not set" }]);
     expect(without?.notebook.efforts.status).toBe("ok");
+  });
+});
+
+describe("the GitHub source", () => {
+  function gitRepo(dir: string, origin?: string) {
+    mkdirSync(dir, { recursive: true });
+    Bun.spawnSync(["git", "init", "-q", dir]);
+    if (origin) Bun.spawnSync(["git", "-C", dir, "remote", "add", "origin", origin]);
+  }
+  const issue = (number: number, kind: "issues" | "pull" = "issues") => ({
+    number,
+    title: `#${number}`,
+    url: `https://github.com/x/y/${kind}/${number}`,
+  });
+
+  function listers() {
+    const asked: string[] = [];
+    return {
+      asked,
+      listIssues: async (repo: string) => {
+        asked.push(`issues ${repo}`);
+        return [issue(42), issue(43, "pull")];
+      },
+      listPulls: async (repo: string) => {
+        asked.push(`pulls ${repo}`);
+        return [{ number: 43, url: "u", title: "t", statusCheckRollup: [] }];
+      },
+    };
+  }
+
+  test("a repo's origin gives the repo, and both issues and PRs are read from it", async () => {
+    const root = workspace();
+    gitRepo(join(root, "repos", "aldea"), "git@github.com:me/aldea.git");
+    const { asked, ...gh } = listers();
+    const payload = await service({ workspace: root, ...gh }).workshop(snapshot("[aldea]\n"), "aldea", false);
+    expect(asked.sort()).toEqual(["issues me/aldea", "pulls me/aldea"]);
+    expect(payload?.tickets.items.map((t) => [t.id, t.source])).toEqual([["GH-42", "github"]]);
+    expect(payload?.pulls).toMatchObject({ status: "ok", items: [{ number: 43 }] });
+  });
+
+  test("the sheet's repo wins over the origin", async () => {
+    const root = workspace();
+    gitRepo(join(root, "repos", "aldea"), "git@github.com:me/aldea.git");
+    const { asked, ...gh } = listers();
+    await service({ workspace: root, ...gh }).workshop(snapshot('[aldea]\nrepo = "fork/aldea"\n'), "aldea", false);
+    expect(asked.sort()).toEqual(["issues fork/aldea", "pulls fork/aldea"]);
+  });
+
+  test("no directory and no repo give the set-path reason while the other sources still list", async () => {
+    const root = workspace();
+    const { asked, ...gh } = listers();
+    const payload = await service({ workspace: root, ...gh }).workshop(
+      snapshot('[aldea]\nartifacts = "elsewhere"\n'),
+      "aldea",
+      false,
+    );
+    expect(asked).toEqual([]);
+    expect(payload?.tickets.items.map((t) => [t.id, t.source])).toEqual([["v2/03", "artifacts"]]);
+    expect(payload?.tickets.unavailable).toEqual([{ source: "github", reason: "no-repo" }]);
+    expect(payload?.pulls).toEqual({ status: "unavailable", reason: "no-repo" });
+  });
+
+  test("a repo with no GitHub origin has no GitHub source, which is not a failure", async () => {
+    const root = workspace();
+    gitRepo(join(root, "repos", "aldea"));
+    const { asked, ...gh } = listers();
+    const payload = await service({ workspace: root, ...gh }).workshop(snapshot("[aldea]\n"), "aldea", false);
+    expect(asked).toEqual([]);
+    expect(payload?.tickets.unavailable).toEqual([]);
+    expect(payload?.pulls).toEqual({ status: "none" });
+  });
+
+  test("a failing issue list leaves the other sources listed, with its own reason", async () => {
+    const payload = await service({
+      workspace: workspace(),
+      listIssues: async () => {
+        throw new Error("gh: not logged in");
+      },
+    }).workshop(snapshot('[yunque]\nrepo = "me/yunque"\n'), "yunque", false);
+    expect(payload?.tickets.items.map((t) => t.source)).toEqual(["artifacts"]);
+    expect(payload?.tickets.unavailable).toEqual([{ source: "github", reason: "gh: not logged in" }]);
+  });
+
+  test("plates count the issues and name the deduced repo among the sources", async () => {
+    const root = workspace();
+    gitRepo(join(root, "repos", "aldea"), "https://github.com/me/aldea.git");
+    const { asked: _, ...gh } = listers();
+    const plates = await service({ workspace: root, ...gh }).plates(snapshot("[aldea]\n"));
+    expect(plates.aldea).toMatchObject({ sources: ["artifacts:aldea", "github:me/aldea"], tickets: 1 });
+  });
+
+  test("a PR action goes to the deduced repo", async () => {
+    const root = workspace();
+    gitRepo(join(root, "repos", "aldea"), "git@github.com:me/aldea.git");
+    const calls: string[] = [];
+    const svc = service({
+      workspace: root,
+      listPulls: async () => [{ number: 7, url: "u", title: "t", isDraft: false, labels: [], statusCheckRollup: [] }],
+      pullActions: {
+        addLabel: async (repo, number) => void calls.push(`${repo}#${number}`),
+        merge: async () => {},
+      },
+    });
+    expect(await svc.actOnPull(snapshot("[aldea]\n"), "aldea", 7, "fragua")).toEqual({ ok: true });
+    expect(calls).toEqual(["me/aldea#7"]);
   });
 });

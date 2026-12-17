@@ -290,7 +290,7 @@ describe("workshop plates and place captions", () => {
   }
 
   test("from zoom 0.7 a plate carries its ticket source on a second line, and below it does not", () => {
-    const plates: Plates = { yunque: { source: "linear:RES", pulls: [] }, tenaza: { pulls: [] } };
+    const plates: Plates = { yunque: { sources: ["linear:RES"], pulls: [] }, tenaza: { pulls: [] } };
     expect(texts(draw(0.78, 12, village, plates).ops)).toEqual(expect.arrayContaining(["linear:RES", labels.noSource]));
     const far = texts(draw(0.6, 12, village, plates).ops);
     expect(far).not.toContain("linear:RES");

@@ -55,12 +55,12 @@ describe("workshop plate badges", () => {
 });
 
 describe("workshop plate source line", () => {
-  test("a Linear team reads as the sheet names it, an artifacts folder as its path under the workspace", () => {
-    expect(sourceLine("linear:RES", "no ticket source")).toBe("linear:RES");
-    expect(sourceLine("artifacts:yunque", "no ticket source")).toBe(".yun/artifacts/yunque");
+  test("a Linear team reads as the sheet names it, an artifacts folder as its path under the workspace, joined", () => {
+    expect(sourceLine(["linear:RES", "artifacts:yunque"], "no ticket source")).toBe("linear:RES · .yun/artifacts/yunque");
+    expect(sourceLine(["artifacts:yunque"], "no ticket source")).toBe(".yun/artifacts/yunque");
   });
 
-  test("a workshop the sheet gives no source says so", () => {
+  test("a plate with no sources says so", () => {
     expect(sourceLine(undefined, "no ticket source")).toBe("no ticket source");
   });
 });

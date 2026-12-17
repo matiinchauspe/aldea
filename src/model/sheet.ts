@@ -1,6 +1,9 @@
 /** One table of the workshop sheet, `~/.aldea/talleres.toml`. */
 export interface SheetEntry {
-  tickets?: string;
+  /** A Linear team key: a team cannot be deduced, so Linear is read only when declared. */
+  linear?: string;
+  /** The `.yun/artifacts` folder, when it is not named after the project. */
+  artifacts?: string;
   /** Without it the building stays a Cabin. */
   repo?: string;
   building?: string;
@@ -22,8 +25,10 @@ export interface SheetError {
 
 export type SheetResult = { ok: true; sheet: Sheet } | { ok: false; error: SheetError };
 
-const KEYS = ["tickets", "repo", "path", "edificio", "color", "barrio"] as const;
+const KEYS = ["linear", "artifacts", "tickets", "repo", "path", "edificio", "color", "barrio"] as const;
 
+const TEAM = /^[A-Za-z0-9_-]+$/;
+const FOLDER = /^\S.*$/;
 const TICKETS = /^(linear:[A-Za-z0-9_-]+|artifacts:\S.*)$/;
 const REPO = /^[\w.-]+\/[\w.-]+$/;
 const PATH = /^(\/|~\/)\S/;
@@ -88,9 +93,22 @@ export function parseSheet(text: string): SheetResult {
         return fail(at, `[${project}] has an unknown key "${key}" (known: ${KEYS.join(", ")})`);
       }
       if (typeof value !== "string") return fail(at, `[${project}] ${key} must be a string`);
-      if (key === "tickets") {
-        if (!TICKETS.test(value)) return fail(at, `[${project}] tickets must be "linear:<TEAM>" or "artifacts:<folder>"`);
-        entry.tickets = value;
+      if (key === "tickets" || key === "linear" || key === "artifacts") {
+        let source: "linear" | "artifacts";
+        let named: string;
+        if (key === "tickets") {
+          if (!TICKETS.test(value)) return fail(at, `[${project}] tickets must be "linear:<TEAM>" or "artifacts:<folder>"`);
+          source = value.startsWith("linear:") ? "linear" : "artifacts";
+          named = value.slice(source.length + 1);
+        } else {
+          if (!(key === "linear" ? TEAM : FOLDER).test(value)) {
+            return fail(at, key === "linear" ? `[${project}] linear must be a team key like "RES"` : `[${project}] artifacts must name a folder`);
+          }
+          source = key;
+          named = value;
+        }
+        if (entry[source] !== undefined) return fail(at, `[${project}] declares its ${source} source twice`);
+        entry[source] = named;
       } else if (key === "repo") {
         if (!REPO.test(value)) return fail(at, `[${project}] repo must look like "owner/name"`);
         entry.repo = value;

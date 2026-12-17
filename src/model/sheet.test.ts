@@ -2,28 +2,44 @@ import { describe, expect, test } from "bun:test";
 import { parseSheet } from "./sheet";
 
 describe("parseSheet", () => {
-  test("reads each table's ticket source, repo, drawing and barrio", () => {
+  test("reads each table's ticket sources, repo, drawing and barrio", () => {
     const result = parseSheet(`[yunque]
-tickets = "artifacts:aldea-v1"
+artifacts = "aldea-v1"
+linear = "YQ"
 repo = "me/yunque"
 edificio = "forge"
 color = "#3a7bd5"
 barrio = "herreria"
 
 [reservee]
-tickets = "linear:RES"
+linear = "RES"
 `);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect([...result.sheet.keys()]).toEqual(["yunque", "reservee"]);
     expect(result.sheet.get("yunque")).toEqual({
-      tickets: "artifacts:aldea-v1",
+      artifacts: "aldea-v1",
+      linear: "YQ",
       repo: "me/yunque",
       building: "forge",
       color: "#3a7bd5",
       forge: true,
     });
-    expect(result.sheet.get("reservee")).toEqual({ tickets: "linear:RES", forge: false });
+    expect(result.sheet.get("reservee")).toEqual({ linear: "RES", forge: false });
+  });
+
+  test("the older one-source `tickets` key still parses, as the source it names", () => {
+    const result = parseSheet(`[a]\ntickets = "linear:RES"\n\n[b]\ntickets = "artifacts:aldea-v1"\n`);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.sheet.get("a")).toEqual({ linear: "RES", forge: false });
+    expect(result.sheet.get("b")).toEqual({ artifacts: "aldea-v1", forge: false });
+  });
+
+  test("a source the older key and its own key both declare is reported on the second line", () => {
+    const result = parseSheet(`[a]\ntickets = "linear:RES"\nlinear = "DZS"\n`);
+    expect(result).toMatchObject({ ok: false, error: { line: 3 } });
+    if (!result.ok) expect(result.error.message).toContain("linear");
   });
 
   test("a workshop may say where its repo lives, as an absolute or home-relative path", () => {
@@ -59,6 +75,8 @@ repo =
 
   test.each([
     ['tickets = "jira:X"', 2, "tickets"],
+    ['linear = "R S"', 2, "linear"],
+    ['artifacts = ""', 2, "artifacts"],
     ['repo = "not a repo"', 2, "repo"],
     ['color = "blue"', 2, "color"],
     ['barrio = "norte"', 2, "barrio"],

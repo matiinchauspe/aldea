@@ -567,7 +567,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
           name: tribed(workshop.name, tribes.get(workshop.project)),
           color: colorOf(workshop),
           badges: badgesOf(facts),
-          source: facts && zoom >= DETAIL_ZOOM ? sourceLine(facts.source, view.labels.noSource) : undefined,
+          source: facts && zoom >= DETAIL_ZOOM ? sourceLine(facts.sources, view.labels.noSource) : undefined,
         };
         return {
           rank: RANK.workshop,
