@@ -37,26 +37,25 @@ function isDir(path: string): boolean {
 
 const expand = (path: string) => (path.startsWith("~/") ? join(homedir(), path.slice(2)) : path);
 
-export function createShells(terminals: TerminalHost, options: ShellOptions) {
-  const root = options.gitRoot ?? gitRoot;
+export async function repoDir(snapshot: Snapshot, project: string, options: ShellOptions): Promise<ShellDir | undefined> {
+  if (!snapshot.village.workshops.some((w) => w.project === project)) return undefined;
+  // A labelled session's `dir` is its label, not a directory: only a path is somewhere to look.
+  const dirs = new Set(
+    snapshot.village.apprentices
+      .filter((a) => a.place === "workshop" && a.project === project && a.dir?.startsWith("/"))
+      .map((a) => a.dir!),
+  );
+  const path = snapshot.sheet.get(project)?.path;
+  return shellDir(project, {
+    path: path === undefined ? undefined : expand(path),
+    sessionRoots: await Promise.all([...dirs].map(options.gitRoot ?? gitRoot)),
+    workspace: options.workspace,
+    isDir,
+  });
+}
 
-  /** Undefined for a project with no workshop. */
-  async function resolve(snapshot: Snapshot, project: string): Promise<ShellDir | undefined> {
-    if (!snapshot.village.workshops.some((w) => w.project === project)) return undefined;
-    // A labelled session's `dir` is its label, not a directory: only a path is somewhere to look.
-    const dirs = new Set(
-      snapshot.village.apprentices
-        .filter((a) => a.place === "workshop" && a.project === project && a.dir?.startsWith("/"))
-        .map((a) => a.dir!),
-    );
-    const path = snapshot.sheet.get(project)?.path;
-    return shellDir(project, {
-      path: path === undefined ? undefined : expand(path),
-      sessionRoots: await Promise.all([...dirs].map(root)),
-      workspace: options.workspace,
-      isDir,
-    });
-  }
+export function createShells(terminals: TerminalHost, options: ShellOptions) {
+  const resolve = (snapshot: Snapshot, project: string) => repoDir(snapshot, project, options);
 
   return {
     resolve,

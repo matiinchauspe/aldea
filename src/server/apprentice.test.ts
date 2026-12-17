@@ -2,6 +2,7 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { issueId } from "../model/issues";
 import { apprenticePrompt, createApprentices, freePrompt, launchCommand, resumePrompt } from "./apprentice";
 import { createTmuxHost } from "./terminal/tmux";
 
@@ -127,6 +128,15 @@ describe("refusals", () => {
     for (const [project, ticket] of [["a b", "t"], ["p", "it's"], ["p", ""]] as const) {
       expect(await apprentices.create(project, ticket, [])).toMatchObject({ ok: false, status: 400 });
     }
+  });
+
+  test("a GitHub issue's id passes the one-word check, and a bare #42 does not", async () => {
+    const opened: string[] = [];
+    const host = { ...never, open: async ({ name }: { name: string }) => (opened.push(name), { id: "@1", name, command: "", path: "/w" }) };
+    const apprentices = createApprentices(host, { workspace: "/w" });
+    expect(await apprentices.create("aldea", issueId(42), [])).toMatchObject({ ok: true, spawn: { ticket: "GH-42" } });
+    expect(opened).toEqual(["GH-42"]);
+    expect(await apprentices.create("aldea", "#42", [])).toMatchObject({ ok: false, status: 400 });
   });
 
   test("a host that cannot open the window is reported as a bad gateway", async () => {

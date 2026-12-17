@@ -88,13 +88,20 @@ describe("workshop panel data", () => {
       listPulls: async () => [{ number: 9, url: "u", title: "t", statusCheckRollup: [] }],
     }).plates(snapshot('[yunque]\nrepo = "me/yunque"\n'));
     expect(plates).toEqual({
-      yunque: { sources: ["artifacts:yunque"], tickets: 1, board: [false], pulls: [{ number: 9, checks: "none", draft: false }] },
+      yunque: {
+        sources: ["artifacts:yunque", "github:me/yunque"],
+        tickets: 1,
+        board: [false],
+        pulls: [{ number: 9, checks: "none", draft: false }],
+      },
     });
   });
 
   test("a source that cannot answer leaves its part of the plate empty instead of zero", async () => {
     const plates = await service({}).plates(snapshot('[yunque]\nrepo = "me/yunque"\n'));
-    expect(plates).toEqual({ yunque: { sources: ["artifacts:yunque"], tickets: undefined, board: [], pulls: [] } });
+    expect(plates).toEqual({
+      yunque: { sources: ["artifacts:yunque", "github:me/yunque"], tickets: undefined, board: [], pulls: [] },
+    });
   });
 
   test("an unknown workshop is undefined", async () => {
@@ -116,6 +123,7 @@ describe("workshop panel data", () => {
   test("no workspace makes batons and artifact tickets unavailable, and gh still answers", async () => {
     const payload = await service({
       listPulls: async () => [{ number: 1, url: "u", title: "t", statusCheckRollup: [] }],
+      listIssues: async () => [],
     }).workshop(snapshot('[yunque]\nrepo = "me/yunque"\n'), "yunque", false);
     expect(payload?.notebook.efforts.status).toBe("unavailable");
     expect(payload?.tickets).toEqual({
@@ -200,7 +208,10 @@ describe("ticket sources", () => {
       false,
     );
     expect(ids(payload)).toEqual([["A-1", "linear"]]);
-    expect(payload?.tickets.unavailable).toEqual([{ source: "artifacts", reason: "ALDEA_WORKSPACE is not set" }]);
+    expect(payload?.tickets.unavailable).toEqual([
+      { source: "artifacts", reason: "ALDEA_WORKSPACE is not set" },
+      { source: "github", reason: "no-repo" },
+    ]);
   });
 
   test("plates and totals count every source's tickets, and a failed source counts none", async () => {
@@ -342,5 +353,110 @@ describe("the Linear source", () => {
     const without = await service({ workspace: root, fetcher }).workshop(sheet, "yunque", false);
     expect(without?.tickets.unavailable).toEqual([{ source: "linear", reason: "LINEAR_API_KEY is not set" }]);
     expect(without?.notebook.efforts.status).toBe("ok");
+  });
+});
+
+describe("the GitHub source", () => {
+  function gitRepo(dir: string, origin?: string) {
+    mkdirSync(dir, { recursive: true });
+    Bun.spawnSync(["git", "init", "-q", dir]);
+    if (origin) Bun.spawnSync(["git", "-C", dir, "remote", "add", "origin", origin]);
+  }
+  const issue = (number: number, kind: "issues" | "pull" = "issues") => ({
+    number,
+    title: `#${number}`,
+    url: `https://github.com/x/y/${kind}/${number}`,
+  });
+
+  function listers() {
+    const asked: string[] = [];
+    return {
+      asked,
+      listIssues: async (repo: string) => {
+        asked.push(`issues ${repo}`);
+        return [issue(42), issue(43, "pull")];
+      },
+      listPulls: async (repo: string) => {
+        asked.push(`pulls ${repo}`);
+        return [{ number: 43, url: "u", title: "t", statusCheckRollup: [] }];
+      },
+    };
+  }
+
+  test("a repo's origin gives the repo, and both issues and PRs are read from it", async () => {
+    const root = workspace();
+    gitRepo(join(root, "repos", "aldea"), "git@github.com:me/aldea.git");
+    const { asked, ...gh } = listers();
+    const payload = await service({ workspace: root, ...gh }).workshop(snapshot("[aldea]\n"), "aldea", false);
+    expect(asked.sort()).toEqual(["issues me/aldea", "pulls me/aldea"]);
+    expect(payload?.tickets.items.map((t) => [t.id, t.source])).toEqual([["GH-42", "github"]]);
+    expect(payload?.pulls).toMatchObject({ status: "ok", items: [{ number: 43 }] });
+  });
+
+  test("the sheet's repo wins over the origin", async () => {
+    const root = workspace();
+    gitRepo(join(root, "repos", "aldea"), "git@github.com:me/aldea.git");
+    const { asked, ...gh } = listers();
+    await service({ workspace: root, ...gh }).workshop(snapshot('[aldea]\nrepo = "fork/aldea"\n'), "aldea", false);
+    expect(asked.sort()).toEqual(["issues fork/aldea", "pulls fork/aldea"]);
+  });
+
+  test("no directory and no repo give the set-path reason while the other sources still list", async () => {
+    const root = workspace();
+    const { asked, ...gh } = listers();
+    const payload = await service({ workspace: root, ...gh }).workshop(
+      snapshot('[aldea]\nartifacts = "elsewhere"\n'),
+      "aldea",
+      false,
+    );
+    expect(asked).toEqual([]);
+    expect(payload?.tickets.items.map((t) => [t.id, t.source])).toEqual([["v2/03", "artifacts"]]);
+    expect(payload?.tickets.unavailable).toEqual([{ source: "github", reason: "no-repo" }]);
+    expect(payload?.pulls).toEqual({ status: "unavailable", reason: "no-repo" });
+  });
+
+  test("a repo with no GitHub origin has no GitHub source, which is not a failure", async () => {
+    const root = workspace();
+    gitRepo(join(root, "repos", "aldea"));
+    const { asked, ...gh } = listers();
+    const payload = await service({ workspace: root, ...gh }).workshop(snapshot("[aldea]\n"), "aldea", false);
+    expect(asked).toEqual([]);
+    expect(payload?.tickets.unavailable).toEqual([]);
+    expect(payload?.pulls).toEqual({ status: "none" });
+  });
+
+  test("a failing issue list leaves the other sources listed, with its own reason", async () => {
+    const payload = await service({
+      workspace: workspace(),
+      listIssues: async () => {
+        throw new Error("gh: not logged in");
+      },
+    }).workshop(snapshot('[yunque]\nrepo = "me/yunque"\n'), "yunque", false);
+    expect(payload?.tickets.items.map((t) => t.source)).toEqual(["artifacts"]);
+    expect(payload?.tickets.unavailable).toEqual([{ source: "github", reason: "gh: not logged in" }]);
+  });
+
+  test("plates count the issues and name the deduced repo among the sources", async () => {
+    const root = workspace();
+    gitRepo(join(root, "repos", "aldea"), "https://github.com/me/aldea.git");
+    const { asked: _, ...gh } = listers();
+    const plates = await service({ workspace: root, ...gh }).plates(snapshot("[aldea]\n"));
+    expect(plates.aldea).toMatchObject({ sources: ["artifacts:aldea", "github:me/aldea"], tickets: 1 });
+  });
+
+  test("a PR action goes to the deduced repo", async () => {
+    const root = workspace();
+    gitRepo(join(root, "repos", "aldea"), "git@github.com:me/aldea.git");
+    const calls: string[] = [];
+    const svc = service({
+      workspace: root,
+      listPulls: async () => [{ number: 7, url: "u", title: "t", isDraft: false, labels: [], statusCheckRollup: [] }],
+      pullActions: {
+        addLabel: async (repo, number) => void calls.push(`${repo}#${number}`),
+        merge: async () => {},
+      },
+    });
+    expect(await svc.actOnPull(snapshot("[aldea]\n"), "aldea", 7, "fragua")).toEqual({ ok: true });
+    expect(calls).toEqual(["me/aldea#7"]);
   });
 });

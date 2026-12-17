@@ -27,7 +27,9 @@ import type { Board } from "../model/board";
 import type { Sheet } from "../model/sheet";
 import type { PlateFacts } from "../model/plates";
 import type { Village } from "../model/village";
-import type { PullActions, PullLister } from "./github";
+import { parseIssues, parseOrigin } from "../model/issues";
+import { gitOrigin, type IssueLister, type PullActions, type PullLister } from "./github";
+import { repoDir } from "./shell";
 import { fetchOpenIssues, type Fetcher } from "./linear";
 
 export interface WorkshopPayload {
@@ -37,6 +39,7 @@ export interface WorkshopPayload {
   notebook: { efforts: Source<Effort[]>; next: Source<NextTicket | undefined>; lastActivity?: LastActivity };
   tickets: TicketList;
   pulls: Source<Pull[]>;
+  repo?: string;
 }
 
 export interface Snapshot {
@@ -51,8 +54,11 @@ export interface WorkshopOptions {
   linearKey?: string;
   fetcher?: Fetcher;
   listPulls?: PullLister;
+  listIssues?: IssueLister;
   pullActions?: PullActions;
-  /** How long a Linear or `gh` answer is reused; the manual refresh skips it. */
+  gitRoot?(dir: string): Promise<string | undefined>;
+  origin?(dir: string): Promise<string | undefined>;
+  /** How long a Linear, `gh` or `git origin` answer is reused; the manual refresh skips it. */
   ttlMs?: number;
 }
 
@@ -118,6 +124,34 @@ export function createWorkshopService(options: WorkshopOptions) {
     return value;
   }
 
+  const origins = new Map<string, { at: number; url: string | undefined }>();
+  async function origin(dir: string, refresh: boolean): Promise<string | undefined> {
+    const hit = origins.get(dir);
+    if (!refresh && hit && Date.now() - hit.at < ttl) return hit.url;
+    const url = await (options.origin ?? gitOrigin)(dir);
+    origins.set(dir, { at: Date.now(), url });
+    return url;
+  }
+
+  async function githubRepo(snapshot: Snapshot, project: string, refresh: boolean): Promise<string | { reason: string } | undefined> {
+    const named = snapshot.sheet.get(project)?.repo;
+    if (named !== undefined) return named;
+    const dir = await repoDir(snapshot, project, { workspace, gitRoot: options.gitRoot });
+    if (dir === undefined || "reason" in dir) return { reason: "no-repo" };
+    return parseOrigin((await origin(dir.cwd, refresh)) ?? "");
+  }
+
+  function fromRepo<T>(
+    repo: string | { reason: string } | undefined,
+    key: string,
+    refresh: boolean,
+    load: (repo: string) => Promise<T>,
+  ): Promise<Source<T>> | Source<T> {
+    if (repo === undefined) return { status: "none" };
+    if (typeof repo !== "string") return { status: "unavailable", reason: repo.reason };
+    return cached(`${key}:${repo}`, refresh, () => load(repo));
+  }
+
   const noWorkspace = { status: "unavailable", reason: "ALDEA_WORKSPACE is not set" } as const;
 
   function efforts(snapshot: Snapshot, project: string | undefined): Source<Effort[]> {
@@ -163,6 +197,7 @@ export function createWorkshopService(options: WorkshopOptions) {
       const next: Source<NextTicket | undefined> =
         files instanceof Error ? unavailable(files) : { status: "ok", items: files.next };
 
+      const repo = await githubRepo(snapshot, project, refresh);
       const team = entry?.linear;
       const tickets = unite([
         {
@@ -173,16 +208,19 @@ export function createWorkshopService(options: WorkshopOptions) {
               : await cached(`linear:${team}`, refresh, () => fetchOpenIssues(team, options.linearKey, fetcher)),
         },
         { source: "artifacts", list: files instanceof Error ? unavailable(files) : { status: "ok", items: files.open } },
+        {
+          source: "github",
+          list: await fromRepo(repo, "issues", refresh, async (repo) => {
+            if (!options.listIssues) throw new Error("gh is not available");
+            return parseIssues(await options.listIssues(repo));
+          }),
+        },
       ]);
 
-      const repo = entry?.repo;
-      const pulls: Source<Pull[]> =
-        repo === undefined
-          ? { status: "none" }
-          : await cached(`pulls:${repo}`, refresh, async () => {
-              if (!options.listPulls) throw new Error("gh is not available");
-              return parsePulls(await options.listPulls(repo));
-            });
+      const pulls = await fromRepo(repo, "pulls", refresh, async (repo) => {
+        if (!options.listPulls) throw new Error("gh is not available");
+        return parsePulls(await options.listPulls(repo));
+      });
 
       return {
         project,
@@ -194,16 +232,17 @@ export function createWorkshopService(options: WorkshopOptions) {
         },
         tickets,
         pulls,
+        ...(typeof repo === "string" && { repo }),
       };
     },
 
     /**
      * Re-read: the panel's copy can be a minute old, and a merge must not rest on it.
-     * The repo comes from the sheet, never from the client.
+     * The repo is resolved here, never taken from the client.
      */
     async actOnPull(snapshot: Snapshot, project: string, number: number, action: PullAction): Promise<ActionResult> {
-      const repo = snapshot.sheet.get(project)?.repo;
-      if (repo === undefined) return { ok: false, status: 404, error: "no repo in the sheet for this project" };
+      const repo = await githubRepo(snapshot, project, false);
+      if (typeof repo !== "string") return { ok: false, status: 404, error: "no GitHub repo for this project" };
       const { listPulls, pullActions } = options;
       if (!listPulls || !pullActions) return { ok: false, status: 503, error: "gh is not available" };
       try {
@@ -232,6 +271,7 @@ export function createWorkshopService(options: WorkshopOptions) {
           sources: [
             ...(entry?.linear === undefined ? [] : [`linear:${entry.linear}`]),
             `artifacts:${entry?.artifacts ?? payload.project}`,
+            ...(payload.repo === undefined ? [] : [`github:${payload.repo}`]),
           ],
           tickets: ticketCount(payload.tickets),
           board: payload.tickets.items.map((t) => t.afk === true),

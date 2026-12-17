@@ -61,6 +61,21 @@ export const ghPulls: PullLister = async (repo) =>
     await gh(["pr", "list", "--repo", repo, "--state", "open", "--limit", "50", "--json", "number,title,url,isDraft,labels,statusCheckRollup"]),
   ) as unknown;
 
+export type IssueLister = PullLister;
+
+export const ghIssues: IssueLister = async (repo) =>
+  JSON.parse(await gh(["issue", "list", "--repo", repo, "--state", "open", "--limit", "50", "--json", "number,title,url"])) as unknown;
+
+export async function gitOrigin(dir: string): Promise<string | undefined> {
+  try {
+    const proc = Bun.spawn(["git", "-C", dir, "remote", "get-url", "origin"], { stdout: "pipe", stderr: "ignore" });
+    const [out, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
+    return code === 0 ? out.trim() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export interface PullActions {
   addLabel(repo: string, number: number, label: string): Promise<void>;
   merge(repo: string, number: number): Promise<void>;
