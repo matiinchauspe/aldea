@@ -6,7 +6,7 @@ import type { Source } from "../../model/source";
 import { ticketCount, type Ticket, type TicketSource } from "../../model/tickets";
 import type { SessionState } from "../../model/sessionstate";
 import { datumOf, initialsOf, nameOf, startedOf } from "../../model/plates";
-import { agentsByUrgency, foldBatons, pullsByUrgency, sourcesOf } from "../../model/urgency";
+import { agentsByUrgency, foldBatons, pullsByUrgency, sourcesOf, type WorkshopSources } from "../../model/urgency";
 import type { Apprentice, Tier } from "../../model/village";
 import type { WorkshopPayload } from "../../server/workshop";
 import type { TerminalWindow } from "../../terminal/host";
@@ -382,6 +382,15 @@ function TrainButton({ project, training, lang }: { project: string; training: T
   );
 }
 
+export function RepoLink({ sources, lang }: { sources: WorkshopSources | undefined; lang: Lang }) {
+  if (sources?.github === undefined) return null;
+  return (
+    <a className="btn" href={`https://github.com/${sources.github}`} target="_blank" rel="noreferrer">
+      {t(lang, "repoOnGithub")} ↗
+    </a>
+  );
+}
+
 function ShellButton({ project, name, lang, onOpened }: { project: string; name: string; lang: Lang; onOpened(window: TerminalWindow, title: string): void }) {
   const opened = useCallback((window: TerminalWindow) => onOpened(window, t(lang, "shellTitle", { name })), [onOpened, lang, name]);
   const { dir, busy, error, open } = useShell(project, opened);
@@ -624,6 +633,7 @@ export function WorkshopPanel({
           )}
           {training && selection.project !== undefined && <TrainButton project={selection.project} training={training} lang={lang} />}
           {selection.project !== undefined && <ShellButton project={selection.project} name={title} lang={lang} onOpened={onCreated} />}
+          <RepoLink sources={state.status === "ready" ? state.payload.sources : undefined} lang={lang} />
           <button className="btn" onClick={refresh}>
             ↻ {t(lang, "refresh")}
           </button>
