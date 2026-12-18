@@ -1,8 +1,8 @@
-import { afterEach, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { afterEach, describe, expect, test } from "bun:test";
+import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fraguaLock, pullActions, parseCommitCount } from "./github";
+import { fraguaLock, gitCommonDir, gitOrigin, pullActions, parseCommitCount } from "./github";
 
 test("reads the bare count gh prints, and nothing else", () => {
   expect(parseCommitCount("1234\n")).toBe(1234);
@@ -51,4 +51,41 @@ test("the lock is read from the default branch's contents, found or not", async 
 
 test("a lock check that fails for another reason throws instead of reading as not installed", async () => {
   await expect(fraguaLock(fakeGh(1, "gh: Bad credentials (HTTP 401)").bin)("me/yunque")).rejects.toThrow("HTTP 401");
+});
+
+describe("reading a checkout", () => {
+  const git = (dir: string, ...args: string[]) =>
+    Bun.spawnSync(["git", "-C", dir, "-c", "user.email=t@t", "-c", "user.name=t", ...args]);
+  function checkout() {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "aldea-git-")));
+    dirs.push(dir);
+    git(dir, "init", "-q");
+    git(dir, "commit", "--allow-empty", "-q", "-m", "init");
+    return dir;
+  }
+
+  test("an origin is its url, and a repo without one or a folder that is no repo is cleanly none", async () => {
+    const dir = checkout();
+    expect(await gitOrigin(dir)).toBeUndefined();
+    git(dir, "remote", "add", "origin", "git@example.com:me/app.git");
+    expect(await gitOrigin(dir)).toBe("git@example.com:me/app.git");
+    const plain = mkdtempSync(join(tmpdir(), "aldea-plain-"));
+    dirs.push(plain);
+    expect(await gitOrigin(plain)).toBeUndefined();
+  });
+
+  test("a worktree shares its repo's common dir, and a clone has its own", async () => {
+    const dir = checkout();
+    const worktree = join(realpathSync(mkdtempSync(join(tmpdir(), "aldea-wt-"))), "wt");
+    dirs.push(join(worktree, ".."));
+    git(dir, "worktree", "add", "-q", "-b", "wt", worktree);
+    const clone = join(realpathSync(mkdtempSync(join(tmpdir(), "aldea-clone-"))), "c");
+    dirs.push(join(clone, ".."));
+    Bun.spawnSync(["git", "clone", "-q", dir, clone]);
+    expect(await gitCommonDir(worktree)).toBe(await gitCommonDir(dir));
+    expect(await gitCommonDir(clone)).not.toBe(await gitCommonDir(dir));
+    const plain = mkdtempSync(join(tmpdir(), "aldea-plain-"));
+    dirs.push(plain);
+    expect(await gitCommonDir(plain)).toBeUndefined();
+  });
 });

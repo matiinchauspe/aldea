@@ -209,6 +209,37 @@ describe("workshop panel data", () => {
       expect(calls).toBe(2);
     });
 
+    test("a failed check keeps the last ok answer until the short ttl has passed", async () => {
+      let calls = 0;
+      let failing = false;
+      const lockChecker = async () => {
+        calls++;
+        if (failing) throw new Error("gh: HTTP 502");
+        return true;
+      };
+      const svc = service({ listPulls: open, lockTtlMs: 0, lockChecker });
+      expect((await svc.workshop(sheet, "yunque", false))?.fragua).toBe(true);
+      failing = true;
+      expect((await svc.workshop(sheet, "yunque", false))?.fragua).toBe(true);
+      expect((await svc.workshop(sheet, "yunque", false))?.fragua).toBe(true);
+      expect(calls).toBe(2);
+    });
+
+    test("a failed check is retried after the short ttl even while the lock's own ttl holds", async () => {
+      let calls = 0;
+      let failing = true;
+      const lockChecker = async () => {
+        calls++;
+        if (failing) throw new Error("gh: HTTP 502");
+        return true;
+      };
+      const svc = service({ listPulls: open, ttlMs: 0, lockChecker });
+      expect((await svc.workshop(sheet, "yunque", false))?.fragua).toBe(false);
+      failing = false;
+      expect((await svc.workshop(sheet, "yunque", false))?.fragua).toBe(true);
+      expect(calls).toBe(2);
+    });
+
     test("it is asked again once its ttl has passed", async () => {
       let calls = 0;
       const svc = service({
@@ -379,10 +410,11 @@ describe("PR actions", () => {
   });
   const sheet = snapshot('[yunque]\nrepo = "me/yunque"\n');
 
-  function harness(listed: unknown[], fail?: "label" | "merge") {
+  function harness(listed: unknown[], fail?: "label" | "merge", lock: () => Promise<boolean> = async () => true) {
     const calls: string[] = [];
     const svc = service({
       listPulls: async () => listed,
+      lockChecker: lock,
       pullActions: {
         async addLabel(repo, number, label) {
           if (fail === "label") throw new Error("gh: no permission");
@@ -401,6 +433,22 @@ describe("PR actions", () => {
     const { svc, calls } = harness([pr(7, [run("COMPLETED", "FAILURE")])]);
     expect(await svc.actOnPull(sheet, "yunque", 7, "fragua")).toEqual({ ok: true });
     expect(calls).toEqual(["label me/yunque#7 agent:review"]);
+  });
+
+  test("sending to Fragua checks the lock, and a repo without one or a failed check gets no label", async () => {
+    const none = harness([pr(7, [])], undefined, async () => false);
+    expect(await none.svc.actOnPull(sheet, "yunque", 7, "fragua")).toEqual({
+      ok: false,
+      status: 409,
+      error: "Fragua is not installed on me/yunque: no .fragua/lock",
+    });
+    const failed = harness([pr(7, [])], undefined, async () => {
+      throw new Error("gh: HTTP 502");
+    });
+    expect(await failed.svc.actOnPull(sheet, "yunque", 7, "fragua")).toEqual({ ok: false, status: 502, error: "gh: HTTP 502" });
+    const unchecked = service({ listPulls: async () => [pr(7, [])], pullActions: { addLabel: async () => {}, merge: async () => {} } });
+    expect(await unchecked.actOnPull(sheet, "yunque", 7, "fragua")).toMatchObject({ ok: false, status: 503 });
+    expect([...none.calls, ...failed.calls]).toEqual([]);
   });
 
   test("merges only a PR whose checks are green, judged on a fresh read", async () => {
@@ -441,6 +489,7 @@ describe("PR actions", () => {
         listings++;
         return [pr(7, [])];
       },
+      lockChecker: async () => true,
       pullActions: { addLabel: async () => {}, merge: async () => {} },
     });
     await svc.workshop(sheet, "yunque", false);
@@ -565,6 +614,23 @@ describe("the GitHub source", () => {
     expect(payload?.pulls).toEqual({ status: "none" });
   });
 
+  test("an origin that could not be read fails the resolve instead of reading as no repo", async () => {
+    const root = workspace();
+    gitRepo(join(root, "repos", "aldea"), "git@github.com:me/aldea.git");
+    const { asked, ...gh } = listers();
+    const svc = service({
+      workspace: root,
+      ...gh,
+      origin: async () => {
+        throw new Error("git: index.lock exists");
+      },
+    });
+    await expect(svc.repo(snapshot("[aldea]\n"), "aldea")).rejects.toThrow("index.lock");
+    const payload = await svc.workshop(snapshot("[aldea]\n"), "aldea", false);
+    expect(payload?.pulls).toEqual({ status: "unavailable", reason: "git: index.lock exists" });
+    expect(asked).toEqual([]);
+  });
+
   test("a failing issue list leaves the other sources listed, with its own reason", async () => {
     const payload = await service({
       workspace: workspace(),
@@ -628,6 +694,29 @@ describe("the GitHub source", () => {
       expect(asked.sort()).toEqual(["issues me/estudio", "pulls me/estudio"]);
     });
 
+    test("a labelled session keeps the deduced GitHub, even with its path on a worktree of the wrapper", async () => {
+      const { root, folder } = wrapperWithWorktree();
+      const { asked, ...gh } = listers();
+      const labelled: BoardSession[] = [{ id: "l1", project: "estudio", lastEventTs: "2026-12-14T10:00:00.000Z" }];
+      await service({ workspace: root, ...gh }).workshop(
+        snapshot(`[estudio]\npath = "${folder}"\n`, labelled),
+        "estudio",
+        false,
+      );
+      expect(asked.sort()).toEqual(["issues me/wrapper", "pulls me/wrapper"]);
+    });
+
+    test("a separate clone sharing the wrapper's origin keeps its deduced GitHub", async () => {
+      const { root } = wrapperWithWorktree();
+      const clone = join(root, "repos", "yunque-copy");
+      Bun.spawnSync(["git", "clone", "-q", root, clone]);
+      git(clone, "remote", "set-url", "origin", "git@github.com:me/wrapper.git");
+      const { asked, ...gh } = listers();
+      const path = realpathSync(clone);
+      await service({ workspace: root, ...gh }).workshop(snapshot("", session(path)), path, false);
+      expect(asked.sort()).toEqual(["issues me/wrapper", "pulls me/wrapper"]);
+    });
+
     test("the wrapper itself keeps its deduced GitHub", async () => {
       const { root } = wrapperWithWorktree();
       const { asked, ...gh } = listers();
@@ -650,6 +739,7 @@ describe("the GitHub source", () => {
     const svc = service({
       workspace: root,
       listPulls: async () => [{ number: 7, url: "u", title: "t", isDraft: false, labels: [], statusCheckRollup: [] }],
+      lockChecker: async () => true,
       pullActions: {
         addLabel: async (repo, number) => void calls.push(`${repo}#${number}`),
         merge: async () => {},

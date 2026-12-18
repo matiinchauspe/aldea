@@ -100,6 +100,20 @@ describe("server", () => {
     expect(own.status).toBe(200);
     void own.body?.cancel();
   });
+
+  test("stopping the server ends the heartbeat of a village stream still open", async () => {
+    const thrown: unknown[] = [];
+    const record = (error: unknown) => thrown.push(error);
+    process.on("uncaughtException", record);
+    cleanup.push(() => void process.off("uncaughtException", record));
+    const running = startServer({ port: 0, tenazaUrl: fakeTenaza(), page: new Response("page"), retryMs: 20, heartbeatMs: 5 });
+    const open = await fetch(`http://127.0.0.1:${running.server.port}/api/village`);
+    void open.body!.getReader().read();
+    await Bun.sleep(20);
+    running.stop();
+    await Bun.sleep(50);
+    expect(thrown).toEqual([]);
+  });
 });
 
 function tempHome() {
@@ -136,7 +150,7 @@ describe("the workshop sheet", () => {
     writeFileSync(join(home, "talleres.toml"), '[yunque]\nbarrio = "herreria"\nrepo = "me/yunque"\n');
     const counts = join(home, "commits.json");
     writeFileSync(counts, JSON.stringify({ "me/yunque": 50 }));
-    const server = aldea(fakeTenaza(), { home, commitCount: fileCommitCount(counts), pollMs: 20 });
+    const server = aldea(fakeTenaza(), { home, commitCount: fileCommitCount(counts), commitTtlMs: 0, pollMs: 20 });
     const tierOnce = async (want: string) => {
       const deadline = Date.now() + 3000;
       let tier;
@@ -648,7 +662,7 @@ describe("the workshop endpoints", () => {
 });
 
 describe("the PR action endpoint", () => {
-  function withRepo(listed: unknown[]) {
+  function withRepo(listed: unknown[], locked = true) {
     const home = tempHome();
     writeFileSync(join(home, "talleres.toml"), '[yunque]\nrepo = "me/yunque"\n');
     const calls: string[] = [];
@@ -660,6 +674,7 @@ describe("the PR action endpoint", () => {
       world: { home },
       workshop: {
         listPulls: async () => listed,
+        lockChecker: async () => locked,
         pullActions: {
           addLabel: async (repo, number, label) => void calls.push(`label ${repo}#${number} ${label}`),
           merge: async (repo, number) => void calls.push(`merge ${repo}#${number}`),
@@ -694,6 +709,18 @@ describe("the PR action endpoint", () => {
     expect(refused.status).toBe(409);
     expect(await refused.json()).toEqual({ error: "checks are fail" });
     expect(bad.calls).toEqual([]);
+  });
+
+  test("sends to Fragua only where the repo has its lock, and says so where it has none", async () => {
+    const unlocked = withRepo(listing("FAILURE"), false);
+    const refused = await unlocked.post({ project: "yunque", number: 7, action: "fragua" });
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({ error: "Fragua is not installed on me/yunque: no .fragua/lock" });
+    expect(unlocked.calls).toEqual([]);
+
+    const locked = withRepo(listing("FAILURE"));
+    expect((await locked.post({ project: "yunque", number: 7, action: "fragua" })).status).toBe(200);
+    expect(locked.calls).toEqual(["label me/yunque#7 agent:review"]);
   });
 
   test("refuses a foreign Origin and any method but POST", async () => {
