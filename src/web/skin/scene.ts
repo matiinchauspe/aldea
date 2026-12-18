@@ -51,6 +51,7 @@ import { OVEN, ovenMouth, plazaProps } from "./plaza";
 import { chimneyMouth, drawSmoke } from "./smoke";
 import { drawLevelUpLabel, drawScaffold } from "./levelup";
 import { drawShadows, type Caster } from "./shadows";
+import { drawBanner, drawFlag, markScale } from "./marks";
 import { drawOwnerLine, drawOwnerYard, ownerOf } from "./owner";
 import { drawSurface, type Viewport } from "./surface";
 import { paintGround, paintSoil, sceneryOf } from "./terrain";
@@ -527,6 +528,8 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   const glows: { at: Pt; radius: number; haze?: false; alpha?: number; rgb?: string; squash?: number }[] = [];
   const screens: { at: Pt; rgb: string; k: number }[] = [];
   const lamps: number[] = [];
+  /** Queued until after the night tint, so the colours hold at any hour. */
+  const marks: { at: Pt; color: string; draw: typeof drawFlag }[] = [];
   const asScreen = (p: Pt) => toScreen(camera, p, size);
   /** Keyed by project, or `FORGE_CROWD` for the plaque. */
   const crowdAt = new Map<string, number>();
@@ -554,6 +557,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
       draw: () => {
         const inside = open > 0.01 ? insideOf(village, workshop, state, clock, seconds) : undefined;
         drawBuilding(ctx, workshop, { open, lit, lod, highlight, inside });
+        marks.push({ at: asScreen(iso(f.x + f.w * 0.22, f.y + f.d / 2, f.H + f.rh)), color: colorOf(workshop), draw: drawFlag });
         if (inside) for (const { at, rgb } of screenGlows(workshop, inside.desks)) screens.push({ at, rgb, k: open });
         const hit = buildingHit(workshop, f, open);
         buildings.push({ ...hit, outline: hit.outline.map(asScreen), reach: hit.reach.map(asScreen) });
@@ -703,6 +707,8 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
       depth: spot.x + spot.y + 0.01,
       draw: () => {
         drawApprentice(ctx, standing, zoom, now, still, lit ? lamps : undefined);
+        // Up close the figure and its plate already say whose it is; the banner is for the zoomed-out village.
+        if (color !== TRIBELESS && zoom < DETAIL_ZOOM) marks.push({ at: asScreen([p[0], p[1] - 44]), color, draw: drawBanner });
         if (!pickable) return;
         const [sx, sy] = asScreen(p);
         people.push({ apprentice, left: sx - 14 * zoom, right: sx + 14 * zoom, top: sy - 52 * zoom, bottom: sy + 4 * zoom });
@@ -847,6 +853,8 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     ctx.fillStyle = rim;
     ctx.fillRect(0, 0, width, height);
   }
+
+  for (const mark of marks) mark.draw(ctx, mark.at, mark.color, markScale(zoom));
 
   for (const { id, owner } of owners) {
     const from = feet.get(id);

@@ -220,26 +220,6 @@ export function chimney(ctx: Ctx, f: Footprint, cx: number, cy: number) {
   solid(ctx, cx - s - 0.05, cy - s - 0.05, top + 14, 2 * s + 0.1, 2 * s + 0.1, 5, "#6b4434");
 }
 
-export function flag(ctx: Ctx, at: Pt, color: string) {
-  ctx.strokeStyle = "#2b2b2b";
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(at[0], at[1]);
-  ctx.lineTo(at[0], at[1] - 30);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(at[0], at[1] - 30);
-  ctx.quadraticCurveTo(at[0] + 9, at[1] - 31, at[0] + 19, at[1] - 27);
-  ctx.lineTo(at[0] + 19, at[1] - 19);
-  ctx.quadraticCurveTo(at[0] + 9, at[1] - 23, at[0], at[1] - 21);
-  ctx.closePath();
-  ctx.fillStyle = color;
-  ctx.fill();
-  ctx.strokeStyle = "rgba(0,0,0,.3)";
-  ctx.lineWidth = 1;
-  ctx.stroke();
-}
-
 function hangSign(ctx: Ctx, f: Footprint, color: string) {
   const z = f.H * 0.66;
   const p0 = iso(f.x + 0.5, f.y + f.d, z);
@@ -590,7 +570,7 @@ export function drawBuilding(ctx: Ctx, workshop: Workshop, look: BuildingLook) {
   const f = footprintOf(workshop);
   const style = styleFor(workshop);
   const color = colorOf(workshop);
-  const { x, y, w, d, H } = f;
+  const { x, y, w, d } = f;
   drawShell(ctx, f, style, look, {
     interior: () => interior(ctx, f, style, look.inside, look.lod),
     decorate: () => decorate(ctx, f, style, color, look, workshop.tier),
@@ -598,7 +578,6 @@ export function drawBuilding(ctx: Ctx, workshop: Workshop, look: BuildingLook) {
       roof(ctx, f, style, roofColor(color), look.lod);
       if (style.kind !== "hall") chimney(ctx, f, x + w * 0.78, y + d * 0.3);
       if (style.kind === "mill" && !look.lod) sails(ctx, f);
-      flag(ctx, iso(x + w * 0.22, y + d / 2, H + f.rh), color);
     },
   });
 }
