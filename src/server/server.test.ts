@@ -473,7 +473,7 @@ describe("train agent", () => {
     expect(status).toBe(200);
     expect(body.ticket).toBeUndefined();
     expect(opened[0]).toMatchObject({ name: "yunque" });
-    expect(opened[0]!.command).toContain("tenaza label project=yunque. Then wait for instructions");
+    expect(opened[0]!.command).toContain("tenaza label project=yunque. In the harness this is project yunque, whose artifacts are in .yun/artifacts/yunque/. Then wait for instructions");
     expect(opened[0]!.command).not.toContain("ticket=");
   });
 
@@ -482,7 +482,7 @@ describe("train agent", () => {
     await ready();
     const response = await fetch(`${base}/api/apprentice`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ project: "tenaza" }) });
     expect(response.status).toBe(200);
-    expect(opened[0]!.command).toContain("tenaza label project=tenaza. Then wait");
+    expect(opened[0]!.command).toContain("tenaza label project=tenaza. In the harness this is project tenaza, whose artifacts are in .yun/artifacts/tenaza/. Then wait");
   });
 
   test("resumes a baton with an agent labelled by its project alone, and refuses a file .yun/handoffs does not list", async () => {
@@ -499,8 +499,32 @@ describe("train agent", () => {
     const response = await post({ project: "yunque", baton: "handoff-yunque-x.md" });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ window: { id: "@1", name: "yunque", command: "claude", path: root } });
-    expect(opened[0]!.command).toContain("tenaza label project=yunque. Then read the baton .yun/handoffs/handoff-yunque-x.md");
+    expect(opened[0]!.command).toContain("tenaza label project=yunque. In the harness this is project yunque, whose artifacts are in .yun/artifacts/yunque/. Then read the baton .yun/handoffs/handoff-yunque-x.md");
     expect(opened[0]!.command).not.toContain("ticket=");
+  });
+
+  test("on a path-named workshop, Delegate, Train and Resume label with its path and name the folder its tickets are read from", async () => {
+    const repo = join(tempHome(), "estudio");
+    mkdirSync(join(repo, ".git"), { recursive: true });
+    const { opened, ready, base, root } = withTickets([{ id: "a", project: repo }]);
+    mkdirSync(join(root, ".yun", "artifacts", "estudio", "v2"), { recursive: true });
+    for (const n of ["07", "08"]) writeFileSync(join(root, ".yun", "artifacts", "estudio", "v2", `${n}-t.md`), `# ${n} — T${n}\n\n**Status:** open\n`);
+    mkdirSync(join(root, ".yun", "handoffs"), { recursive: true });
+    writeFileSync(join(root, ".yun", "handoffs", "handoff-estudio-x.md"), "# Handoff\n");
+    await ready();
+    const message = await nextMessage(await fetch(`${base}/api/village`));
+    expect(message.status === "up" && message.village.workshops.map((w) => w.project)).toContain(repo);
+    const post = (body: unknown) =>
+      fetch(`${base}/api/apprentice`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+    expect((await post({ project: repo, ticket: "v2/07" })).status).toBe(200);
+    expect(((await (await post({ project: repo })).json()) as { ticket?: string }).ticket).toBe("v2/08");
+    expect((await post({ project: repo, baton: "handoff-estudio-x.md" })).status).toBe(200);
+
+    const [delegate, train, resume] = opened.map((w) => w.command);
+    expect(delegate).toContain(`tenaza label project=${repo} ticket=v2/07. In the harness this is project estudio, whose artifacts are in .yun/artifacts/estudio/. Then read ticket v2/07 of project estudio`);
+    expect(train).toContain(`tenaza label project=${repo} ticket=v2/08. In the harness this is project estudio`);
+    expect(resume).toContain(`tenaza label project=${repo}. In the harness this is project estudio, whose artifacts are in .yun/artifacts/estudio/. Then read the baton`);
   });
 
   test("a GET says whether training can work, and why not", async () => {

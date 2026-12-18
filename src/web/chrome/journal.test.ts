@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { Apprentice, Tier, Village } from "../../model/village";
+import { nameFor } from "../../model/names";
 import { line } from "./ActivityLog";
-import { FEED_LINES, FEED_MS, JOURNAL_LENGTH, feedOf, journal as journalIn, record, shownAt, type Entry, type Shown } from "./journal";
+import { FEED_LINES, FEED_MS, JOURNAL_LENGTH, feedOf, journal, record, shownAt, type Entry, type Shown } from "./journal";
 
 const NOW = new Date("2026-12-14T12:00:00.000Z");
 const recent = new Date(NOW.getTime() - 60_000).toISOString();
@@ -19,8 +20,6 @@ function apprentice(id: string, over: Partial<Apprentice> = {}): Apprentice {
 }
 
 const seen = (frame: Village) => shownAt(frame, NOW);
-const WORDS = { since: (time: string) => `since ${time}` };
-const journal = (shown: Shown | undefined, after: Village, now: Date) => journalIn(shown, after, now, WORDS);
 
 function village(...apprentices: Apprentice[]): Village {
   return {
@@ -69,10 +68,10 @@ describe("the activity journal reads what changed between two village frames", (
     const after = village(quiet("1", 10), { ...quiet("2", 20), ...waiting }, { ...quiet("3", 30), ...waiting });
     const entries = journal(seen(before), after, NOW);
     expect(entries).toEqual([
-      { kind: "waiting", who: "since 09:05:20 · Yunque" },
-      { kind: "waiting", who: "since 09:05:30 · Yunque" },
+      { kind: "waiting", who: `${nameFor("2")} · Yunque` },
+      { kind: "waiting", who: `${nameFor("3")} · Yunque` },
     ]);
-    expect(line("en", entries[0]!)).toBe("since 09:05:20 · Yunque: waiting on you ❗");
+    expect(line("en", entries[0]!)).toBe(`${nameFor("2")} · Yunque: waiting on you ❗`);
   });
 
   test("an unchanged frame writes nothing", () => {

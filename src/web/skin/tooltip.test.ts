@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Board, BoardSession } from "../../model/board";
 import type { Sheet } from "../../model/sheet";
+import { nameFor } from "../../model/names";
 import { buildVillage, rememberGathering, type Village } from "../../model/village";
 import type { Hits } from "./pick";
 import { campOutline } from "./props";
@@ -51,8 +52,8 @@ describe("an apprentice's tooltip", () => {
     const startedAt = new Date(2026, 0, 5, 14, 2).toISOString();
     const camping = village([session("b", "/home/me/stray", { startedAt } as never)], SHEET, {}, ["/home/me/stray"]);
     const tip = tipOf({ kind: "apprentice", id: "b" }, camping, "en", NOW)!;
-    expect(tip.title).toBe("since 14:02");
-    expect(tip.lines[0]!.text).toBe("Outskirts · working");
+    expect(tip.title).toBe(nameFor("b"));
+    expect(tip.lines.map((l) => l.text)).toEqual(["Outskirts · working", "since 14:02"]);
     expect(tip.bar).toBeUndefined();
   });
 
