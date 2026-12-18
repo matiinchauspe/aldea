@@ -9,7 +9,7 @@ import { startServer, type ServerOptions, type VillageMessage } from "./server";
 import { fileCommitCount } from "./github";
 import { frameData, takeFrames } from "./tenaza";
 import type { OpenWindow, TerminalHost, TerminalViewer, ViewerEvents } from "../terminal/host";
-import { resizeMessage } from "../terminal/protocol";
+import { resizeMessage, scrollMessage } from "../terminal/protocol";
 
 const cleanup: (() => void)[] = [];
 afterEach(() => {
@@ -277,6 +277,7 @@ describe("the workshop sheet", () => {
 function fakeTerminals() {
   const received: (string | Uint8Array)[] = [];
   const resizes: [number, number][] = [];
+  const scrolls: number[] = [];
   let events: ViewerEvents | undefined;
   const host: TerminalHost = {
     windows: async () => [{ id: "@1", name: "w", command: "sh", path: "/p" }],
@@ -288,12 +289,13 @@ function fakeTerminals() {
       const viewer: TerminalViewer = {
         write: (input) => received.push(input),
         resize: (cols, rows) => resizes.push([cols, rows]),
+        scroll: (lines) => scrolls.push(lines),
         close: () => {},
       };
       return viewer;
     },
   };
-  return { host, received, resizes, emit: (bytes: Uint8Array) => events?.onData(bytes) };
+  return { host, received, resizes, scrolls, emit: (bytes: Uint8Array) => events?.onData(bytes) };
 }
 
 async function until(check: () => boolean) {
@@ -326,11 +328,13 @@ describe("terminal websocket", () => {
     await new Promise((resolve) => (socket.onopen = resolve));
 
     socket.send(resizeMessage(90, 20));
+    socket.send(scrollMessage(-3));
     socket.send('\x03{"not":"json"}\x1b[A');
     terminals.emit(new Uint8Array([104, 105]));
 
-    await until(() => terminals.received.length === 1 && output.length === 1);
+    await until(() => terminals.received.length === 1 && output.length === 1 && terminals.scrolls.length === 1);
     expect(terminals.resizes).toEqual([[90, 20]]);
+    expect(terminals.scrolls).toEqual([-3]);
     expect(terminals.received).toEqual(['\x03{"not":"json"}\x1b[A']);
     expect(Array.from(output[0]!)).toEqual([104, 105]);
   });

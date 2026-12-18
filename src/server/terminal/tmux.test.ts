@@ -115,6 +115,36 @@ describe("tmux adapter", () => {
     }
   });
 
+  test("scrolling walks the pane's history without touching any option, and the live bottom takes typing again", async () => {
+    const window = await host.open({ name: "history", cwd: "/tmp", command: `sh -c 'seq 1 500; stty raw -echo; echo ready; cat -vt'` });
+    const { viewer, seen } = await watch(host, window.id);
+    await until(() => seen().includes("ready"), "the program to start");
+    const options = () => [tmux("show-options", "-g"), tmux("show-options", "-t", "=aldea"), tmux("show-window-options", "-g")].join("\n");
+    const before = options();
+    const pane = () => tmux("display-message", "-p", "-t", window.id, "#{pane_in_mode} #{scroll_position}").split(" ").map(Number);
+
+    expect(pane()[0]).toBe(0);
+    viewer.scroll(-20);
+    await until(() => pane()[0] === 1 && pane()[1]! >= 20, "the pane to scroll back into its history");
+    viewer.scroll(5);
+    await until(() => pane()[1]! > 0 && pane()[1]! < 20, "a scroll back down to come closer to the bottom");
+    viewer.scroll(1000);
+    await until(() => pane()[0] === 0, "the live pane to return at the bottom");
+
+    const mark = seen().length;
+    viewer.write("typed");
+    await until(() => seen().slice(mark).includes("typed"), "typing to reach the program");
+    expect(options()).toBe(before);
+  });
+
+  test("scrolling down on a live pane does not enter history", async () => {
+    const window = await host.open({ name: "live", cwd: "/tmp", command: "sleep 60" });
+    const { viewer } = await watch(host, window.id);
+    viewer.scroll(10);
+    await Bun.sleep(300);
+    expect(tmux("display-message", "-p", "-t", window.id, "#{pane_in_mode}")).toBe("0");
+  });
+
   test("Ctrl-C interrupts the program", async () => {
     const window = await host.open({
       name: "interrupt",
