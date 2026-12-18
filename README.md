@@ -71,7 +71,9 @@ With `ALDEA_WORKSPACE` set, each workshop's panel lists, with no table at all:
 - **GitHub issues and pull requests** of the repo its `origin` remote points to. The village
   finds the workshop's repo at `repos/<project>/` in the workspace (the workspace root itself for
   `yunque`), or, for an agent with no project label, the git repo it runs in. Issues read as
-  `GH-<number>`.
+  `GH-<number>`. A worktree of the wrapper, such as an Orca workspace, shares the wrapper's
+  `origin` and so gets no deduced repo; set `repo` to give it one. Its artifacts are read from
+  `.yun/artifacts/<folder>/`.
 - **Batons** from `.yun/handoffs/`, under "Where you left off".
 
 Each row is marked with its source, and a source that fails says why without hiding the others.
@@ -83,7 +85,7 @@ Set a key on the project's table only when the default above is wrong for it:
 | Key | Set it when |
 | --- | ----------- |
 | `linear = "RES"` | The project's tickets live in Linear. A team cannot be deduced, so Linear is read only when declared, and it needs `LINEAR_API_KEY`. |
-| `repo = "owner/name"` | The GitHub repo is not the `origin`, such as a fork, or the `origin` is not on GitHub. It wins over the deduced one. It is also the only repo whose commit count grows the building from Cabin to House to Hall; without it the building stays a Cabin. |
+| `repo = "owner/name"` | The GitHub repo is not the `origin`, such as a fork, or the `origin` is not on GitHub. It wins over the deduced one. Its commit count, like the deduced repo's, grows the building from Cabin to House to Hall. |
 | `path = "~/code/app"` | The repo is not at `repos/<project>/`. Absolute, or starting with `~/`. An agent labelled with the project, as Delegate's are, does not tell the village where its repo is. |
 | `artifacts = "<folder>"` | The `.yun/artifacts` folder is named differently from the project. |
 | `color = "#3366cc"` | You want the tribe in a colour of your own. |
