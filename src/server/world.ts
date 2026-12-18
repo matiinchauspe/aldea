@@ -114,13 +114,14 @@ export function createWorld(options: WorldOptions) {
 
   const commitTtl = options.commitTtlMs ?? 15 * 60_000;
   const countedAt: Record<string, number> = {};
-  let countedSet = "";
 
   async function refreshCommits() {
     if (!commitCount) return;
     const current = latest;
-    const resolved: Record<string, string> = {};
+    let changed = false;
+    // Skipped while Tenaza is down: an empty answer would turn every Hall back into a Cabin.
     if (current && resolveRepo) {
+      const resolved: Record<string, string> = {};
       await Promise.all(
         current.village.workshops.map(async ({ project }) => {
           let repo: string | undefined;
@@ -132,14 +133,12 @@ export function createWorld(options: WorldOptions) {
           if (repo !== undefined) resolved[project] = repo;
         }),
       );
+      const key = (record: Record<string, string>) => JSON.stringify(Object.entries(record).sort(([a], [b]) => a.localeCompare(b)));
+      changed = key(resolved) !== key(repos);
+      repos = resolved;
     }
-    const key = (record: Record<string, string>) => JSON.stringify(Object.entries(record).sort(([a], [b]) => a.localeCompare(b)));
-    let changed = key(resolved) !== key(repos);
-    repos = resolved;
-    const wanted = [...new Set([...Object.values(resolved), ...[...sheet.values()].flatMap((entry) => (entry.repo ? [entry.repo] : []))])].sort();
-    const setChanged = wanted.join("\n") !== countedSet;
-    countedSet = wanted.join("\n");
-    const due = wanted.filter((repo) => setChanged || countedAt[repo] === undefined || now() - countedAt[repo] >= commitTtl);
+    const wanted = [...new Set([...Object.values(repos), ...[...sheet.values()].flatMap((entry) => (entry.repo ? [entry.repo] : []))])];
+    const due = wanted.filter((repo) => countedAt[repo] === undefined || now() - countedAt[repo] >= commitTtl);
     await Promise.all(
       due.map(async (repo) => {
         const count = await commitCount(repo);
@@ -156,10 +155,23 @@ export function createWorld(options: WorldOptions) {
   }
 
   let recounting: Promise<void> | undefined;
-  /** Joins a recount already under way, so a slow gh never stacks a second one on the next poll. */
+  let followUp: Promise<void> | undefined;
+  /**
+   * One recount at a time, so a slow gh never stacks them; one asked for meanwhile runs once after it,
+   * since what prompted it (a `talleres.toml` edit) may postdate what the running one read.
+   */
   function recount(): Promise<void> {
-    recounting ??= refreshCommits().finally(() => (recounting = undefined));
-    return recounting;
+    if (recounting === undefined) {
+      recounting = refreshCommits().finally(() => (recounting = undefined));
+      return recounting;
+    }
+    followUp ??= recounting
+      .catch(() => {})
+      .then(() => {
+        followUp = undefined;
+        return recount();
+      });
+    return followUp;
   }
 
   const poll = setInterval(() => {

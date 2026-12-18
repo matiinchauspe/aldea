@@ -15,7 +15,7 @@ export interface ShellFacts {
   isDir(path: string): boolean;
 }
 
-export type ShellDir = { cwd: string } | { reason: "no-repo" };
+export type ShellDir = { cwd: string; from: "path" | "session" | "convention" } | { reason: "no-repo" };
 
 /**
  * The `repos/` rung is a bridge until Yunque is installed globally and agents run inside their own
@@ -28,7 +28,11 @@ export function shellDir(project: string, facts: ShellFacts): ShellDir {
       : project === "yunque"
         ? facts.workspace
         : join(facts.workspace, "repos", project);
-  const rungs = [facts.path, ...facts.sessionRoots, convention];
-  const cwd = rungs.find((dir): dir is string => dir !== undefined && facts.isDir(dir));
-  return cwd === undefined ? { reason: "no-repo" } : { cwd };
+  const rungs = [
+    { dir: facts.path, from: "path" as const },
+    ...facts.sessionRoots.map((dir) => ({ dir, from: "session" as const })),
+    { dir: convention, from: "convention" as const },
+  ];
+  const rung = rungs.find((r): r is { dir: string; from: typeof r.from } => r.dir !== undefined && facts.isDir(r.dir));
+  return rung === undefined ? { reason: "no-repo" } : { cwd: rung.dir, from: rung.from };
 }

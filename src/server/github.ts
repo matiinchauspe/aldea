@@ -1,3 +1,5 @@
+import { resolve } from "node:path";
+
 const QUERY = `query($owner: String!, $name: String!) {
   repository(owner: $owner, name: $name) { defaultBranchRef { target { ... on Commit { history { totalCount } } } } }
 }`;
@@ -93,8 +95,16 @@ async function gitAnswer(dir: string, args: string[], none?: RegExp): Promise<st
 
 export const gitOrigin = (dir: string) => gitAnswer(dir, ["remote", "get-url", "origin"], /No such remote/);
 
-/** Shared by a repo and its worktrees, never by a clone. */
-export const gitCommonDir = (dir: string) => gitAnswer(dir, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+export const gitRoot = (dir: string) => gitAnswer(dir, ["rev-parse", "--show-toplevel"]);
+
+/**
+ * Shared by a repo and its worktrees, never by a clone. Git answers it relative to `dir` unless told
+ * `--path-format=absolute`, which needs git 2.31.
+ */
+export async function gitCommonDir(dir: string): Promise<string | undefined> {
+  const answer = await gitAnswer(dir, ["rev-parse", "--git-common-dir"]);
+  return answer === undefined ? undefined : resolve(dir, answer);
+}
 
 export interface PullActions {
   addLabel(repo: string, number: number, label: string): Promise<void>;

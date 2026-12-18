@@ -72,7 +72,7 @@ export interface WorkshopOptions {
 
 export type ActionResult = { ok: true } | { ok: false; status: 404 | 409 | 502 | 503; error: string };
 
-/** An unlabelled session's project is its git root path, which must never reach `.yun/artifacts/` or a plate. */
+/** An unlabelled session's project is its git root path, which must never reach `.yun/artifacts/` or the panel's sources. */
 const artifactsFolder = (entry: { artifacts?: string } | undefined, project: string) => entry?.artifacts ?? projectName(project);
 
 const unavailable = (error: unknown): { status: "unavailable"; reason: string } => ({
@@ -155,12 +155,25 @@ export function createWorkshopService(options: WorkshopOptions) {
     }
   };
 
+  const commonDir = options.commonDir ?? gitCommonDir;
+  function remembered<T>(promise: Promise<T>, forget: () => void): Promise<T> {
+    promise.catch(forget);
+    return promise;
+  }
+  let wrapperCommon: Promise<string | undefined> | undefined;
+  const verdicts = new Map<string, Promise<boolean>>();
+
   /** A worktree shares the wrapper's `origin`, so deducing it would show the wrapper's issues and PRs as its own. */
-  async function wrapperWorktree(project: string, dir: string): Promise<boolean> {
-    if (workspace === undefined || !project.startsWith("/") || real(dir) === real(workspace)) return false;
-    const commonDir = options.commonDir ?? gitCommonDir;
-    const [own, wrapper] = await Promise.all([commonDir(dir), commonDir(workspace)]);
-    return own !== undefined && wrapper !== undefined && real(own) === real(wrapper);
+  function wrapperWorktree(dir: string): Promise<boolean> {
+    if (workspace === undefined || real(dir) === real(workspace)) return Promise.resolve(false);
+    const known = verdicts.get(dir);
+    if (known) return known;
+    wrapperCommon ??= remembered(commonDir(workspace), () => (wrapperCommon = undefined));
+    const verdict = Promise.all([commonDir(dir), wrapperCommon]).then(
+      ([own, wrapper]) => own !== undefined && wrapper !== undefined && real(own) === real(wrapper),
+    );
+    verdicts.set(dir, remembered(verdict, () => verdicts.delete(dir)));
+    return verdict;
   }
 
   async function githubRepo(snapshot: Snapshot, project: string, refresh: boolean): Promise<string | { reason: string } | undefined> {
@@ -169,7 +182,8 @@ export function createWorkshopService(options: WorkshopOptions) {
     const dir = await repoDir(snapshot, project, { workspace, gitRoot: options.gitRoot });
     if (dir === undefined || "reason" in dir) return { reason: "no-repo" };
     const deduced = parseOrigin((await origin(dir.cwd, refresh)) ?? "");
-    if (deduced !== undefined && (await wrapperWorktree(project, dir.cwd))) return undefined;
+    // A sheet's `path` is a choice someone wrote down; a session root is only where an agent happened to run.
+    if (deduced !== undefined && dir.from === "session" && (await wrapperWorktree(dir.cwd))) return undefined;
     return deduced;
   }
 
@@ -321,19 +335,13 @@ export function createWorkshopService(options: WorkshopOptions) {
       }
     },
 
-    /** Reads the panels' cached sources, so the plates and the top bar cost no extra `gh` or Linear calls. */
+    /** Reads the panels' cached answers, so the plates and the top bar cost no extra `gh` or Linear calls. */
     async plates(snapshot: Snapshot): Promise<Record<string, PlateFacts>> {
       const payloads = await Promise.all(snapshot.village.workshops.map((w) => service.workshop(snapshot, w.project, false)));
       const plates: Record<string, PlateFacts> = {};
       for (const payload of payloads) {
         if (!payload?.project) continue;
-        const entry = snapshot.sheet.get(payload.project);
         plates[payload.project] = {
-          sources: [
-            ...(entry?.linear === undefined ? [] : [`linear:${entry.linear}`]),
-            `artifacts:${artifactsFolder(entry, payload.project)}`,
-            ...(payload.repo === undefined ? [] : [`github:${payload.repo}`]),
-          ],
           board: payload.tickets.items.map((t) => t.afk === true),
           pulls:
             payload.pulls.status === "ok" ? payload.pulls.items.map(({ number, checks, draft }) => ({ number, checks, draft })) : [],

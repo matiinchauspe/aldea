@@ -5,8 +5,6 @@ import { contextBarOf, kilo, stateOf } from "./states";
 import { projectName, type Apprentice, type Village, type Workshop } from "./village";
 
 export interface PlateFacts {
-  /** As `linear:<TEAM>` or `artifacts:<folder>`. */
-  sources?: string[];
   /** One entry per open ticket, true where it is AFK. */
   board?: boolean[];
   pulls: { number: number; checks: ChecksState; draft: boolean }[];

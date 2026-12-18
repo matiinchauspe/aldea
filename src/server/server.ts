@@ -159,8 +159,12 @@ export function startServer(options: ServerOptions) {
         const snapshot = world.snapshot();
         if (!snapshot) return Response.json({ error: "Tenaza is down" }, { status: 503 });
         if (request.method === "GET") {
-          const dir = await shells.resolve(snapshot, new URL(request.url).searchParams.get("project") ?? "");
-          return dir ? Response.json(dir) : Response.json({ error: "No such workshop" }, { status: 404 });
+          try {
+            const dir = await shells.resolve(snapshot, new URL(request.url).searchParams.get("project") ?? "");
+            return dir ? Response.json(dir) : Response.json({ error: "No such workshop" }, { status: 404 });
+          } catch (error) {
+            return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: 502 });
+          }
         }
         const body = (await request.json().catch(() => undefined)) as Record<string, unknown> | undefined;
         if (typeof body?.project !== "string") return Response.json({ error: "Expected a project" }, { status: 400 });
