@@ -70,6 +70,16 @@ describe("workshop panel data", () => {
       unavailable: [],
     });
     expect(payload?.pulls).toEqual({ status: "none" });
+    expect(payload?.sources).toEqual({ artifacts: "yunque" });
+  });
+
+  test("the sources name the artifacts folder, the GitHub repo and the Linear team the workshop reads", async () => {
+    const payload = await service({ workspace: workspace() }).workshop(
+      snapshot('[yunque]\nartifacts = "elsewhere"\nrepo = "me/yunque"\nlinear = "YUN"\n'),
+      "yunque",
+      false,
+    );
+    expect(payload?.sources).toEqual({ artifacts: "elsewhere", github: "me/yunque", linear: "YUN" });
   });
 
   test("the Outskirts hold the batons no workshop owns", async () => {

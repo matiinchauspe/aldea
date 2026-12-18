@@ -6,6 +6,7 @@ import type { Source } from "../../model/source";
 import { ticketCount, type Ticket, type TicketSource } from "../../model/tickets";
 import type { SessionState } from "../../model/sessionstate";
 import { datumOf, nameOf } from "../../model/plates";
+import { agentsByUrgency, foldBatons, pullsByUrgency, sourcesOf } from "../../model/urgency";
 import type { Apprentice, Tier } from "../../model/village";
 import type { WorkshopPayload } from "../../server/workshop";
 import type { TerminalWindow } from "../../terminal/host";
@@ -73,6 +74,25 @@ function countOf<T>(source: Source<T[]>): number | undefined {
 }
 
 const SOURCE_KEY: Record<TicketSource, Key> = { artifacts: "sourceArtifacts", linear: "sourceLinear", github: "sourceGithub" };
+
+const SOURCE_ICON: Record<TicketSource, ReactNode> = {
+  artifacts: <path d="M3 2.5h6l2.5 2.5v8.5h-8.5zM9 2.5V5h2.5" />,
+  linear: <path d="M2.5 9.5 6.5 13.5M2.5 6.5 9.5 13.5M4 3.8a6 6 0 0 1 8.2 8.4" />,
+  github: <path d="M5 3v7M5 10a2 2 0 1 0 0 .01M5 3a1.5 1.5 0 1 0 0 .01M11 4.5a1.5 1.5 0 1 0 0 .01M11 6c0 3-6 1.5-6 4" />,
+};
+
+/** A glyph, so the title keeps the row's width. */
+function SourceIcon({ source, lang }: { source: TicketSource; lang: Lang }) {
+  const label = t(lang, SOURCE_KEY[source]);
+  return (
+    <svg className="wp-source" data-source={source} viewBox="0 0 16 16" width="14" height="14" role="img" aria-label={label}>
+      <title>{label}</title>
+      <g fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+        {SOURCE_ICON[source]}
+      </g>
+    </svg>
+  );
+}
 
 /** `no-repo` is the one reason the server sends as a code, so it reads in the viewer's language. */
 const why = (lang: Lang, reason: string) => (reason === "no-repo" ? t(lang, "shellNoRepo") : reason);
@@ -302,11 +322,7 @@ function TicketRow({
 
   return (
     <li className="wp-ticket">
-      <span className="wp-num">{ticket.id}</span>
       <span className="wp-ticket-title">
-        <span className="wp-source" data-source={ticket.source}>
-          {t(lang, SOURCE_KEY[ticket.source])}
-        </span>{" "}
         {ticket.url ? (
           <a href={ticket.url} target="_blank" rel="noreferrer">
             {ticket.title}
@@ -315,15 +331,19 @@ function TicketRow({
           ticket.title
         )}
       </span>
+      <span className="wp-ticket-meta">
+        <SourceIcon source={ticket.source} lang={lang} />
+        <span className="wp-ticket-id">{ticket.id}</span>
+      </span>
       {agent ? (
-        <span className="wp-ticket-agent">
+        <span className="wp-ticket-action wp-ticket-agent">
           <span className={`wp-state wp-state-${agent.state}`}>{t(lang, STATE_KEY[agent.state])}</span>
           <button className="btn" onClick={() => onOpen(agent.apprentice)}>
             {t(lang, "openAgent")}
           </button>
         </span>
       ) : (
-        <button className="btn" disabled={busy} onClick={() => void create()}>
+        <button className="btn wp-ticket-action" disabled={busy} onClick={() => void create()}>
           {t(lang, "delegate")}
         </button>
       )}
@@ -433,117 +453,125 @@ function Panel({
   onChanged,
 }: Omit<Props, "selection" | "title" | "place" | "tier" | "training" | "onClose"> & { payload: WorkshopPayload; onChanged(): void }) {
   const { notebook } = payload;
+  const agents = agentsByUrgency(apprentices, stateOf);
+  const notebookSection = (
+    <Section title={t(lang, "notebook")}>
+      <div className="wp-notebook">
+        <Body lang={lang} source={notebook.efforts} empty={t(lang, "noEfforts")}>
+          {(efforts) => {
+            const { newest, older } = foldBatons(efforts);
+            if (newest === undefined) return <p className="wp-empty">{t(lang, "noEfforts")}</p>;
+            const baton = (effort: Effort) => (
+              <Baton key={effort.file} effort={effort} project={payload.project} lang={lang} onCreated={onCreated} />
+            );
+            return (
+              <>
+                <ul>{baton(newest)}</ul>
+                {older.length > 0 && (
+                  <details className="wp-older">
+                    <summary>{t(lang, "olderBatons", { count: older.length })}</summary>
+                    <ul>{older.map(baton)}</ul>
+                  </details>
+                )}
+              </>
+            );
+          }}
+        </Body>
+        {payload.project !== undefined && (
+          <>
+            <div className="wp-kv">
+              {t(lang, "nextTicket")}:{" "}
+              <Body lang={lang} source={notebook.next} empty={t(lang, "noNextTicket")}>
+                {(next) =>
+                  next ? (
+                    <b>
+                      {next.feature} #{next.number} {next.title}
+                    </b>
+                  ) : (
+                    <span className="wp-empty">{t(lang, "noNextTicket")}</span>
+                  )
+                }
+              </Body>
+            </div>
+            <div className="wp-kv">
+              {t(lang, "lastActivity")}:{" "}
+              {notebook.lastActivity ? (
+                <b>
+                  {age(lang, Date.parse(notebook.lastActivity.ts))}
+                  {notebook.lastActivity.ticket && ` · ${notebook.lastActivity.ticket}`}
+                </b>
+              ) : (
+                <span className="wp-empty">{t(lang, "noActivity")}</span>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </Section>
+  );
+  if (payload.project === undefined) return notebookSection;
   return (
     <>
-      <Section title={t(lang, "notebook")}>
-        <div className="wp-notebook">
-          <Body lang={lang} source={notebook.efforts} empty={t(lang, "noEfforts")}>
-            {(efforts) =>
-              efforts.length === 0 ? (
-                <p className="wp-empty">{t(lang, "noEfforts")}</p>
-              ) : (
-                <ul>
-                  {efforts.map((effort) => (
-                    <Baton key={effort.file} effort={effort} project={payload.project} lang={lang} onCreated={onCreated} />
-                  ))}
-                </ul>
-              )
-            }
-          </Body>
-          {payload.project !== undefined && (
-            <>
-              <div className="wp-kv">
-                {t(lang, "nextTicket")}:{" "}
-                <Body lang={lang} source={notebook.next} empty={t(lang, "noNextTicket")}>
-                  {(next) =>
-                    next ? (
-                      <b>
-                        {next.feature} #{next.number} {next.title}
-                      </b>
-                    ) : (
-                      <span className="wp-empty">{t(lang, "noNextTicket")}</span>
-                    )
-                  }
-                </Body>
-              </div>
-              <div className="wp-kv">
-                {t(lang, "lastActivity")}:{" "}
-                {notebook.lastActivity ? (
-                  <b>
-                    {age(lang, Date.parse(notebook.lastActivity.ts))}
-                    {notebook.lastActivity.ticket && ` · ${notebook.lastActivity.ticket}`}
-                  </b>
-                ) : (
-                  <span className="wp-empty">{t(lang, "noActivity")}</span>
-                )}
-              </div>
-            </>
-          )}
-        </div>
+      <Section title={t(lang, "apprenticesHeading")} count={agents.length}>
+        {agents.length === 0 ? (
+          <p className="wp-empty">{t(lang, "noApprentices")}</p>
+        ) : (
+          <ul>
+            {agents.map((apprentice) => (
+              <ApprenticeRow
+                key={apprentice.id}
+                apprentice={apprentice}
+                state={stateOf(apprentice)}
+                open={apprentice.id === openApprentice}
+                color={color}
+                lang={lang}
+                onSelect={onSelectApprentice}
+              />
+            ))}
+          </ul>
+        )}
       </Section>
-      {payload.project !== undefined && (
-        <>
-          <Section title={t(lang, "apprenticesHeading")} count={apprentices.length}>
-            {apprentices.length === 0 ? (
-              <p className="wp-empty">{t(lang, "noApprentices")}</p>
+      <Section title={t(lang, "pullRequests")} count={countOf(payload.pulls)}>
+        <Body lang={lang} source={payload.pulls} empty={t(lang, "noPullRequests")}>
+          {(pulls) =>
+            pulls.length === 0 ? (
+              <p className="wp-empty">{t(lang, "noPullRequests")}</p>
             ) : (
               <ul>
-                {apprentices.map((apprentice) => (
-                  <ApprenticeRow
-                    key={apprentice.id}
-                    apprentice={apprentice}
-                    state={stateOf(apprentice)}
-                    open={apprentice.id === openApprentice}
-                    color={color}
-                    lang={lang}
-                    onSelect={onSelectApprentice}
-                  />
+                {pullsByUrgency(pulls).map((pull) => (
+                  <PullRow key={pull.number} pull={pull} project={payload.project!} fragua={payload.fragua} lang={lang} onChanged={onChanged} />
                 ))}
               </ul>
-            )}
-          </Section>
-          <Section title={t(lang, "pullRequests")} count={countOf(payload.pulls)}>
-            <Body lang={lang} source={payload.pulls} empty={t(lang, "noPullRequests")}>
-              {(pulls) =>
-                pulls.length === 0 ? (
-                  <p className="wp-empty">{t(lang, "noPullRequests")}</p>
-                ) : (
-                  <ul>
-                    {pulls.map((pull) => (
-                      <PullRow key={pull.number} pull={pull} project={payload.project!} fragua={payload.fragua} lang={lang} onChanged={onChanged} />
-                    ))}
-                  </ul>
-                )
-              }
-            </Body>
-          </Section>
-          <Section title={t(lang, "tickets")} count={ticketCount(payload.tickets)}>
-            {payload.tickets.unavailable.map(({ source, reason }) => (
-              <Unavailable key={source} lang={lang} reason={`${t(lang, SOURCE_KEY[source])}: ${why(lang, reason)}`} />
-            ))}
-            {payload.tickets.items.length === 0 ? (
-              payload.tickets.unavailable.length === 0 && <p className="wp-empty">{t(lang, "noTickets")}</p>
-            ) : (
-              <ul>
-                {payload.tickets.items.map((ticket) => {
-                  const apprentice = apprentices.find((a) => a.id === ticket.agent);
-                  return (
-                    <TicketRow
-                      key={ticket.id}
-                      ticket={ticket}
-                      project={payload.project!}
-                      agent={apprentice && { apprentice, state: stateOf(apprentice) }}
-                      lang={lang}
-                      onCreated={onCreated}
-                      onOpen={onSelectApprentice}
-                    />
-                  );
-                })}
-              </ul>
-            )}
-          </Section>
-        </>
-      )}
+            )
+          }
+        </Body>
+      </Section>
+      <Section title={t(lang, "tickets")} count={ticketCount(payload.tickets)}>
+        {payload.tickets.unavailable.map(({ source, reason }) => (
+          <Unavailable key={source} lang={lang} reason={`${t(lang, SOURCE_KEY[source])}: ${why(lang, reason)}`} />
+        ))}
+        {payload.tickets.items.length === 0 ? (
+          payload.tickets.unavailable.length === 0 && <p className="wp-empty">{t(lang, "noTickets")}</p>
+        ) : (
+          <ul>
+            {payload.tickets.items.map((ticket) => {
+              const apprentice = apprentices.find((a) => a.id === ticket.agent);
+              return (
+                <TicketRow
+                  key={ticket.id}
+                  ticket={ticket}
+                  project={payload.project!}
+                  agent={apprentice && { apprentice, state: stateOf(apprentice) }}
+                  lang={lang}
+                  onCreated={onCreated}
+                  onOpen={onSelectApprentice}
+                />
+              );
+            })}
+          </ul>
+        )}
+      </Section>
+      {notebookSection}
     </>
   );
 }
@@ -565,6 +593,10 @@ export function WorkshopPanel({
 }: Props) {
   const labels = apprentices.flatMap((a) => (a.ticket === undefined ? [] : [`${a.id}=${a.ticket}`])).sort().join(" ");
   const { state, refresh } = useWorkshop(selection, labels);
+  const sources =
+    state.status === "ready" && state.payload.sources !== undefined
+      ? sourcesOf(state.payload.sources, { artifacts: t(lang, "sourceArtifacts"), github: t(lang, "sourceGithub"), linear: t(lang, "sourceLinear") })
+      : undefined;
   return (
     <div className="workshop-panel" aria-label={title} role="region">
       <header className="wp-head">
@@ -577,6 +609,11 @@ export function WorkshopPanel({
           {tier && ` · ${t(lang, TIER_KEY[tier])}`}
           {place !== "camp" && apprentices.length > 0 && ` · ${t(lang, "tribeOf", { count: apprentices.length })}`}
         </div>
+        {sources && (
+          <div className="wp-sources" title={sources.full}>
+            {sources.short}
+          </div>
+        )}
         <div className="wp-tools">
           {training && selection.project !== undefined && <TrainButton project={selection.project} training={training} lang={lang} />}
           {selection.project !== undefined && <ShellButton project={selection.project} name={title} lang={lang} onOpened={onCreated} />}

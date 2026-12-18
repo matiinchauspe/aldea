@@ -27,6 +27,7 @@ import {
 import type { Board } from "../model/board";
 import type { Sheet } from "../model/sheet";
 import type { PlateFacts } from "../model/plates";
+import type { WorkshopSources } from "../model/urgency";
 import { projectName, type Village } from "../model/village";
 import { parseIssues, parseOrigin } from "../model/issues";
 import { gitOrigin, type IssueLister, type LockChecker, type PullActions, type PullLister } from "./github";
@@ -43,6 +44,7 @@ export interface WorkshopPayload {
   /** Gates the Fragua button; false when the check was skipped or failed. */
   fragua: boolean;
   repo?: string;
+  sources?: WorkshopSources;
 }
 
 export interface Snapshot {
@@ -266,6 +268,11 @@ export function createWorkshopService(options: WorkshopOptions) {
         pulls,
         fragua,
         ...(typeof repo === "string" && { repo }),
+        sources: {
+          artifacts: artifactsFolder(entry, project),
+          ...(typeof repo === "string" && { github: repo }),
+          ...(team !== undefined && { linear: team }),
+        },
       };
     },
 

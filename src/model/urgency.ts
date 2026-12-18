@@ -1,0 +1,47 @@
+import type { Effort } from "./notebook";
+import { isReady, type Pull } from "./pulls";
+import type { SessionState } from "./sessionstate";
+import type { Apprentice } from "./village";
+
+const waitStart = (apprentice: Apprentice): number => {
+  const at = apprentice.waitingSince === undefined ? Number.NaN : Date.parse(apprentice.waitingSince);
+  return Number.isNaN(at) ? Number.POSITIVE_INFINITY : at;
+};
+
+/** Ties and unparseable wait times keep their incoming order, because Array's sort is stable. */
+export function agentsByUrgency(apprentices: readonly Apprentice[], stateOf: (apprentice: Apprentice) => SessionState): Apprentice[] {
+  const waiting = apprentices.filter((a) => stateOf(a) === "waiting").sort((a, b) => waitStart(a) - waitStart(b));
+  return [...waiting, ...apprentices.filter((a) => stateOf(a) !== "waiting")];
+}
+
+/** A draft with green checks is not ready, so it falls to the last rank with the PRs that have no checks. */
+const pullRank =(pull: Pick<Pull, "draft" | "checks">): number => {
+  if (isReady(pull)) return 0;
+  if (pull.checks === "fail") return 1;
+  return pull.checks === "pending" ? 2 : 3;
+};
+
+export function pullsByUrgency<T extends Pick<Pull, "draft" | "checks">>(pulls: readonly T[]): T[] {
+  return [...pulls].sort((a, b) => pullRank(a) - pullRank(b));
+}
+
+export function foldBatons(efforts: readonly Effort[]): { newest: Effort | undefined; older: Effort[] } {
+  const [newest, ...older] = [...efforts].sort((a, b) => b.mtimeMs - a.mtimeMs);
+  return { newest, older };
+}
+
+export interface WorkshopSources {
+  artifacts: string;
+  github?: string;
+  linear?: string;
+}
+
+/** The labels come from the caller so the model stays language-free. */
+export function sourcesOf(sources: WorkshopSources, words: { artifacts: string; github: string; linear: string }): { short: string; full: string } {
+  const parts = [
+    { short: words.artifacts, full: `${words.artifacts} .yun/artifacts/${sources.artifacts}/` },
+    ...(sources.github === undefined ? [] : [{ short: `${words.github} ${sources.github.split("/").pop()}`, full: `${words.github} ${sources.github}` }]),
+    ...(sources.linear === undefined ? [] : [{ short: `${words.linear} ${sources.linear}`, full: `${words.linear} ${sources.linear}` }]),
+  ];
+  return { short: parts.map((p) => p.short).join(" · "), full: parts.map((p) => p.full).join("\n") };
+}

@@ -364,6 +364,7 @@ kbd { font: 10.5px ui-monospace, monospace; padding: 1px 5px; border-radius: 4px
 .wp-title h2 { margin: 0; font-size: 20px; font-weight: 750; overflow-wrap: anywhere; }
 .wp-swatch { width: 14px; height: 14px; flex: none; border-radius: 4px; box-shadow: 0 0 0 2px #0006; }
 .wp-place { margin-top: 3px; color: var(--mute); font-size: 12.5px; }
+.wp-sources { margin-top: 2px; color: var(--mute); font-size: 12px; overflow-wrap: anywhere; cursor: help; }
 .wp-tools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .wp-tools kbd { margin-left: 4px; font: 600 10.5px ui-monospace, monospace; opacity: 0.7; }
 .wp-train-why { flex-basis: 100%; order: 1; margin: 0; color: var(--mute); font-size: 12px; }
@@ -395,6 +396,7 @@ kbd { font: 10.5px ui-monospace, monospace; padding: 1px 5px; border-radius: 4px
 .wp-notebook .wp-empty { color: #8a785e; }
 .wp-notebook ul { display: grid; gap: 4px; margin-bottom: 4px; }
 .wp-notebook summary { cursor: pointer; color: #8a521c; font-size: 12.5px; }
+.wp-older { margin-top: 4px; }
 .wp-effort-title { display: flex; justify-content: space-between; gap: 8px; }
 .wp-effort-title b { font: 650 12px/22px ui-monospace, monospace; color: #8a521c; }
 .wp-age { color: #8a785e; white-space: nowrap; font-size: 12px; }
@@ -442,18 +444,22 @@ kbd { font: 10.5px ui-monospace, monospace; padding: 1px 5px; border-radius: 4px
 .wp-none { color: var(--mute); }
 .wp-ticket {
   display: grid;
-  grid-template-columns: auto 1fr auto;
-  gap: 3px 10px;
+  grid-template-columns: 1fr auto;
+  grid-template-areas: "title action" "meta action";
+  gap: 2px 10px;
   align-items: center;
   padding: 8px 0;
   border-bottom: 1px solid #2e241c;
 }
 .wp-ticket:last-of-type { border-bottom: 0; }
-.wp-ticket-title { font-size: 13px; }
+.wp-ticket-title { grid-area: title; font-size: 13px; overflow-wrap: anywhere; }
 .wp-ticket-title a { color: var(--text); }
-.wp-source { display: inline-block; padding: 0 6px; border-radius: 4px; background: #33271e; color: var(--mute); font: 600 10.5px ui-monospace, monospace; letter-spacing: 0.3px; }
-.wp-source[data-source="linear"] { background: #2a2c4d; color: #b9bdf2; }
-.wp-source[data-source="github"] { background: #22303a; color: #b7d3e6; }
+.wp-ticket-meta { grid-area: meta; display: flex; align-items: center; gap: 6px; color: var(--mute); }
+.wp-ticket-id { font: 10.5px ui-monospace, monospace; }
+.wp-ticket-action { grid-area: action; }
+.wp-source { flex: none; color: var(--mute); }
+.wp-source[data-source="linear"] { color: #b9bdf2; }
+.wp-source[data-source="github"] { color: #b7d3e6; }
 .wp-ticket .wp-unavailable { grid-column: 1 / -1; }
 .wp-ticket-agent { display: flex; align-items: center; gap: 6px; }
 .wp-section > .wp-unavailable + .wp-unavailable, .wp-section > .wp-unavailable + ul { margin-top: 6px; }
