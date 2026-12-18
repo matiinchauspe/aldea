@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Board, BoardSession } from "../model/board";
@@ -510,6 +510,65 @@ describe("the GitHub source", () => {
     const { asked: _, ...gh } = listers();
     const plates = await service({ workspace: root, ...gh }).plates(snapshot("[aldea]\n"));
     expect(plates.aldea).toMatchObject({ sources: ["artifacts:aldea", "github:me/aldea"], tickets: 1 });
+  });
+
+  describe("a worktree of the wrapper", () => {
+    const git = (dir: string, ...args: string[]) =>
+      Bun.spawnSync(["git", "-C", dir, "-c", "user.email=t@t", "-c", "user.name=t", ...args]);
+
+    /** The worktree is a sibling folder of the wrapper, as Orca lays them out. */
+    function wrapperWithWorktree() {
+      const root = workspace();
+      gitRepo(root, "git@github.com:me/wrapper.git");
+      git(root, "commit", "--allow-empty", "-q", "-m", "init");
+      const folder = join(mkdtempSync(join(tmpdir(), "aldea-orca-")), "estudio-legal");
+      cleanup.push(() => rmSync(join(folder, ".."), { recursive: true, force: true }));
+      git(root, "worktree", "add", "-q", "-b", "estudio-legal", folder);
+      mkdirSync(join(root, ".yun", "artifacts", "estudio-legal", "v1"), { recursive: true });
+      writeFileSync(
+        join(root, ".yun", "artifacts", "estudio-legal", "v1", "01-brief.md"),
+        "# 01 — Brief\n\n**Blocked by:** None\n\n**Status:** open\n",
+      );
+      return { root, folder: realpathSync(folder) };
+    }
+    const session = (project: string): BoardSession[] => [{ id: "o1", project, lastEventTs: "2026-12-14T10:00:00.000Z" }];
+
+    test("gets no deduced GitHub source, and its artifacts are found under its folder name", async () => {
+      const { root, folder } = wrapperWithWorktree();
+      const { asked, ...gh } = listers();
+      const payload = await service({ workspace: root, ...gh }).workshop(snapshot("", session(folder)), folder, false);
+      expect(asked).toEqual([]);
+      expect(payload?.name).toBe("estudio-legal");
+      expect(payload?.repo).toBeUndefined();
+      expect(payload?.pulls).toEqual({ status: "none" });
+      expect(payload?.tickets.unavailable).toEqual([]);
+      expect(payload?.tickets.items.map((t) => [t.id, t.source])).toEqual([["v1/01", "artifacts"]]);
+    });
+
+    test("keeps the sheet's repo when it declares one", async () => {
+      const { root, folder } = wrapperWithWorktree();
+      const { asked, ...gh } = listers();
+      await service({ workspace: root, ...gh }).workshop(
+        snapshot('[estudio-legal]\nrepo = "me/estudio"\n', session(folder)),
+        "estudio-legal",
+        false,
+      );
+      expect(asked.sort()).toEqual(["issues me/estudio", "pulls me/estudio"]);
+    });
+
+    test("the wrapper itself keeps its deduced GitHub", async () => {
+      const { root } = wrapperWithWorktree();
+      const { asked, ...gh } = listers();
+      await service({ workspace: root, ...gh }).workshop(snapshot("[yunque]\n"), "yunque", false);
+      expect(asked.sort()).toEqual(["issues me/wrapper", "pulls me/wrapper"]);
+    });
+
+    test("a plate names its sources by folder, never by an absolute path", async () => {
+      const { root, folder } = wrapperWithWorktree();
+      const plates = await service({ workspace: root }).plates(snapshot("", session(folder)));
+      expect(plates[folder]?.sources).toEqual(["artifacts:estudio-legal"]);
+      expect(JSON.stringify(plates).replaceAll(folder, "")).not.toContain("/Users");
+    });
   });
 
   test("a PR action goes to the deduced repo", async () => {

@@ -153,6 +153,61 @@ describe("the workshop sheet", () => {
     expect(await tierOnce("hall")).toBe("hall");
   });
 
+  describe("the commit counter reads the repo the workshop resolves", () => {
+    const git = (dir: string, ...args: string[]) =>
+      Bun.spawnSync(["git", "-C", dir, "-c", "user.email=t@t", "-c", "user.name=t", ...args]);
+
+    function checkout(origin: string) {
+      const dir = realpathSync(mkdtempSync(join(tmpdir(), "aldea-git-")));
+      cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+      git(dir, "init", "-q");
+      git(dir, "remote", "add", "origin", origin);
+      git(dir, "commit", "--allow-empty", "-q", "-m", "init");
+      return dir;
+    }
+
+    async function run(dir: string, sheet: string, workspace?: string) {
+      const home = tempHome();
+      writeFileSync(join(home, "talleres.toml"), sheet);
+      const asked: string[] = [];
+      const running = startServer({
+        port: 0,
+        tenazaUrl: fakeTenaza({ sessions: [{ id: "s", project: dir, lastEventTs: "2026-12-14T10:00:00.000Z" }] }),
+        page: new Response("page"),
+        retryMs: 20,
+        world: { home, pollMs: 20, commitCount: async (repo) => (asked.push(repo), 1500) },
+        workshop: { workspace },
+      });
+      cleanup.push(running.stop);
+      const deadline = Date.now() + 1500;
+      let tier: string | undefined;
+      while (Date.now() < deadline && tier !== "hall") {
+        const message = await village(running.server);
+        if (message.status === "up") tier = message.village.workshops[0]?.tier;
+        await Bun.sleep(30);
+      }
+      return { asked: [...new Set(asked)], tier };
+    }
+
+    test("a repo deduced from origin, with no sheet repo, grows the building", async () => {
+      const dir = checkout("git@github.com:me/app.git");
+      expect(await run(dir, "")).toEqual({ asked: ["me/app"], tier: "hall" });
+    });
+
+    test("the sheet's repo is the one counted when it is declared", async () => {
+      const dir = checkout("git@github.com:me/app.git");
+      expect(await run(dir, `[${dir.split("/").at(-1)}]\nrepo = "fork/app"\n`)).toEqual({ asked: ["fork/app"], tier: "hall" });
+    });
+
+    test("a worktree of the wrapper has no repo to count", async () => {
+      const wrapper = checkout("git@github.com:me/wrapper.git");
+      const worktree = join(realpathSync(mkdtempSync(join(tmpdir(), "aldea-orca-"))), "estudio-legal");
+      cleanup.push(() => rmSync(join(worktree, ".."), { recursive: true, force: true }));
+      git(wrapper, "worktree", "add", "-q", "-b", "estudio-legal", worktree);
+      expect(await run(worktree, "", wrapper)).toEqual({ asked: [], tier: "cabin" });
+    });
+  });
+
   test("a malformed sheet is reported with its line, and the village still draws", async () => {
     const home = tempHome();
     writeFileSync(join(home, "talleres.toml"), '[yunque]\ncolor = "red"\n');

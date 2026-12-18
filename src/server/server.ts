@@ -58,7 +58,7 @@ export function startServer(options: ServerOptions) {
   const apprentices = options.terminals && createApprentices(options.terminals, options.apprentice ?? {});
   const shells = options.terminals && createShells(options.terminals, options.shell ?? {});
   const stop = new AbortController();
-  const world = createWorld({ ...options.world, onChange: publish });
+  const world = createWorld({ ...options.world, resolveRepo: workshops.repo, onChange: publish });
 
   /** The panel's own list, so the agent takes the ticket the human sees first. */
   async function firstFreeTicket(snapshot: Snapshot, project: string): Promise<string | undefined> {

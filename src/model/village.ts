@@ -65,6 +65,8 @@ export interface Sources {
   slots: SlotBook;
   /** Commit counts by `owner/name`. */
   commits: Record<string, number>;
+  /** Each workshop's resolved GitHub repo, which the sheet's `repo` alone misses where `origin` is deduced. */
+  repos?: Record<string, string>;
   outside: ReadonlySet<string>;
   spawns?: readonly Spawn[];
   /** A tool the mapping does not name leaves the apprentice doing what it last showed. */
@@ -236,7 +238,8 @@ export function buildVillage(board: Board, sources: Sources = NO_SOURCES): Villa
   const workshops: Workshop[] = [...keys].sort().map((project) => {
     const entry = sheet.get(project);
     const slot = slots[project]!;
-    const commits = entry?.repo === undefined ? undefined : sources.commits[entry.repo];
+    const repo = sources.repos?.[project] ?? entry?.repo;
+    const commits = repo === undefined ? undefined : sources.commits[repo];
     return {
       project,
       name: sheet.has(project) ? project : projectName(project),

@@ -4,6 +4,7 @@ import type { Board } from "../model/board";
 import { parseSheet, type Sheet, type SheetError } from "../model/sheet";
 import { assignSlots, buildVillage, rememberGathering, ticketsHeld, type SlotBook, type Sources, type Spawn, type Village } from "../model/village";
 import type { CommitCounter } from "./github";
+import type { Snapshot } from "./workshop";
 
 export type VillageMessage =
   | { status: "up"; village: Village; sheetError?: SheetError }
@@ -16,6 +17,8 @@ export interface WorldOptions {
   /** Holds `talleres.toml` and the remembered plots (`ALDEA_HOME`). Without it the world has no sheet and remembers nothing. */
   home?: string;
   commitCount?: CommitCounter;
+  /** The repo the workshop's issues and PRs read, so the buildings are sized by the same one. */
+  resolveRepo?(snapshot: Snapshot, project: string): Promise<string | undefined>;
   pollMs?: number;
   now?: () => number;
   onChange(message: VillageMessage): void;
@@ -47,10 +50,11 @@ function readSlots(file: string): SlotBook {
 }
 
 export function createWorld(options: WorldOptions) {
-  const { home, commitCount, onChange } = options;
+  const { home, commitCount, resolveRepo, onChange } = options;
   const slotsFile = home === undefined ? undefined : join(home, "plots.json");
   let slots: SlotBook = slotsFile === undefined ? {} : readSlots(slotsFile);
   const commits: Record<string, number> = {};
+  let repos: Record<string, string> = {};
   let board: Board | undefined;
   let sheet: Sheet = new Map();
   let sheetError: SheetError | undefined;
@@ -83,7 +87,7 @@ export function createWorld(options: WorldOptions) {
     const live = board.sessions.filter((session) => session.endedAt === undefined);
     // An answered spawn stays until it expires: dropping it would let a duplicate for the same ticket claim its session.
     spawns = spawns.filter(({ at }) => now() - at < SPAWN_TTL_MS);
-    const sources: Sources = { sheet, slots, commits, outside, spawns: spawns.map(({ spawn }) => spawn), ...gathering };
+    const sources: Sources = { sheet, slots, commits, repos, outside, spawns: spawns.map(({ spawn }) => spawn), ...gathering };
     const village = buildVillage(board, sources);
     gathering = rememberGathering(village);
     const wanted = village.workshops.map((w) => ({ project: w.project, forge: sheet.get(w.project)?.forge ?? false }));
@@ -105,10 +109,21 @@ export function createWorld(options: WorldOptions) {
 
   async function refreshCommits() {
     if (!commitCount) return;
-    const repos = new Set([...sheet.values()].flatMap((entry) => (entry.repo ? [entry.repo] : [])));
-    let changed = false;
+    const current = latest;
+    const resolved: Record<string, string> = {};
+    if (current && resolveRepo) {
+      await Promise.all(
+        current.village.workshops.map(async ({ project }) => {
+          const repo = await resolveRepo(current, project).catch(() => undefined);
+          if (repo !== undefined) resolved[project] = repo;
+        }),
+      );
+    }
+    let changed = JSON.stringify(resolved) !== JSON.stringify(repos);
+    repos = resolved;
+    const wanted = new Set([...Object.values(resolved), ...[...sheet.values()].flatMap((entry) => (entry.repo ? [entry.repo] : []))]);
     await Promise.all(
-      [...repos].map(async (repo) => {
+      [...wanted].map(async (repo) => {
         const count = await commitCount(repo);
         // A failed call keeps the last known count: a gh hiccup must not shrink a Hall to a Cabin.
         if (count !== undefined && commits[repo] !== count) {

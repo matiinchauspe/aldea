@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
   lastActivity,
@@ -27,7 +27,7 @@ import {
 import type { Board } from "../model/board";
 import type { Sheet } from "../model/sheet";
 import type { PlateFacts } from "../model/plates";
-import type { Village } from "../model/village";
+import { projectName, type Village } from "../model/village";
 import { parseIssues, parseOrigin } from "../model/issues";
 import { gitOrigin, type IssueLister, type PullActions, type PullLister } from "./github";
 import { repoDir } from "./shell";
@@ -64,6 +64,9 @@ export interface WorkshopOptions {
 }
 
 export type ActionResult = { ok: true } | { ok: false; status: 404 | 409 | 502 | 503; error: string };
+
+/** An unlabelled session's project is its git root path, which must never reach `.yun/artifacts/` or a plate. */
+const artifactsFolder = (entry: { artifacts?: string } | undefined, project: string) => entry?.artifacts ?? projectName(project);
 
 const unavailable = (error: unknown): { status: "unavailable"; reason: string } => ({
   status: "unavailable",
@@ -134,12 +137,25 @@ export function createWorkshopService(options: WorkshopOptions) {
     return url;
   }
 
+  const sameFolder = (a: string, b: string) => {
+    try {
+      return realpathSync(a) === realpathSync(b);
+    } catch {
+      return a === b;
+    }
+  };
+
   async function githubRepo(snapshot: Snapshot, project: string, refresh: boolean): Promise<string | { reason: string } | undefined> {
     const named = snapshot.sheet.get(project)?.repo;
     if (named !== undefined) return named;
     const dir = await repoDir(snapshot, project, { workspace, gitRoot: options.gitRoot });
     if (dir === undefined || "reason" in dir) return { reason: "no-repo" };
-    return parseOrigin((await origin(dir.cwd, refresh)) ?? "");
+    const deduced = parseOrigin((await origin(dir.cwd, refresh)) ?? "");
+    // A worktree of the wrapper shares its `origin`, so deducing it would show the wrapper's issues and PRs as its own.
+    if (deduced !== undefined && workspace !== undefined && !sameFolder(dir.cwd, workspace)) {
+      if (parseOrigin((await origin(workspace, refresh)) ?? "") === deduced) return undefined;
+    }
+    return deduced;
   }
 
   function fromRepo<T>(
@@ -194,7 +210,7 @@ export function createWorkshopService(options: WorkshopOptions) {
       if (!workshop) return undefined;
       const entry = snapshot.sheet.get(project);
 
-      const files = artifacts(entry?.artifacts ?? project);
+      const files = artifacts(artifactsFolder(entry, project));
       const next: Source<NextTicket | undefined> =
         files instanceof Error ? unavailable(files) : { status: "ok", items: files.next };
 
@@ -237,6 +253,11 @@ export function createWorkshopService(options: WorkshopOptions) {
       };
     },
 
+    async repo(snapshot: Snapshot, project: string): Promise<string | undefined> {
+      const repo = await githubRepo(snapshot, project, false);
+      return typeof repo === "string" ? repo : undefined;
+    },
+
     /**
      * Re-read: the panel's copy can be a minute old, and a merge must not rest on it.
      * The repo is resolved here, never taken from the client.
@@ -271,7 +292,7 @@ export function createWorkshopService(options: WorkshopOptions) {
         plates[payload.project] = {
           sources: [
             ...(entry?.linear === undefined ? [] : [`linear:${entry.linear}`]),
-            `artifacts:${entry?.artifacts ?? payload.project}`,
+            `artifacts:${artifactsFolder(entry, payload.project)}`,
             ...(payload.repo === undefined ? [] : [`github:${payload.repo}`]),
           ],
           tickets: ticketCount(payload.tickets),
