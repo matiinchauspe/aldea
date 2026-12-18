@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Apprentice, Tier, Village } from "../../model/village";
 import { line } from "./ActivityLog";
-import { JOURNAL_LENGTH, journal, record, shownAt, type Entry } from "./journal";
+import { FEED_LINES, FEED_MS, JOURNAL_LENGTH, feedOf, journal, record, shownAt, type Entry } from "./journal";
 
 const NOW = new Date("2026-12-14T12:00:00.000Z");
 const recent = new Date(NOW.getTime() - 60_000).toISOString();
@@ -98,12 +98,43 @@ describe("a stall is silence, which no new frame announces", () => {
 });
 
 describe("the journal keeps the newest lines on top", () => {
+  const line = (n: number): Entry => ({ kind: "arrived", who: String(n), place: "square" });
+
   test("fresh lines go first and the oldest fall off", () => {
-    const line = (n: number): Entry => ({ kind: "arrived", who: String(n), place: "square" });
-    const old = [line(2), line(1)];
-    const kept = record(old, Array.from({ length: JOURNAL_LENGTH }, (_, i) => line(i + 3)));
+    const old = record(record([], [line(1)], 0), [line(2)], 0);
+    const kept = record(old, Array.from({ length: JOURNAL_LENGTH }, (_, i) => line(i + 3)), 0);
     expect(kept).toHaveLength(JOURNAL_LENGTH);
-    expect(kept[0]).toEqual(line(JOURNAL_LENGTH + 2));
-    expect(kept.at(-1)).toEqual(line(3));
+    expect(kept[0]!.entry).toEqual(line(JOURNAL_LENGTH + 2));
+    expect(kept.at(-1)!.entry).toEqual(line(3));
+  });
+
+  test("each line keeps when it was written and an id no earlier line had", () => {
+    const kept = record(record([], [line(1)], 1_000), [line(2), line(3)], 2_000);
+    expect(kept.map((l) => l.at)).toEqual([2_000, 2_000, 1_000]);
+    expect(new Set(kept.map((l) => l.id)).size).toBe(3);
+  });
+});
+
+describe("the feed shows only what just happened, newest at the bottom", () => {
+  const line = (n: number): Entry => ({ kind: "arrived", who: String(n), place: "square" });
+
+  test("a line stays for a few seconds and then leaves the feed, not the history", () => {
+    const log = record([], [line(1)], 10_000);
+    expect(feedOf(log, 10_000).map((l) => l.entry)).toEqual([line(1)]);
+    expect(feedOf(log, 10_000 + FEED_MS - 1)).toHaveLength(1);
+    expect(feedOf(log, 10_000 + FEED_MS)).toEqual([]);
+    expect(log).toHaveLength(1);
+  });
+
+  test("with nothing recent the feed is empty", () => {
+    expect(feedOf([], 0)).toEqual([]);
+  });
+
+  test("several recent lines read oldest first, capped so a burst does not cover the map", () => {
+    let log = record([], [line(1)], 0);
+    log = record(log, [line(2), line(3), line(4), line(5)], 1_000);
+    const feed = feedOf(log, 1_500).map((l) => l.entry);
+    expect(feed).toHaveLength(FEED_LINES);
+    expect(feed.at(-1)).toEqual(line(5));
   });
 });
