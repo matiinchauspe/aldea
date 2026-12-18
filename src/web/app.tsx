@@ -1,7 +1,7 @@
-import { useEffect, useReducer, useRef, useState } from "react";
+import { useEffect, useReducer, useRef, useState, type CSSProperties } from "react";
 import { BRAND, loadLang, saveLang, t, type Key, type Lang } from "../i18n";
 import { loadMuted, saveMuted } from "../model/alerts";
-import { countStates, stateOf } from "../model/states";
+import { contextBarOf, countStates, stateOf } from "../model/states";
 import type { Apprentice } from "../model/village";
 import { useAlerts } from "./alerts/useAlerts";
 import { ActivityLog } from "./chrome/ActivityLog";
@@ -18,7 +18,12 @@ import { useTrain } from "./workshop/useTrain";
 import type { Selection } from "./workshop/useWorkshop";
 import { hourOf, type Phase } from "./skin/daylight";
 import { devHourReducer, parseTime, skyView } from "./skin/devhour";
-import { NoTerminalPanel } from "./terminal/NoTerminalPanel";
+import { AgentHead } from "./rail/AgentHead";
+import { Rail } from "./rail/Rail";
+import { stripOf } from "./rail/strip";
+import { useRailWidth } from "./rail/useRailWidth";
+import { agentWords } from "./rail/words";
+import { AgentCard } from "./terminal/AgentCard";
 import { TerminalPanel } from "./terminal/TerminalPanel";
 import { useTerminalPanel } from "./terminal/useTerminalPanel";
 import { usePlates } from "./usePlates";
@@ -52,6 +57,7 @@ export function App() {
   const [lang, setLang] = useState<Lang>(() => loadLang(storage()));
   const state = useVillage();
   const terminal = useTerminalPanel();
+  const rail = useRailWidth();
   const [selection, setSelection] = useState<Selection | undefined>();
   const [now, setNow] = useState(() => Date.now());
   const [focus, setFocus] = useState<{ id: string; seq: number } | undefined>();
@@ -134,11 +140,15 @@ export function App() {
     selection?.project === undefined ? t(lang, "outskirtsPanel") : (selected?.name ?? selection.project);
 
   const waiting = counts?.waiting ?? 0;
-  const sessionOf = (id: string | undefined) => {
-    const apprentice = id === undefined ? undefined : village?.apprentices.find((a) => a.id === id);
-    return apprentice && village ? stateOf(apprentice, village, new Date(now)) : undefined;
-  };
   const panelOpen = selection !== undefined && village !== undefined && (selection.project === undefined || selected !== undefined);
+  const railOpen = village !== undefined && (panelOpen || terminal.open !== undefined);
+  const closeRail = () => {
+    terminal.close();
+    setSelection(undefined);
+  };
+  const openAgent = terminal.open?.apprenticeId === undefined ? undefined : village?.apprentices.find((a) => a.id === terminal.open?.apprenticeId);
+  const railWorkshop = village?.workshops.find((w) => w.project === (openAgent?.place === "workshop" ? openAgent.project : selection?.project));
+  const tribe = village && railWorkshop ? village.apprentices.filter((a) => a.place === "workshop" && a.project === railWorkshop.project) : [];
 
   return (
     <div className="app">
@@ -218,7 +228,7 @@ export function App() {
           </button>
         )}
       </header>
-      <div className="stage" data-panel={panelOpen} data-terminal={terminal.open !== undefined}>
+      <div className="stage" data-rail={railOpen} data-resizing={rail.dragging} style={{ "--rail-width": `${rail.width}px` } as CSSProperties}>
         <main className="world">
           <VillageCanvas
             village={village}
@@ -265,36 +275,59 @@ export function App() {
             </div>
           )}
         </main>
-        {panelOpen && selection && village && (
-          <WorkshopPanel
-            selection={selection}
-            title={panelTitle}
-            place={selection.project === undefined ? "camp" : selected?.inForge ? "station" : "workshop"}
-            tier={selection.project === undefined || selected?.inForge ? undefined : selected?.tier}
-            color={selected ? colorOf(selected) : undefined}
-            stateOf={(apprentice) => stateOf(apprentice, village, new Date(now))}
-            apprentices={village.apprentices.filter((a) => a.place === "workshop" && a.project === selection.project)}
-            openApprentice={terminal.open?.apprenticeId}
-            lang={lang}
-            onSelectApprentice={openApprentice}
-            onCreated={terminal.show}
-            training={selection.project === undefined ? undefined : training}
-            onClose={() => setSelection(undefined)}
-          />
+        {railOpen && village && (
+          <Rail rail={rail} lang={lang}>
+            {panelOpen && selection && (
+              <div className="rail-view" hidden={terminal.open !== undefined}>
+                <WorkshopPanel
+                  selection={selection}
+                  title={panelTitle}
+                  place={selection.project === undefined ? "camp" : selected?.inForge ? "station" : "workshop"}
+                  tier={selection.project === undefined || selected?.inForge ? undefined : selected?.tier}
+                  color={selected ? colorOf(selected) : undefined}
+                  stateOf={(apprentice) => stateOf(apprentice, village, new Date(now))}
+                  apprentices={village.apprentices.filter((a) => a.place === "workshop" && a.project === selection.project)}
+                  openApprentice={terminal.open?.apprenticeId}
+                  lang={lang}
+                  onSelectApprentice={openApprentice}
+                  onCreated={terminal.show}
+                  training={selection.project === undefined ? undefined : training}
+                  onClose={closeRail}
+                />
+              </div>
+            )}
+            {terminal.open && (
+              <div className="rail-view">
+                <AgentHead
+                  workshop={railWorkshop?.name ?? terminal.open.title}
+                  color={railWorkshop ? colorOf(railWorkshop) : undefined}
+                  agents={stripOf(tribe, (a) => stateOf(a, village, new Date(now)), agentWords(lang))}
+                  current={terminal.open.apprenticeId}
+                  lang={lang}
+                  onBack={panelOpen ? terminal.close : undefined}
+                  onSelect={(id) => {
+                    const next = village.apprentices.find((a) => a.id === id);
+                    if (next) openApprentice(next);
+                  }}
+                  onClose={closeRail}
+                />
+                {"window" in terminal.open ? (
+                  <TerminalPanel key={terminal.open.window.id} window={terminal.open.window} lang={lang} />
+                ) : (
+                  <AgentCard
+                    reason={terminal.open.reason}
+                    title={terminal.open.title}
+                    agent={openAgent}
+                    state={openAgent && stateOf(openAgent, village, new Date(now))}
+                    bar={openAgent && contextBarOf(openAgent, village)}
+                    lang={lang}
+                    now={new Date(now)}
+                  />
+                )}
+              </div>
+            )}
+          </Rail>
         )}
-        {terminal.open &&
-          ("window" in terminal.open ? (
-            <TerminalPanel
-              key={terminal.open.window.id}
-              window={terminal.open.window}
-              title={terminal.open.title}
-              lang={lang}
-              state={sessionOf(terminal.open.apprenticeId)}
-              onClose={terminal.close}
-            />
-          ) : (
-            <NoTerminalPanel reason={terminal.open.reason} title={terminal.open.title} lang={lang} state={sessionOf(terminal.open.apprenticeId)} onClose={terminal.close} />
-          ))}
       </div>
     </div>
   );

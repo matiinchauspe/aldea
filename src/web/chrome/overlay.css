@@ -34,9 +34,11 @@
   font-size: 12px;
   color: var(--mute);
 }
-.stage[data-panel="true"] .key-hints { right: calc(var(--panel-width) + 12px); }
-.stage[data-terminal="true"] .activity-log,
-.stage[data-terminal="true"] .key-hints { bottom: calc(var(--terminal-height) + 12px); }
+.stage[data-rail="true"] .key-hints {
+  right: calc(var(--rail-width) + 12px);
+  /* The log takes the bottom left, so the hints wrap in what the rail leaves instead of running under it. */
+  max-width: calc(100% - var(--rail-width) - 396px);
+}
 @media (prefers-reduced-motion: reduce) {
   .overlay-card { transition: none; }
 }

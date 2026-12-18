@@ -3,7 +3,7 @@ import type { ContextTrack } from "../../model/contextbar";
 import { NEEDS_YOU } from "../skin/plates";
 import { placeTip, type Tip } from "../skin/tooltip";
 
-function Cells({ track }: { track: ContextTrack }) {
+export function Cells({ track }: { track: ContextTrack }) {
   return (
     <span className="ht-cells" aria-hidden="true">
       {Array.from({ length: track.cells }, (_, i) => {

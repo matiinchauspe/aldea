@@ -12,8 +12,7 @@
   --blue: #7fb2ea;
   --paper: #f6ecd6;
   --ink: #3a2a1b;
-  --panel-width: 392px;
-  --terminal-height: 42%;
+  --rail-width: 392px;
 }
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; }
@@ -164,7 +163,7 @@ kbd { font: 10.5px ui-monospace, monospace; padding: 1px 5px; border-radius: 4px
   border: 1px solid var(--line);
   transition: right 0.25s;
 }
-.stage[data-panel="true"] .zoom { right: calc(var(--panel-width) + 12px); }
+.stage[data-rail="true"] .zoom { right: calc(var(--rail-width) + 12px); }
 @media (prefers-reduced-motion: reduce) {
   .zoom { transition: none; }
 }
@@ -267,43 +266,66 @@ kbd { font: 10.5px ui-monospace, monospace; padding: 1px 5px; border-radius: 4px
 .btn:hover { border-color: #6a5442; }
 .btn:disabled { opacity: 0.4; cursor: not-allowed; }
 .btn-gold { background: linear-gradient(#f3b84a, #d8901d); border-color: #a8701a; color: #2b1a08; }
-.terminal-panel {
+.rail {
   position: absolute;
-  left: 0;
+  top: 0;
   right: 0;
   bottom: 0;
-  z-index: 2;
-  height: var(--terminal-height);
+  z-index: 3;
+  width: var(--rail-width);
   display: flex;
   flex-direction: column;
-  min-height: 0;
-  background: #0f0d0c;
-  border-top: 1px solid #4a3a2c;
-  box-shadow: 0 -8px 24px #0008;
+  background: #1c1510f8;
+  border-left: 1px solid var(--line);
+  box-shadow: -8px 0 24px #0007;
 }
-.stage[data-panel="true"] .terminal-panel { right: var(--panel-width); }
-.terminal-head {
-  flex: none;
+.rail-grip {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  bottom: 0;
+  left: -5px;
+  width: 10px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.rail-grip:hover,
+.rail-grip:focus-visible,
+.stage[data-resizing="true"] .rail-grip { background: linear-gradient(90deg, #0000 4px, var(--gold-deep) 4px 6px, #0000 6px); outline: none; }
+/* The stage's slides follow the pointer while the rail is dragged, so they must not lag behind it. */
+.stage[data-resizing="true"] * { transition: none !important; }
+.rail-view { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.rail-view[hidden] { display: none; }
+.agent-head { flex: none; background: #1a1613; border-bottom: 1px solid #2b241e; }
+.agent-head-top { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px 12px; }
+.agent-head-workshop { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.agent-head-workshop b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-strip { display: flex; gap: 6px; margin: 0; padding: 0 12px 10px; list-style: none; overflow-x: auto; }
+.agent-tab {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-width: 0;
-  padding: 8px 12px;
-  background: #1a1613;
-  border-bottom: 1px solid #2b241e;
-  font-size: 13px;
+  gap: 7px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid #33271e;
+  background: #241b15;
+  color: var(--text);
+  font: 600 12px ui-monospace, monospace;
+  white-space: nowrap;
+  cursor: pointer;
 }
-.terminal-head .close-button { width: 28px; height: 28px; }
+.agent-tab:hover { border-color: #5a4535; }
+.agent-tab[aria-current="true"] { border-color: var(--gold-deep); background: #3b2c1c; color: var(--gold); }
+.terminal-view { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; background: #0f0d0c; }
 .terminal-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: #8a8178; }
 .terminal-dot[data-state="working"] { background: var(--green); }
 .terminal-dot[data-state="waiting"] { background: var(--red); }
-.terminal-title { font-weight: 750; white-space: nowrap; }
-.terminal-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px ui-monospace, monospace; color: var(--mute); }
+.terminal-sub { flex: none; padding: 6px 12px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px ui-monospace, monospace; color: var(--mute); }
 /* Without min-height: 0 a flex child never shrinks below its content, so the terminal could not get smaller. */
 .terminal-body { flex: 1; min-height: 0; padding: 8px 12px; overflow: hidden; }
 .terminal-ended {
   position: absolute;
-  inset: 45px 0 45px;
+  inset: 0 0 45px;
   display: grid;
   place-content: center;
   background: rgba(15, 13, 12, 0.75);
@@ -322,19 +344,13 @@ kbd { font: 10.5px ui-monospace, monospace; padding: 1px 5px; border-radius: 4px
 }
 .terminal-keys button:hover { background: #352d27; }
 .terminal-none { margin: 0; padding: 12px 16px; color: var(--mute); line-height: 1.5; font: 13px/1.5 ui-monospace, monospace; }
-.workshop-panel {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 3;
-  width: var(--panel-width);
-  max-width: 100%;
-  overflow: auto;
-  background: #1c1510f8;
-  border-left: 1px solid var(--line);
-  box-shadow: -8px 0 24px #0007;
-}
+.workshop-panel { flex: 1; min-height: 0; overflow: auto; }
+.agent-card { padding: 14px 18px; display: grid; gap: 8px; align-content: start; }
+.agent-card-name { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 16px; }
+.agent-card-datum { margin: 0; color: var(--mute); font: 12.5px ui-monospace, monospace; }
+.agent-card-bar { display: flex; align-items: center; gap: 8px; color: var(--mute); font: 11.5px ui-monospace, monospace; }
+.agent-card-bar .ht-cell { width: 8px; height: 12px; }
+.agent-card .terminal-none { padding: 0; margin-top: 4px; }
 .wp-head {
   position: sticky;
   top: 0;

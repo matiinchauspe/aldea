@@ -9,6 +9,7 @@ import { datumOf, nameOf } from "../../model/plates";
 import type { Apprentice, Tier } from "../../model/village";
 import type { WorkshopPayload } from "../../server/workshop";
 import type { TerminalWindow } from "../../terminal/host";
+import { agentWords, STATE_KEY } from "../rail/words";
 import { useShell } from "./useShell";
 import type { Training } from "./useTrain";
 import { useWorkshop, type Selection } from "./useWorkshop";
@@ -41,12 +42,6 @@ const CHECK_KEY: Record<ChecksState, Key> = {
 
 const PLACE_KEY: Record<Place, Key> = { workshop: "placeWorkshop", station: "placeStation", camp: "placeCamp" };
 const TIER_KEY: Record<Tier, Key> = { cabin: "tierCabin", house: "tierHouse", hall: "tierHall" };
-const STATE_KEY: Record<SessionState, Key> = {
-  working: "stateWorking",
-  waiting: "stateWaiting",
-  stalled: "stateStalled",
-  ended: "stateEnded",
-};
 
 const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
   ["day", 86_400_000],
@@ -407,10 +402,7 @@ function ApprenticeRow({
   lang: Lang;
   onSelect(apprentice: Apprentice): void;
 }) {
-  const words = {
-    since: (time: string) => t(lang, "agentSince", { time }),
-    waiting: (minutes: number) => t(lang, "agentWaiting", { minutes }),
-  };
+  const words = agentWords(lang);
   const name = nameOf(apprentice, words);
   const datum = datumOf(apprentice, state, words, new Date());
   return (
@@ -574,7 +566,7 @@ export function WorkshopPanel({
   const labels = apprentices.flatMap((a) => (a.ticket === undefined ? [] : [`${a.id}=${a.ticket}`])).sort().join(" ");
   const { state, refresh } = useWorkshop(selection, labels);
   return (
-    <aside className="workshop-panel" aria-label={title}>
+    <div className="workshop-panel" aria-label={title} role="region">
       <header className="wp-head">
         <div className="wp-title">
           {color && <span className="wp-swatch" style={{ background: color }} aria-hidden="true" />}
@@ -615,6 +607,6 @@ export function WorkshopPanel({
           onChanged={refresh}
         />
       )}
-    </aside>
+    </div>
   );
 }

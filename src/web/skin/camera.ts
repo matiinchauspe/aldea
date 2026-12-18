@@ -23,14 +23,13 @@ export function toWorld(cam: Camera, s: Pt, size: Size): Pt {
   return [cam.x + (s[0] - size.width / 2) / cam.zoom, cam.y + (s[1] - size.height / 2) / cam.zoom];
 }
 
-/** Screen pixels the panel (on the right) and the terminal (at the bottom) lay over the map. */
+/** Screen pixels the rail lays over the map, on its right. */
 export interface Cover {
   right: number;
-  bottom: number;
 }
 
 export function framed(point: Pt, zoom: number, cover: Cover): Pt {
-  return [point[0] + cover.right / 2 / zoom, point[1] + cover.bottom / 2 / zoom];
+  return [point[0] + cover.right / 2 / zoom, point[1]];
 }
 
 /** A drag moves the world with the cursor, so the camera goes the other way. */

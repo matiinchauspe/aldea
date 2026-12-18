@@ -34,7 +34,7 @@ const EMPTY: Village = { workshops: [], apprentices: [], outskirts: { x: 0, y: 2
 const DRAG_PX = 4;
 
 /** What the page lays over the canvas, which an edge arrow must stay clear of. */
-const CHROME = ".activity-log, .key-hints, .scrub, .zoom, .workshop-panel, .terminal-panel";
+const CHROME = ".activity-log, .key-hints, .scrub, .zoom, .rail";
 
 function chromeOver(canvas: HTMLCanvasElement): Rect[] {
   const box = canvas.getBoundingClientRect();
@@ -45,19 +45,13 @@ function chromeOver(canvas: HTMLCanvasElement): Rect[] {
   });
 }
  /**
-  * Read from CSS sizes, not boxes: a click flies before React has rendered the panel it opens.
+  * Read from CSS sizes, not boxes: a click flies before React has rendered the rail it opens.
   */
-function coverOf(canvas: HTMLCanvasElement, open: { panel: boolean; terminal: boolean }): Cover {
+function coverOf(canvas: HTMLCanvasElement, railOpen: boolean): Cover {
   const stage = canvas.closest(".stage");
-  if (!stage) return { right: 0, bottom: 0 };
-  const style = getComputedStyle(stage);
-  const box = stage.getBoundingClientRect();
-  const length = (name: string, whole: number) => {
-    const value = style.getPropertyValue(name).trim();
-    const n = Number.parseFloat(value) || 0;
-    return Math.min(whole, value.endsWith("%") ? (n / 100) * whole : n);
-  };
-  return { right: open.panel ? length("--panel-width", box.width) : 0, bottom: open.terminal ? length("--terminal-height", box.height) : 0 };
+  if (!stage || !railOpen) return { right: 0 };
+  const width = Number.parseFloat(getComputedStyle(stage).getPropertyValue("--rail-width")) || 0;
+  return { right: Math.min(width, stage.getBoundingClientRect().width) };
 }
 
 const stageFlag = (canvas: HTMLCanvasElement, name: string) => canvas.closest(".stage")?.getAttribute(name) === "true";
@@ -342,7 +336,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
           clouds: clouds.current!,
           shown,
           insets: insetsFor(size, chromeOver(canvas)),
-          cover: coverOf(canvas, { panel: stageFlag(canvas, "data-panel"), terminal: stageFlag(canvas, "data-terminal") }),
+          cover: coverOf(canvas, stageFlag(canvas, "data-rail")),
           labels: {
             square: t(state.lang, "townSquare"),
             forge: t(state.lang, "forge"),
@@ -410,7 +404,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
     };
     canvas.addEventListener("wheel", onWheel, { passive: false });
 
-    // The panel, the terminal and the log's slide change what the arrows must clear, though nothing on the canvas moved.
+    // Chrome that slides or resizes changes what the arrows must clear, though nothing on the canvas moved.
     const stage = canvas.closest(".stage");
     const chrome = new MutationObserver(schedule);
     if (stage) chrome.observe(stage, { attributes: true, childList: true });
@@ -463,13 +457,13 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
     request.current();
   }, [village, plates, lang, selected, selectedApprentice, roofsOff, hour]);
 
-  // A focus always comes with a terminal, and the panel beside it is already rendered by now.
+  // A focus always opens the rail, which is already rendered by now.
   useEffect(() => {
     const state = live.current;
     const canvas = ref.current;
     const spot = focus && (state.spots.get(focus.id) ?? apprenticeSpots(state.village).get(focus.id));
     if (!spot || !state.camera || !canvas) return;
-    flyTo(iso(spot.x, spot.y), { cover: coverOf(canvas, { panel: stageFlag(canvas, "data-panel"), terminal: true }) });
+    flyTo(iso(spot.x, spot.y), { cover: coverOf(canvas, true) });
   }, [focus]);
 
   const arrowAt = (event: PointerEvent<HTMLCanvasElement>) => {
@@ -579,7 +573,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
       return;
     }
     const canvas = event.currentTarget;
-    const cover = coverOf(canvas, { panel: true, terminal: stageFlag(canvas, "data-terminal") });
+    const cover = coverOf(canvas, true);
     if (hit?.kind === "outskirts") {
       callbacks.current.onSelectOutskirts?.();
       flyTo(iso(state.village.outskirts.x, state.village.outskirts.y), { cover });
