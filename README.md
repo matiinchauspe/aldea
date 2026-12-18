@@ -71,8 +71,8 @@ With `ALDEA_WORKSPACE` set, each workshop's panel lists, with no table at all:
 - **GitHub issues and pull requests** of the repo its `origin` remote points to. The village
   finds the workshop's repo at `repos/<project>/` in the workspace (the workspace root itself for
   `yunque`), or, for an agent with no project label, the git repo it runs in. Issues read as
-  `GH-<number>`. A worktree of the wrapper, such as an Orca workspace, shares the wrapper's
-  `origin` and so gets no deduced repo; set `repo` to give it one. Its artifacts are read from
+  `GH-<number>`. A git worktree of the wrapper, such as an Orca workspace, shares the wrapper's
+  `origin` and so gets no deduced repo; set `repo` to give it one. A separate clone keeps its own. Its artifacts are read from
   `.yun/artifacts/<folder>/`.
 - **Batons** from `.yun/handoffs/`, under "Where you left off".
 
@@ -120,12 +120,12 @@ only need GitHub.
 - A workshop's plate shows its name, and marks only while it needs you: agents waiting, with their count, a ready PR, failing checks. A Forge station's marks ride its pill on The Forge's plaque. A waiting agent's "!" and a marked plate show at every zoom. Tooltips and the workshop panel name the workshop's tribe and its size.
 - Selecting a workshop or an agent opens one rail on the right, its width dragged and remembered. An agent's terminal runs the rail's full height, through tmux, under a strip of the workshop's agents to switch between; "← workshop" returns to the workshop.
 - The workshop panel puts first what needs you: agents (longest wait first), pull requests (ready, failing, running) with their checks, tickets, then where you left off, with older batons folded. Its actions are Resume, Delegate, Open and merge.
-- "Send to Fragua" appears only on pull requests of repos whose default branch has `.fragua/lock`. The check is cached for ten minutes; the panel's Refresh repeats it.
+- "Send to Fragua" appears only on pull requests of repos whose default branch has `.fragua/lock`. The check is cached for ten minutes, and a failed check keeps the last answer for a minute before asking again; the panel's Refresh repeats it. Sending a pull request checks the lock again and refuses where there is none.
 - Clicking The Forge lists its stations by urgency; a station, or a pill on The Forge's plate, opens that station, and "← The Forge" goes back to the list.
 - The top-bar counters are buttons that cycle through what is in their state: Next waiting (`N`), PRs ready, failing (shown only while some checks fail) and working.
 - Each control's tooltip names its shortcut, and `?` lists them all. On the first visit a hint line shows for a few seconds and fades.
 - Activity lines fade in at the bottom left and leave; 📜 opens the full history.
-- Workshops grow from cabin to house to hall with their repo's commit count, whether the repo is declared or deduced.
+- Workshops grow from cabin to house to hall with their repo's commit count, whether the repo is declared or deduced. Counts are read again every fifteen minutes, or at once when a workshop's repo changes.
 - A day and night cycle follows the local hour.
 - English and Spanish.
 

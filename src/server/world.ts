@@ -17,7 +17,12 @@ export interface WorldOptions {
   /** Holds `talleres.toml` and the remembered plots (`ALDEA_HOME`). Without it the world has no sheet and remembers nothing. */
   home?: string;
   commitCount?: CommitCounter;
-  /** The repo the workshop's issues and PRs read, so the buildings are sized by the same one. */
+  /** A count grows slowly, and each costs a GraphQL call per repo. */
+  commitTtlMs?: number;
+  /**
+   * The repo the workshop's issues and PRs read, so the buildings are sized by the same one.
+   * Throws on a failure rather than answering undefined.
+   */
   resolveRepo?(snapshot: Snapshot, project: string): Promise<string | undefined>;
   pollMs?: number;
   now?: () => number;
@@ -107,6 +112,10 @@ export function createWorld(options: WorldOptions) {
     onChange({ status: "up", village, ...(sheetError ? { sheetError } : {}) });
   }
 
+  const commitTtl = options.commitTtlMs ?? 15 * 60_000;
+  const countedAt: Record<string, number> = {};
+  let countedSet = "";
+
   async function refreshCommits() {
     if (!commitCount) return;
     const current = latest;
@@ -114,19 +123,30 @@ export function createWorld(options: WorldOptions) {
     if (current && resolveRepo) {
       await Promise.all(
         current.village.workshops.map(async ({ project }) => {
-          const repo = await resolveRepo(current, project).catch(() => undefined);
+          let repo: string | undefined;
+          try {
+            repo = await resolveRepo(current, project);
+          } catch {
+            repo = repos[project];
+          }
           if (repo !== undefined) resolved[project] = repo;
         }),
       );
     }
-    let changed = JSON.stringify(resolved) !== JSON.stringify(repos);
+    const key = (record: Record<string, string>) => JSON.stringify(Object.entries(record).sort(([a], [b]) => a.localeCompare(b)));
+    let changed = key(resolved) !== key(repos);
     repos = resolved;
-    const wanted = new Set([...Object.values(resolved), ...[...sheet.values()].flatMap((entry) => (entry.repo ? [entry.repo] : []))]);
+    const wanted = [...new Set([...Object.values(resolved), ...[...sheet.values()].flatMap((entry) => (entry.repo ? [entry.repo] : []))])].sort();
+    const setChanged = wanted.join("\n") !== countedSet;
+    countedSet = wanted.join("\n");
+    const due = wanted.filter((repo) => setChanged || countedAt[repo] === undefined || now() - countedAt[repo] >= commitTtl);
     await Promise.all(
-      [...wanted].map(async (repo) => {
+      due.map(async (repo) => {
         const count = await commitCount(repo);
-        // A failed call keeps the last known count: a gh hiccup must not shrink a Hall to a Cabin.
-        if (count !== undefined && commits[repo] !== count) {
+        // A failed call keeps the last known count, so a gh hiccup never shrinks a Hall, and is retried on the next poll.
+        if (count === undefined) return;
+        countedAt[repo] = now();
+        if (commits[repo] !== count) {
           commits[repo] = count;
           changed = true;
         }
@@ -135,9 +155,16 @@ export function createWorld(options: WorldOptions) {
     if (changed) rebuild();
   }
 
+  let recounting: Promise<void> | undefined;
+  /** Joins a recount already under way, so a slow gh never stacks a second one on the next poll. */
+  function recount(): Promise<void> {
+    recounting ??= refreshCommits().finally(() => (recounting = undefined));
+    return recounting;
+  }
+
   const poll = setInterval(() => {
     rebuild();
-    void refreshCommits();
+    void recount();
   }, options.pollMs ?? 60_000);
 
   let watcher: ReturnType<typeof watch> | undefined;
@@ -146,7 +173,7 @@ export function createWorld(options: WorldOptions) {
       watcher = watch(home, (_event, file) => {
         if (file === "talleres.toml") {
           rebuild();
-          void refreshCommits();
+          void recount();
         }
       });
     } catch {
@@ -159,7 +186,7 @@ export function createWorld(options: WorldOptions) {
       const first = board === undefined;
       board = next;
       rebuild();
-      if (first) void refreshCommits();
+      if (first) void recount();
     },
     liveIds: () => (board?.sessions ?? []).filter((s) => s.endedAt === undefined).map((s) => s.id),
     ticketsHeld: () =>
@@ -176,6 +203,7 @@ export function createWorld(options: WorldOptions) {
       board = undefined;
       latest = undefined;
     },
+    recount,
     /** Undefined while Tenaza is down, so the workshop route answers 503. */
     snapshot: () => latest,
     stop() {

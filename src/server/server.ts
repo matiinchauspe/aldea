@@ -17,8 +17,9 @@ export interface ServerOptions {
   terminals?: TerminalHost;
   development?: boolean;
   retryMs?: number;
+  heartbeatMs?: number;
   /** The village's other sources; without them the village is Tenaza's board alone. */
-  world?: Pick<WorldOptions, "home" | "commitCount" | "pollMs">;
+  world?: Pick<WorldOptions, "home" | "commitCount" | "commitTtlMs" | "pollMs">;
   workshop?: WorkshopOptions;
   /** Needs `terminals`; without them the create route answers 404. */
   apprentice?: ApprenticeOptions;
@@ -43,7 +44,7 @@ function foreignOrigin(request: Request, port: number): boolean {
 
 export function startServer(options: ServerOptions) {
   const encoder = new TextEncoder();
-  const clients = new Set<ReadableStreamDefaultController<Uint8Array>>();
+  const clients = new Map<ReadableStreamDefaultController<Uint8Array>, ReturnType<typeof setInterval>>();
   let latest: string | undefined;
 
   const publish = (message: VillageMessage) => {
@@ -51,7 +52,7 @@ export function startServer(options: ServerOptions) {
     if (json === latest) return;
     latest = json;
     const frame = encoder.encode(`data: ${json}\n\n`);
-    for (const client of clients) client.enqueue(frame);
+    for (const client of clients.keys()) client.enqueue(frame);
   };
 
   const workshops = createWorkshopService(options.workshop ?? {});
@@ -201,17 +202,16 @@ export function startServer(options: ServerOptions) {
       },
       "/api/village": (request) => {
         if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });
-        let beat: ReturnType<typeof setInterval>;
         let self: ReadableStreamDefaultController<Uint8Array>;
         const body = new ReadableStream<Uint8Array>({
           start(controller) {
             self = controller;
-            clients.add(controller);
             if (latest !== undefined) controller.enqueue(encoder.encode(`data: ${latest}\n\n`));
-            beat = setInterval(() => controller.enqueue(encoder.encode(": keep-alive\n\n")), HEARTBEAT_MS);
+            const beat = setInterval(() => controller.enqueue(encoder.encode(": keep-alive\n\n")), options.heartbeatMs ?? HEARTBEAT_MS);
+            clients.set(controller, beat);
           },
           cancel() {
-            clearInterval(beat);
+            clearInterval(clients.get(self));
             clients.delete(self);
           },
         });
@@ -248,7 +248,10 @@ export function startServer(options: ServerOptions) {
     stop() {
       stop.abort();
       world.stop();
-      for (const client of clients) client.close();
+      for (const [client, beat] of clients) {
+        clearInterval(beat);
+        client.close();
+      }
       clients.clear();
       void server.stop(true);
     },
