@@ -3,7 +3,10 @@ import { join } from "node:path";
 import page from "../web/index.html";
 import { fileCommitCount, ghCommitCount, ghIssues, ghPullActions, ghPulls } from "./github";
 import { startServer } from "./server";
+import { startupNotes } from "./startup";
 import { createTmuxHost } from "./terminal/tmux";
+
+for (const note of startupNotes(process.env)) console.warn(note);
 
 const port = Number(process.env.ALDEA_PORT ?? 4790);
 const tenazaUrl = process.env.TENAZA_URL ?? "http://127.0.0.1:4747";
