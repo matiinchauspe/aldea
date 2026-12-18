@@ -11,7 +11,10 @@ export interface TerminalWindow {
 export interface TerminalViewer {
   write(input: string | Uint8Array): void;
   resize(cols: number, rows: number): void;
-  /** Negative lines scroll toward older output; reaching the bottom returns to the live pane. */
+  /**
+   * Negative lines scroll toward older output; reaching the bottom returns to the live pane. It moves
+   * what every client of that window shows; input and `close` return it live.
+   */
   scroll(lines: number): void;
   close(): void;
 }
@@ -39,6 +42,6 @@ export interface TerminalHost {
   /** Windows the host runs outside aldea's own session, so a miss can say "not here" rather than "nowhere". */
   elsewhere(): Promise<TerminalWindow[]>;
   open(window: OpenWindow): Promise<TerminalWindow>;
-  /** Rejects when the window is gone. A viewer never changes what another client of the host shows. */
+  /** Rejects when the window is gone. A viewer never changes what another client of the host shows, but for `scroll`. */
   attach(windowId: string, events: ViewerEvents): Promise<TerminalViewer>;
 }

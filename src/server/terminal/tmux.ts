@@ -95,22 +95,53 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
         { env, terminal: { cols: 120, rows: 30, data: (_terminal, bytes) => events.onData(bytes) } },
       );
       void proc.exited.then(events.onExit);
-      // Copy-mode, not tmux's `mouse` option, which would steal xterm's drag-selection. It is pane-wide,
-      // so other clients on this window see the scroll. Serialized to keep wheel order.
+      // Copy-mode, not tmux's `mouse` option, which would steal xterm's drag-selection. Copy-mode is
+      // pane-wide, so another client may have left the pane in it.
       const target = `=${viewer}:${windowId}`;
-      let scrolling: Promise<unknown> = Promise.resolve();
+      // In copy-mode tmux reads keys as its own commands, so input leaves it first.
+      const leave = (pane: string) => ["if-shell", "-F", "-t", pane, "#{pane_in_mode}", `send-keys -X -t ${pane} cancel`];
+      // Writes and scrolls share one queue so a key never overtakes the scroll before it. Merging into the
+      // step not yet started keeps a fast trackpad or typist from queuing faster than tmux drains.
+      type Step = { bytes: (string | Uint8Array)[] } | { lines: number };
+      let queue: Promise<unknown> = Promise.resolve();
+      let waiting: Step | undefined;
+      function enqueue<S extends Step>(step: S, perform: (step: S) => Promise<unknown>) {
+        waiting = step;
+        queue = queue
+          .then(() => {
+            if (waiting === step) waiting = undefined;
+            return perform(step);
+          })
+          .catch(() => {});
+      }
       return {
-        write: (input) => proc.terminal?.write(input),
+        write(input) {
+          if (waiting && "bytes" in waiting) return void waiting.bytes.push(input);
+          enqueue({ bytes: [input] }, async ({ bytes }) => {
+            // A failed check still sends the bytes: keys lost in silence are worse than keys copy-mode reads.
+            await run(leave(target)).catch(() => {});
+            for (const chunk of bytes) proc.terminal?.write(chunk);
+          });
+        },
         resize: (cols, rows) => proc.terminal?.resize(cols, rows),
         scroll(lines) {
-          const count = String(Math.abs(Math.trunc(lines)));
-          if (count === "0") return;
-          // `-e` leaves copy-mode on reaching the live bottom, so typing then reaches the program again.
-          const up = ["copy-mode", "-e", "-t", target, ";", "send-keys", "-X", "-t", target, "-N", count, "scroll-up"];
-          const down = ["if-shell", "-F", "-t", target, "#{pane_in_mode}", `send-keys -X -t ${target} -N ${count} scroll-down`];
-          scrolling = scrolling.then(() => run(lines < 0 ? up : down));
+          const whole = Math.trunc(lines);
+          if (whole === 0) return;
+          if (waiting && "lines" in waiting && Math.sign(waiting.lines) === Math.sign(whole)) return void (waiting.lines += whole);
+          enqueue({ lines: whole }, ({ lines }) => {
+            const count = String(Math.abs(lines));
+            // `-e` leaves copy-mode on reaching the live bottom, so typing then reaches the program again.
+            const up = ["copy-mode", "-e", "-t", target, ";", "send-keys", "-X", "-t", target, "-N", count, "scroll-up"];
+            const down = ["if-shell", "-F", "-t", target, "#{pane_in_mode}", `send-keys -X -t ${target} -N ${count} scroll-down`];
+            return run(lines < 0 ? up : down);
+          });
         },
-        close: () => proc.kill(),
+        close() {
+          proc.kill();
+          // The viewer session dies with its client, so the window id names the pane; queued so a pending
+          // scroll cannot re-enter copy-mode after.
+          queue = queue.then(() => run(leave(windowId))).catch(() => {});
+        },
       };
     },
   };
