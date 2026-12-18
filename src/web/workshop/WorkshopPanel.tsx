@@ -10,6 +10,7 @@ import { agentsByUrgency, foldBatons, pullsByUrgency, sourcesOf } from "../../mo
 import type { Apprentice, Tier } from "../../model/village";
 import type { WorkshopPayload } from "../../server/workshop";
 import type { TerminalWindow } from "../../terminal/host";
+import { withKey } from "../chrome/shortcuts";
 import { agentWords, STATE_KEY } from "../rail/words";
 import { useShell } from "./useShell";
 import type { Training } from "./useTrain";
@@ -363,7 +364,7 @@ function TrainButton({ project, training, lang }: { project: string; training: T
   const why = readiness?.ready === false ? t(lang, NOT_READY[readiness.reason]) : undefined;
   return (
     <>
-      <button className="btn btn-gold" disabled={busy || readiness?.ready !== true} title={why} onClick={() => train(project)}>
+      <button className="btn btn-gold" disabled={busy || readiness?.ready !== true} title={why ?? withKey(t(lang, "trainAgent"), "train")} onClick={() => train(project)}>
         {t(lang, "trainAgent")} <kbd>A</kbd>
       </button>
       {why && (

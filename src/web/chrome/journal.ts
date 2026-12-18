@@ -13,7 +13,15 @@ export type Entry =
   | { kind: "left"; who: string }
   | { kind: "levelled"; workshop: string; tier: Tier };
 
-export const JOURNAL_LENGTH = 6;
+export const JOURNAL_LENGTH = 50;
+export const FEED_MS = 6_000;
+export const FEED_LINES = 3;
+
+export interface Logged {
+  id: number;
+  at: number;
+  entry: Entry;
+}
 
 function whereOf(apprentice: Apprentice, village: Village): { place: Apprentice["place"]; workshop?: string } {
   if (apprentice.place !== "workshop") return { place: apprentice.place };
@@ -21,7 +29,6 @@ function whereOf(apprentice: Apprentice, village: Village): { place: Apprentice[
   return { place: "workshop", workshop: workshop?.name ?? apprentice.project };
 }
 
-/** What the log last showed: the frame and each apprentice's state at the moment it was read. */
 export interface Shown {
   village: Village;
   states: ReadonlyMap<string, SessionState>;
@@ -62,6 +69,15 @@ export function journal(shown: Shown | undefined, after: Village, now: Date): En
   return entries;
 }
 
-export function record(log: readonly Entry[], fresh: readonly Entry[]): Entry[] {
-  return [...fresh].reverse().concat(log).slice(0, JOURNAL_LENGTH);
+export function record(log: readonly Logged[], fresh: readonly Entry[], at: number): Logged[] {
+  const first = (log[0]?.id ?? 0) + 1;
+  const written = fresh.map((entry, i) => ({ id: first + i, at, entry }));
+  return written.reverse().concat(log).slice(0, JOURNAL_LENGTH);
+}
+
+export function feedOf(log: readonly Logged[], now: number): Logged[] {
+  return log
+    .filter((l) => now - l.at < FEED_MS)
+    .slice(0, FEED_LINES)
+    .reverse();
 }

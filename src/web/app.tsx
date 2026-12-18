@@ -5,10 +5,12 @@ import { pullCount } from "../model/plates";
 import { contextBarOf, countStates, stateOf } from "../model/states";
 import type { Apprentice } from "../model/village";
 import { useAlerts } from "./alerts/useAlerts";
-import { ActivityLog } from "./chrome/ActivityLog";
+import { ActivityFeed, ActivityHistory } from "./chrome/ActivityLog";
 import logo from "./logo.svg";
 import { KeyHints } from "./chrome/KeyHints";
 import { ScrubBar } from "./chrome/ScrubBar";
+import { ShortcutSheet } from "./chrome/ShortcutSheet";
+import { actionOf, withKey } from "./chrome/shortcuts";
 import "./chrome/overlay.css";
 import { useJournal } from "./chrome/useJournal";
 import { colorOf } from "./skin/buildings";
@@ -65,6 +67,7 @@ export function App() {
   const [devHour, dev] = useReducer(devHourReducer, undefined, () => parseTime(window.location.search));
   const [scrubOpen, setScrubOpen] = useState(false);
   const [muted, setMuted] = useState(() => loadMuted(storage()));
+  const [overlay, setOverlay] = useState<"sheet" | "history" | undefined>();
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -80,7 +83,7 @@ export function App() {
   const sky = skyView(devHour, new Date(now));
   const { phase } = sky;
   const counts = village ? countStates(village, new Date(now)) : undefined;
-  const entries = useJournal(village, now);
+  const log = useJournal(village, now);
   useAlerts(village, plates, terminal.open?.apprenticeId, muted);
 
   const toggleMuted = () => {
@@ -115,7 +118,8 @@ export function App() {
   };
   const escape = useRef(() => {});
   escape.current = () => {
-    const step = escapeStep({ terminal: terminal.open !== undefined, panel: selection !== undefined });
+    const step = escapeStep({ overlay: overlay !== undefined, terminal: terminal.open !== undefined, panel: selection !== undefined });
+    if (step === "overlay") setOverlay(undefined);
     if (step === "terminal") terminal.close();
     if (step === "panel") setSelection(undefined);
   };
@@ -131,11 +135,13 @@ export function App() {
     const onKey = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey || typing(event.target)) return;
       trainKey.current(event);
-      if (event.key === "t" || event.key === "T") step.current();
-      if (event.key === "d" || event.key === "D") setScrubOpen((open) => !open);
-      if (event.key === "n" || event.key === "N") jump.current("waiting");
-      if (event.key === "r" || event.key === "R") setRoofsOff((off) => !off);
-      if (event.key === "Escape") escape.current();
+      const action = actionOf(event.key);
+      if (action === "hour") step.current();
+      if (action === "timeBar") setScrubOpen((open) => !open);
+      if (action === "next") jump.current("waiting");
+      if (action === "roofs") setRoofsOff((off) => !off);
+      if (action === "sheet") setOverlay((open) => (open === "sheet" ? undefined : "sheet"));
+      if (action === "close") escape.current();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -167,18 +173,18 @@ export function App() {
         </span>
         {village && (
           <div className="chips">
-            <button className="chip" disabled={working === 0} onClick={() => jump.current("working")}>
+            <button className="chip" disabled={working === 0} title={t(lang, "tipNextWorking")} onClick={() => jump.current("working")}>
               <span aria-hidden="true">🔨</span>
               <b>{working}</b>
               {t(lang, "working")}
             </button>
-            <button className="chip" disabled={ready === 0} onClick={() => jump.current("ready")}>
+            <button className="chip" disabled={ready === 0} title={t(lang, "tipNextReady")} onClick={() => jump.current("ready")}>
               <span aria-hidden="true">⇄</span>
               <b>{ready}</b>
               {t(lang, "readyPrs")}
             </button>
             {failing > 0 && (
-              <button className="chip chip-fail" onClick={() => jump.current("failing")}>
+              <button className="chip chip-fail" title={t(lang, "tipNextFailing")} onClick={() => jump.current("failing")}>
                 <span aria-hidden="true">✕</span>
                 <b>{failing}</b>
                 {t(lang, "failing")}
@@ -187,7 +193,7 @@ export function App() {
           </div>
         )}
         <span className="spacer" />
-        <span className="chip clock" data-phase={phase} data-dev={sky.dev} title={t(lang, PHASE_KEY[phase])}>
+        <span className="chip clock" data-phase={phase} data-dev={sky.dev} title={`${t(lang, PHASE_KEY[phase])} · ${withKey(t(lang, "keyHour"), "hour")} · ${withKey(t(lang, "keyTimeBar"), "timeBar")}`}>
           <span className={`orb orb-${ORB[phase]}`} aria-hidden="true" />
           {sky.dev && <span className="dev-tag">{t(lang, "devTag")}</span>}
           <b>{sky.time}</b>
@@ -197,11 +203,29 @@ export function App() {
             <span aria-hidden="true">⛺</span> <span className="tool-label">{t(lang, "outskirtsPanel")}</span>
           </button>
         )}
-        <button className="tool-button" title={t(lang, roofsOff ? "roofsOn" : "roofsOff")} aria-pressed={roofsOff} onClick={() => setRoofsOff((off) => !off)}>
+        <button className="tool-button" title={withKey(t(lang, roofsOff ? "roofsOn" : "roofsOff"), "roofs")} aria-pressed={roofsOff} onClick={() => setRoofsOff((off) => !off)}>
           <span aria-hidden="true">⌂</span> <span className="tool-label">{t(lang, roofsOff ? "roofsOn" : "roofsOff")}</span> <kbd>R</kbd>
         </button>
         <button className="tool-button" title={t(lang, muted ? "unmuteAlerts" : "muteAlerts")} aria-pressed={muted} onClick={toggleMuted}>
           <span aria-hidden="true">{muted ? "🔇" : "🔊"}</span> <span className="tool-label">{t(lang, muted ? "alertsMuted" : "alertsOn")}</span>
+        </button>
+        <button
+          className="tool-button icon-button"
+          title={t(lang, "activityTitle")}
+          aria-label={t(lang, "activityTitle")}
+          aria-pressed={overlay === "history"}
+          onClick={() => setOverlay(overlay === "history" ? undefined : "history")}
+        >
+          <span aria-hidden="true">📜</span>
+        </button>
+        <button
+          className="tool-button icon-button"
+          title={withKey(t(lang, "shortcutsTitle"), "sheet")}
+          aria-label={t(lang, "shortcutsTitle")}
+          aria-pressed={overlay === "sheet"}
+          onClick={() => setOverlay(overlay === "sheet" ? undefined : "sheet")}
+        >
+          ?
         </button>
         <div className="seg" role="group" aria-label={t(lang, "language")}>
           {(["en", "es"] as const).map((code) => (
@@ -211,7 +235,7 @@ export function App() {
           ))}
         </div>
         {village && (
-          <button className="primary" disabled={waiting === 0} onClick={() => jump.current("waiting")}>
+          <button className="primary" disabled={waiting === 0} title={withKey(t(lang, "nextWaiting"), "next")} onClick={() => jump.current("waiting")}>
             {t(lang, "nextWaiting")}
             <span className="count">{waiting}</span>
             <kbd>N</kbd>
@@ -236,8 +260,9 @@ export function App() {
           {(sky.dev || scrubOpen) && (
             <ScrubBar hour={sky.hour} forced={sky.dev} lang={lang} onSet={(hour) => dev({ kind: "set", hour })} onLive={() => dev({ kind: "live" })} />
           )}
-          <ActivityLog entries={entries} lang={lang} />
-          <KeyHints lang={lang} />
+          {overlay === "history" ? <ActivityHistory log={log} lang={lang} onClose={() => setOverlay(undefined)} /> : <ActivityFeed log={log} lang={lang} />}
+          <KeyHints lang={lang} storage={storage()} />
+          {overlay === "sheet" && <ShortcutSheet lang={lang} onClose={() => setOverlay(undefined)} />}
           {state.status === "up" && state.sheetError && (
             <div className="sheet-error" role="alert">
               <b>{t(lang, "sheetProblem")}</b>

@@ -34,7 +34,7 @@ const EMPTY: Village = { workshops: [], apprentices: [], outskirts: { x: 0, y: 2
 const DRAG_PX = 4;
 
 /** What the page lays over the canvas, which an edge arrow must stay clear of. */
-const CHROME = ".activity-log, .key-hints, .scrub, .zoom, .rail";
+const CHROME = ".activity-feed, .activity-log, .key-hints, .shortcut-sheet, .scrub, .zoom, .rail";
 
 function chromeOver(canvas: HTMLCanvasElement): Rect[] {
   const box = canvas.getBoundingClientRect();
@@ -44,9 +44,7 @@ function chromeOver(canvas: HTMLCanvasElement): Rect[] {
     return { left: r.left - box.left, top: r.top - box.top, right: r.right - box.left, bottom: r.bottom - box.top };
   });
 }
- /**
-  * Read from CSS sizes, not boxes: a click flies before React has rendered the rail it opens.
-  */
+/** Read from CSS sizes, not boxes: a click flies before React has rendered the rail it opens. */
 function coverOf(canvas: HTMLCanvasElement, railOpen: boolean): Cover {
   const stage = canvas.closest(".stage");
   if (!stage || !railOpen) return { right: 0 };
