@@ -4,6 +4,7 @@ import { buildVillage } from "../../model/village";
 import * as ambient from "./ambient";
 import * as buildings from "./buildings";
 import * as clouds from "./clouds";
+import * as marks from "./marks";
 import * as plaza from "./plaza";
 import * as smoke from "./smoke";
 import { CloudLayer } from "./clouds";
@@ -373,4 +374,29 @@ describe("sixty projects and a hundred and twenty agents", () => {
       expect(seen).toBeGreaterThan(0);
     });
   }
+});
+
+describe("a workshop's flag", () => {
+  const flagsAt = (open: number) => {
+    const shop = village.workshops.find((w) => !w.inForge)!;
+    const spy = spyOn(marks, "drawMarks");
+    try {
+      const bake = new GroundBake(() => ({ width: 0, height: 0, getContext: () => null, addEventListener() {} }) as unknown as HTMLCanvasElement);
+      const layer = new CloudLayer(() => ({ width: 0, height: 0, getContext: () => null, addEventListener() {} }) as unknown as HTMLCanvasElement);
+      drawVillage(recorder().ctx, village, { open: new Map([[shop.project, open]]), now: Date.parse("2026-12-14T12:00:00Z") }, { size: { width: 1440, height: 900 }, dpr: DPR, camera: { x: 0, y: 0, zoom: 0.5 }, light: skyAt(12), bake, clouds: layer, labels });
+      const [, drawn] = spy.mock.calls[0]!;
+      return { flags: drawn.filter((m) => m.kind === "flag"), depth: buildings.buildingDepth(shop) };
+    } finally {
+      spy.mockRestore();
+    }
+  };
+
+  test("fades as its roof opens and is gone once the roof is", () => {
+    const shut = flagsAt(0);
+    const half = flagsAt(0.5);
+    const open = flagsAt(1);
+    expect(half.flags.length).toBe(shut.flags.length);
+    expect(half.flags.find((m) => m.depth === half.depth)!.alpha).toBeCloseTo(0.5);
+    expect(open.flags.length).toBe(shut.flags.length - 1);
+  });
 });

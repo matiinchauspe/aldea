@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { Apprentice, Workshop } from "../../model/village";
-import { buildingHit, OPEN_STUB } from "./buildings";
+import { buildingHit, OPEN_STUB, ROOF_LIFT, silhouetteOf } from "./buildings";
 import { inPolygon, iso } from "./iso";
-import { footprintOf } from "./layout";
+import { footprintOf, styleFor } from "./layout";
 import { hovered, pick } from "./pick";
 import { easeOpen, opensFor } from "./roofs";
 
@@ -94,5 +94,17 @@ describe("clicking an open house", () => {
 
   test("a half-open house still takes the click on its full height", () => {
     expect(inPolygon(buildingHit(yunque, f, 0.5).outline, ...back(f.H + f.rh - 2))).toBe(true);
+  });
+});
+
+describe("what a lifting roof hides", () => {
+  test("its shape rises with the roof as drawn, so a mark behind is not clipped below it", () => {
+    const roofOf = (open: number) => silhouetteOf(f, styleFor(yunque), open)[1]!;
+    const closed = roofOf(0);
+    const lifting = roofOf(0.4);
+    lifting.forEach(([px, py], i) => {
+      expect(px).toBeCloseTo(closed[i]![0]);
+      expect(py).toBeCloseTo(closed[i]![1] - 0.4 * ROOF_LIFT);
+    });
   });
 });
