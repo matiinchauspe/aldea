@@ -24,6 +24,7 @@ import { hourOf, type Phase } from "./skin/daylight";
 import { devHourReducer, parseTime, skyView } from "./skin/devhour";
 import { AgentHead } from "./rail/AgentHead";
 import { Rail } from "./rail/Rail";
+import { railViews } from "./rail/views";
 import { stripOf } from "./rail/strip";
 import { useRailWidth } from "./rail/useRailWidth";
 import { AgentCard } from "./terminal/AgentCard";
@@ -163,10 +164,8 @@ export function App() {
   const working = counts?.working ?? 0;
   const ready = pullCount(plates, "ready");
   const failing = pullCount(plates, "failing");
-  const panelOpen = selection !== undefined && village !== undefined && (selection.project === undefined || selected !== undefined);
+  const { panelOpen, forgeShown, railOpen } = railViews({ village, selection, forgeOpen, terminalOpen: terminal.open !== undefined });
   const stations = village?.workshops.filter((w) => w.inForge) ?? [];
-  const forgeShown = forgeOpen && stations.length > 0;
-  const railOpen = village !== undefined && (panelOpen || forgeShown || terminal.open !== undefined);
   const closeRail = () => {
     terminal.close();
     select(undefined);
@@ -309,9 +308,9 @@ export function App() {
             </div>
           )}
         </main>
-        {railOpen && village && (
+        {railOpen && (
           <Rail rail={rail} lang={lang}>
-            {forgeShown && (
+            {village && forgeShown && (
               <div className="rail-view" hidden={terminal.open !== undefined}>
                 <ForgePanel
                   stations={stations}
@@ -323,7 +322,7 @@ export function App() {
                 />
               </div>
             )}
-            {panelOpen && selection && (
+            {village && panelOpen && selection && (
               <div className="rail-view" hidden={terminal.open !== undefined}>
                 <WorkshopPanel
                   selection={selection}
@@ -346,21 +345,21 @@ export function App() {
             {terminal.open && (
               <div className="rail-view">
                 <AgentHead
-                  title={railWorkshop?.name ?? (openAgent ? labelOf(openAgent, village) : terminal.open.title)}
+                  title={railWorkshop?.name ?? (openAgent && village ? labelOf(openAgent, village) : terminal.open.title)}
                   color={railWorkshop ? colorOf(railWorkshop) : undefined}
-                  agents={stripOf(tribe, (a) => stateOf(a, village, new Date(now)))}
+                  agents={village ? stripOf(tribe, (a) => stateOf(a, village, new Date(now))) : []}
                   current={terminal.open.apprenticeId}
                   lang={lang}
                   back={panelOpen ? { to: panelTitle, go: terminal.close } : undefined}
                   onSelect={(id) => {
-                    const next = village.apprentices.find((a) => a.id === id);
+                    const next = village?.apprentices.find((a) => a.id === id);
                     if (next) openApprentice(next);
                   }}
                   onClose={closeRail}
                 />
                 {"window" in terminal.open ? (
                   <TerminalPanel key={terminal.open.window.id} window={terminal.open.window} lang={lang} resizing={rail.dragging} />
-                ) : (
+                ) : village && (
                   <AgentCard
                     reason={terminal.open.reason}
                     title={terminal.open.title}

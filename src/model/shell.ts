@@ -1,4 +1,5 @@
-import { join } from "node:path";
+import { join, relative } from "node:path";
+import { projectName } from "./village";
 
 const PREFIX = "sh:";
 
@@ -35,4 +36,14 @@ export function shellDir(project: string, facts: ShellFacts): ShellDir {
   ];
   const rung = rungs.find((r): r is { dir: string; from: typeof r.from } => r.dir !== undefined && facts.isDir(r.dir));
   return rung === undefined ? { reason: "no-repo" } : { cwd: rung.dir, from: rung.from };
+}
+
+/** The workspace's own work files under the harness folder "yunque", not under its root path. */
+export function harnessFolder(root: string, workspaces: readonly string[]): string {
+  for (const workspace of workspaces) {
+    if (root === workspace) return "yunque";
+    const under = relative(join(workspace, ".worktrees"), root).split("/")[0];
+    if (under && under !== "..") return under;
+  }
+  return projectName(root);
 }

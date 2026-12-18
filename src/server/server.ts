@@ -3,7 +3,7 @@ import type { TerminalHost, TerminalViewer } from "../terminal/host";
 import { createApprentices, type ApprenticeOptions } from "./apprentice";
 import { createShells, type ShellOptions } from "./shell";
 import { watchBoard } from "./tenaza";
-import { artifactsFolder, createWorkshopService, type Snapshot, type WorkshopOptions } from "./workshop";
+import { createWorkshopService, type Snapshot, type WorkshopOptions } from "./workshop";
 import { createWorld, type VillageMessage, type WorldOptions } from "./world";
 
 export type { VillageMessage };
@@ -135,7 +135,7 @@ export function startServer(options: ServerOptions) {
           return Response.json({ error: "Expected a project, and a ticket, a baton or neither" }, { status: 400 });
         if (!snapshot.village.workshops.some((w) => w.project === project))
           return Response.json({ error: "No such workshop" }, { status: 404 });
-        const where = { project, folder: artifactsFolder(snapshot.sheet.get(project), project) };
+        const where = { project, folder: workshops.folder(snapshot.sheet.get(project), project) };
         if (baton !== undefined) {
           const created = await serial(async () => {
             const created = await apprentices.resume(where, baton, world.liveIds());

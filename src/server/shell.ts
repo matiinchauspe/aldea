@@ -10,6 +10,8 @@ export interface ShellOptions {
   /** The Yunque workspace root (`ALDEA_WORKSPACE`). */
   workspace?: string;
   gitRoot?(dir: string): Promise<string | undefined>;
+  /** A session root it rejects is a rung skipped, so the later rungs still get their turn. */
+  skipRoot?(root: string): Promise<boolean>;
 }
 
 export type OpenShell =
@@ -40,7 +42,12 @@ export async function repoDir(snapshot: Snapshot, project: string, options: Shel
   const path = snapshot.sheet.get(project)?.path;
   return shellDir(project, {
     path: path === undefined ? undefined : expand(path),
-    sessionRoots: await Promise.all([...dirs].map(options.gitRoot ?? gitRoot)),
+    sessionRoots: await Promise.all(
+      [...dirs].map(async (dir) => {
+        const root = await (options.gitRoot ?? gitRoot)(dir);
+        return root !== undefined && (await options.skipRoot?.(root)) ? undefined : root;
+      }),
+    ),
     workspace: options.workspace,
     isDir,
   });

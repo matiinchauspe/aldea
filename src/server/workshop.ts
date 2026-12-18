@@ -10,6 +10,7 @@ import {
   type LastActivity,
   type NextTicket,
 } from "../model/notebook";
+import { harnessFolder } from "../model/shell";
 import { batonFiles, handoffsDir } from "./handoffs";
 import { FRAGUA_LABEL, parsePulls, refusal, type Pull, type PullAction } from "../model/pulls";
 import type { Source } from "../model/source";
@@ -72,9 +73,6 @@ export interface WorkshopOptions {
 
 export type ActionResult = { ok: true } | { ok: false; status: 404 | 409 | 502 | 503; error: string };
 
-/** An unlabelled session's project is its git root path, which must never reach `.yun/artifacts/` or the panel's sources. */
-export const artifactsFolder = (entry: { artifacts?: string } | undefined, project: string) => entry?.artifacts ?? projectName(project);
-
 const unavailable = (error: unknown): { status: "unavailable"; reason: string } => ({
   status: "unavailable",
   reason: error instanceof Error ? error.message : String(error),
@@ -118,6 +116,13 @@ function unite(parts: { source: TicketSource; list: Source<Ticket[]> }[]): Ticke
 
 export function createWorkshopService(options: WorkshopOptions) {
   const { workspace } = options;
+
+  /** An unlabelled session's project is its git root path, which must never reach `.yun/artifacts/` or the panel's sources. */
+  const artifactsFolder = (entry: { artifacts?: string } | undefined, project: string): string => {
+    if (entry?.artifacts !== undefined) return entry.artifacts;
+    if (!project.startsWith("/") || workspace === undefined) return projectName(project);
+    return harnessFolder(project, [...new Set([workspace, real(workspace)])]);
+  };
   const fetcher: Fetcher = options.fetcher ?? ((url, init) => fetch(url, init));
   const ttl = options.ttlMs ?? 60_000;
   const lockTtl = options.lockTtlMs ?? 10 * 60_000;
@@ -179,12 +184,18 @@ export function createWorkshopService(options: WorkshopOptions) {
   async function githubRepo(snapshot: Snapshot, project: string, refresh: boolean): Promise<string | { reason: string } | undefined> {
     const named = snapshot.sheet.get(project)?.repo;
     if (named !== undefined) return named;
-    const dir = await repoDir(snapshot, project, { workspace, gitRoot: options.gitRoot });
-    if (dir === undefined || "reason" in dir) return { reason: "no-repo" };
-    const deduced = parseOrigin((await origin(dir.cwd, refresh)) ?? "");
-    // A sheet's `path` is a choice someone wrote down; a session root is only where an agent happened to run.
-    if (deduced !== undefined && dir.from === "session" && (await wrapperWorktree(dir.cwd))) return undefined;
-    return deduced;
+    let skipped = false;
+    // Only session roots are skipped: a sheet's `path` is chosen, a session root is just where an agent ran.
+    const skipRoot = async (root: string) => {
+      const wrapped = await wrapperWorktree(root);
+      skipped ||= wrapped;
+      return wrapped;
+    };
+    const dir = await repoDir(snapshot, project, { workspace, gitRoot: options.gitRoot, skipRoot });
+    if (dir === undefined) return { reason: "no-repo" };
+    // A wrapper worktree is no repo of its own, which is none rather than a lookup that failed.
+    if ("reason" in dir) return skipped ? undefined : { reason: dir.reason };
+    return parseOrigin((await origin(dir.cwd, refresh)) ?? "");
   }
 
   function fromRepo<T>(
@@ -222,6 +233,8 @@ export function createWorkshopService(options: WorkshopOptions) {
   }
 
   const service = {
+    folder: artifactsFolder,
+
     async workshop(
       snapshot: Snapshot,
       project: string | undefined,
