@@ -94,7 +94,7 @@ const labels: Labels = {
   market: "Market",
   outskirts: "Outskirts",
   subtitle: "Workshop village",
-  unlabelled: "no label yet",
+  agent: { since: (time) => `since ${time}`, waiting: (minutes) => `waiting ${minutes} min` },
   counts: "5 agents · 3 workshops",
   tribeOf: (size) => `tribe of ${size}`,
   grove: "Grove",

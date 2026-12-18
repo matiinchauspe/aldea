@@ -1,7 +1,7 @@
 import { t, type Key, type Lang } from "../../i18n";
 import type { Activity } from "../../model/activity";
 import type { ContextTrack } from "../../model/contextbar";
-import { tribesOf } from "../../model/plates";
+import { datumOf, nameOf, tribesOf, type AgentWords } from "../../model/plates";
 import type { SessionState } from "../../model/sessionstate";
 import { contextBarOf, kilo, stateOf } from "../../model/states";
 import { projectName, type Apprentice, type Tier, type Village, type Workshop } from "../../model/village";
@@ -28,6 +28,11 @@ export interface Tip {
 }
 
 const CAMP_GREY = "#8a8178";
+
+const wordsOf = (lang: Lang): AgentWords => ({
+  since: (time) => t(lang, "agentSince", { time }),
+  waiting: (minutes) => t(lang, "agentWaiting", { minutes }),
+});
 const SHOWN_MEMBERS = 6;
 
 const ACTIVITY_KEY: Record<Activity, Key> = { read: "actRead", run: "actRun", web: "actWeb", edit: "actEdit", git: "actGit", hunt: "actHunt" };
@@ -71,10 +76,14 @@ function doing(apprentice: Apprentice, village: Village, lang: Lang, now: Date):
 function apprenticeTip(apprentice: Apprentice, village: Village, lang: Lang, now: Date): Tip {
   const workshop = homeOf(apprentice, village);
   const bar = contextBarOf(apprentice, village);
+  const datum = datumOf(apprentice, stateOf(apprentice, village, now), wordsOf(lang), now);
   return {
     swatch: workshop ? colorOf(workshop) : CAMP_GREY,
-    title: apprentice.ticket ?? t(lang, "noLabelYet"),
-    lines: [{ text: `${placeName(apprentice, workshop, lang)} · ${doing(apprentice, village, lang, now)}` }],
+    title: nameOf(apprentice, wordsOf(lang)),
+    lines: [
+      { text: `${placeName(apprentice, workshop, lang)} · ${doing(apprentice, village, lang, now)}` },
+      ...(datum === undefined ? [] : [{ text: datum }]),
+    ],
     bar: bar && {
       track: bar.track,
       label: t(lang, "tipContext", { used: kilo(apprentice.contextTokens!), limit: kilo(village.policy!.contextThresholdTokens) }),
@@ -99,7 +108,7 @@ function clusterTip(label: string, ids: readonly string[], village: Village, lan
   const members = ids.flatMap((id) => village.apprentices.filter((a) => a.id === id));
   const lines: TipLine[] = members.slice(0, SHOWN_MEMBERS).map((a) => {
     const workshop = homeOf(a, village);
-    return { text: `${a.ticket ?? t(lang, "noLabelYet")} · ${placeName(a, workshop, lang)}`, color: workshop ? colorOf(workshop) : CAMP_GREY };
+    return { text: `${nameOf(a, wordsOf(lang))} · ${placeName(a, workshop, lang)}`, color: workshop ? colorOf(workshop) : CAMP_GREY };
   });
   if (members.length > SHOWN_MEMBERS) lines.push({ text: t(lang, "tipMore", { count: members.length - SHOWN_MEMBERS }) });
   return { title: label, lines, hint: t(lang, "tipZoomIn") };

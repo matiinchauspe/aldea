@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { badgesOf, sourceLine, tagOf, tribesOf } from "./plates";
+import { badgesOf, datumOf, nameOf, sourceLine, tagOf, tribesOf, type AgentWords } from "./plates";
 import type { Apprentice, Village } from "./village";
 
-const NO_LABEL = "no label yet…";
+const WORDS: AgentWords = { since: (time) => `since ${time}`, waiting: (minutes) => `waiting ${minutes} min` };
+const at = (h: number, m: number) => new Date(2026, 0, 5, h, m);
 const village: Village = {
   workshops: [{ project: "fragua", name: "fragua", plot: { x: 0, y: 0 }, inForge: true, tier: "cabin" }],
   apprentices: [],
@@ -67,28 +68,76 @@ describe("workshop plate source line", () => {
 
 describe("apprentice tag", () => {
   test("ticket and project once, tokens abbreviated", () => {
-    const tag = tagOf(person({ ticket: "#12", contextTokens: 78_400 }), village, NO_LABEL);
-    expect(tag).toEqual({ ticket: "#12", project: "fragua", tokens: "78k", flagged: false });
+    const tag = tagOf(person({ ticket: "#12", contextTokens: 78_400 }), village, WORDS);
+    expect(tag).toEqual({ name: "#12", project: "fragua", tokens: "78k", flagged: false });
   });
 
-  test("a session with no ticket reads as unlabelled", () => {
-    expect(tagOf(person({}), village, NO_LABEL).ticket).toBe(NO_LABEL);
+  test("a session with no ticket is named by its start time", () => {
+    expect(tagOf(person({ startedAt: at(14, 2).toISOString() }), village, WORDS).name).toBe("since 14:02");
   });
 
   test("tokens at the threshold are flagged by Tenaza's number, never a percentage of ours", () => {
-    expect(tagOf(person({ contextTokens: 200_000 }), village, NO_LABEL).flagged).toBe(true);
-    expect(tagOf(person({ contextTokens: 199_000 }), village, NO_LABEL).flagged).toBe(false);
+    expect(tagOf(person({ contextTokens: 200_000 }), village, WORDS).flagged).toBe(true);
+    expect(tagOf(person({ contextTokens: 199_000 }), village, WORDS).flagged).toBe(false);
   });
 
   test("no tokens reported, or no policy, leaves the tokens off and unflagged", () => {
-    expect(tagOf(person({}), village, NO_LABEL).tokens).toBeUndefined();
-    const bare = tagOf(person({ contextTokens: 300_000 }), { ...village, policy: undefined }, NO_LABEL);
+    expect(tagOf(person({}), village, WORDS).tokens).toBeUndefined();
+    const bare = tagOf(person({ contextTokens: 300_000 }), { ...village, policy: undefined }, WORDS);
     expect(bare).toMatchObject({ tokens: "300k", flagged: false });
   });
 
   test("outside a workshop the project reads as the folder name", () => {
-    const tag = tagOf(person({ place: "square", project: "/home/me/code/aldea" }), village, NO_LABEL);
+    const tag = tagOf(person({ place: "square", project: "/home/me/code/aldea" }), village, WORDS);
     expect(tag.project).toBe("aldea");
+  });
+});
+
+describe("agent name", () => {
+  test("the ticket wins over the start time", () => {
+    expect(nameOf(person({ ticket: "v6/04", startedAt: at(9, 5).toISOString() }), WORDS)).toBe("v6/04");
+  });
+
+  test("without a ticket the start time is the name, padded to the clock", () => {
+    expect(nameOf(person({ startedAt: at(9, 5).toISOString() }), WORDS)).toBe("since 09:05");
+  });
+
+  test("two unlabelled agents started at different times read differently", () => {
+    const names = [at(14, 2), at(15, 40)].map((d) => nameOf(person({ startedAt: d.toISOString() }), WORDS));
+    expect(new Set(names).size).toBe(2);
+  });
+
+  test("with neither, the head of the id still tells agents apart", () => {
+    expect(nameOf(person({ id: "abcdef123" }), WORDS)).toBe("abcdef");
+    expect(nameOf(person({ id: "abcdef123", startedAt: "not a date" }), WORDS)).toBe("abcdef");
+  });
+});
+
+describe("agent state datum", () => {
+  const now = at(12, 0);
+
+  test("waiting shows whole minutes since the wait began", () => {
+    const waitingSince = new Date(now.getTime() - 5 * 60_000 - 30_000).toISOString();
+    expect(datumOf(person({ waitingSince }), "waiting", WORDS, now)).toBe("waiting 5 min");
+  });
+
+  test("a wait stamped in the future never reads negative", () => {
+    const waitingSince = new Date(now.getTime() + 60_000).toISOString();
+    expect(datumOf(person({ waitingSince }), "waiting", WORDS, now)).toBe("waiting 0 min");
+  });
+
+  test("working shows what it is doing, flattened and cut", () => {
+    expect(datumOf(person({ doing: "bun test\n  --watch" }), "working", WORDS, now)).toBe("bun test --watch");
+    const long = datumOf(person({ doing: "x".repeat(200) }), "working", WORDS, now)!;
+    expect(long).toHaveLength(60);
+    expect(long.endsWith("…")).toBe(true);
+  });
+
+  test("working with nothing to show, or any other state, has no datum", () => {
+    expect(datumOf(person({}), "working", WORDS, now)).toBeUndefined();
+    expect(datumOf(person({ doing: "Bash" }), "stalled", WORDS, now)).toBeUndefined();
+    expect(datumOf(person({ doing: "Bash" }), "ended", WORDS, now)).toBeUndefined();
+    expect(datumOf(person({}), "waiting", WORDS, now)).toBeUndefined();
   });
 });
 

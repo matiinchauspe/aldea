@@ -158,7 +158,7 @@ const BANG_REACH = 19;
 function measureTag(ctx: Ctx, tag: Tag, track: ContextTrack | undefined) {
   const h = track ? 24 : 17;
   ctx.font = `700 10.5px ${FONT}`;
-  const ticketW = ctx.measureText(tag.ticket).width;
+  const ticketW = ctx.measureText(tag.name).width;
   ctx.font = `500 10.5px ${FONT}`;
   const projectText = ` · ${tag.project}`;
   const projectW = ctx.measureText(projectText).width;
@@ -182,7 +182,7 @@ export function drawTag(ctx: Ctx, tag: Tag, track: ContextTrack | undefined, col
   ctx.textAlign = "left";
   ctx.font = `700 10.5px ${FONT}`;
   ctx.fillStyle = TAG_INK.ticket;
-  ctx.fillText(tag.ticket, left + BAR_PAD, top + 8);
+  ctx.fillText(tag.name, left + BAR_PAD, top + 8);
   ctx.font = `500 10.5px ${FONT}`;
   ctx.fillStyle = TAG_INK.project;
   ctx.fillText(projectText, left + BAR_PAD + ticketW, top + 8);

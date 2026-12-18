@@ -36,6 +36,10 @@ export interface Apprentice {
   parentId?: string;
   facts: SessionStateFacts;
   contextTokens?: number;
+  startedAt?: string;
+  /** The earlier of Tenaza's two waits, which is how long the human has been owed an answer. */
+  waitingSince?: string;
+  doing?: string;
   /** The current tool's activity, which the tooltip shows; where it works follows `trade`. */
   activity?: Activity;
   trade?: Activity;
@@ -205,11 +209,20 @@ export function heldSessions(live: BoardSession[], spawns: readonly Spawn[]): Ma
   return held;
 }
 
+/** A signal from an earlier tool call still sits on the board, so it counts only while it is the last tool's. */
+function lastCommand(session: BoardSession): string | undefined {
+  const signal = session.lastSignal;
+  return signal?.kind === "shell" && signal.tool === session.lastTool?.name ? signal.command : undefined;
+}
+
 function sessionActivity(session: BoardSession): Activity | undefined {
   if (!session.lastTool) return undefined;
-  const signal = session.lastSignal;
-  const command = signal?.kind === "shell" && signal.tool === session.lastTool.name ? signal.command : undefined;
-  return activityOf(session.lastTool.name, command);
+  return activityOf(session.lastTool.name, lastCommand(session));
+}
+
+function waitingSince(session: BoardSession): string | undefined {
+  const sinces = [session.turnWait?.since, session.nativeWait?.since].filter((s): s is string => s !== undefined);
+  return sinces.sort()[0];
 }
 
 /** Sorted so the same inputs always yield the same village: a reload keeps every plot where it was. */
@@ -271,6 +284,9 @@ export function buildVillage(board: Board, sources: Sources = NO_SOURCES): Villa
         lastEventTs: session.lastEventTs,
       },
       contextTokens: session.contextTokens,
+      startedAt: session.startedAt,
+      waitingSince: waitingSince(session),
+      doing: lastCommand(session) ?? session.lastTool?.name,
       activity: sessionActivity(session) ?? sources.activities?.[session.id],
       trade: trades[session.id]?.trade,
     };

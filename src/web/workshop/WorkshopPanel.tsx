@@ -5,6 +5,7 @@ import { refusal, type ChecksState, type Pull, type PullAction } from "../../mod
 import type { Source } from "../../model/source";
 import { ticketCount, type Ticket, type TicketSource } from "../../model/tickets";
 import type { SessionState } from "../../model/sessionstate";
+import { datumOf, nameOf } from "../../model/plates";
 import type { Apprentice, Tier } from "../../model/village";
 import type { WorkshopPayload } from "../../server/workshop";
 import type { TerminalWindow } from "../../terminal/host";
@@ -383,8 +384,8 @@ function ShellButton({ project, name, lang, onOpened }: { project: string; name:
   );
 }
 
-function initials(nameplate: string): string {
-  return nameplate.replace(/^#/, "").slice(0, 3);
+function initials(name: string): string {
+  return name.replace(/^#/, "").slice(0, 3);
 }
 
 function ApprenticeRow({
@@ -402,15 +403,21 @@ function ApprenticeRow({
   lang: Lang;
   onSelect(apprentice: Apprentice): void;
 }) {
+  const words = {
+    since: (time: string) => t(lang, "agentSince", { time }),
+    waiting: (minutes: number) => t(lang, "agentWaiting", { minutes }),
+  };
+  const name = nameOf(apprentice, words);
+  const datum = datumOf(apprentice, state, words, new Date());
   return (
     <li>
       <button className="wp-apprentice" data-state={state} aria-current={open || undefined} onClick={() => onSelect(apprentice)}>
         <span className="wp-avatar" style={{ background: color ?? "#8a8178" }} aria-hidden="true">
-          {initials(apprentice.nameplate)}
+          {initials(apprentice.ticket ?? apprentice.nameplate)}
         </span>
         <span className="wp-apprentice-name">
-          <b>{apprentice.nameplate}</b>
-          {apprentice.ticket && <small>{apprentice.ticket}</small>}
+          <b>{name}</b>
+          {datum && <small>{datum}</small>}
         </span>
         <span className={`wp-state wp-state-${state}`}>{t(lang, STATE_KEY[state])}</span>
       </button>

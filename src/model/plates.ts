@@ -1,4 +1,5 @@
 import type { ChecksState } from "./pulls";
+import type { SessionState } from "./sessionstate";
 import { contextBarOf, kilo } from "./states";
 import { projectName, type Apprentice, type Village } from "./village";
 
@@ -41,19 +42,48 @@ export function sourceLine(sources: readonly string[] | undefined, none: string)
 }
 
 export interface Tag {
-  ticket: string;
+  name: string;
   project: string;
   tokens?: string;
   flagged: boolean;
 }
 
 /** The words come from the caller so the model stays language-free. */
-export function tagOf(apprentice: Apprentice, village: Pick<Village, "workshops" | "policy">, unlabelled: string): Tag {
+export interface AgentWords {
+  since(time: string): string;
+  waiting(minutes: number): string;
+}
+
+const clock = (iso: string): string | undefined => {
+  const at = new Date(iso);
+  return Number.isNaN(at.getTime()) ? undefined : `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
+};
+
+export function nameOf(apprentice: Apprentice, words: Pick<AgentWords, "since">): string {
+  if (apprentice.ticket !== undefined) return apprentice.ticket;
+  const time = apprentice.startedAt === undefined ? undefined : clock(apprentice.startedAt);
+  return time === undefined ? apprentice.id.slice(0, 6) : words.since(time);
+}
+
+const SHOWN_DOING = 60;
+
+export function datumOf(apprentice: Apprentice, state: SessionState, words: Pick<AgentWords, "waiting">, now: Date): string | undefined {
+  if (state === "waiting") {
+    if (apprentice.waitingSince === undefined) return undefined;
+    const minutes = Math.max(0, Math.floor((now.getTime() - Date.parse(apprentice.waitingSince)) / 60_000));
+    return Number.isNaN(minutes) ? undefined : words.waiting(minutes);
+  }
+  if (state !== "working" || apprentice.doing === undefined) return undefined;
+  const flat = apprentice.doing.replace(/\s+/g, " ").trim();
+  return flat.length > SHOWN_DOING ? `${flat.slice(0, SHOWN_DOING - 1)}…` : flat;
+}
+
+export function tagOf(apprentice: Apprentice, village: Pick<Village, "workshops" | "policy">, words: Pick<AgentWords, "since">): Tag {
   const { contextTokens, policy } = { contextTokens: apprentice.contextTokens, policy: village.policy };
   const workshop =
     apprentice.place === "workshop" ? village.workshops.find((w) => w.project === apprentice.project) : undefined;
   return {
-    ticket: apprentice.ticket ?? unlabelled,
+    name: nameOf(apprentice, words),
     project: workshop?.name ?? projectName(apprentice.project),
     tokens: contextTokens === undefined ? undefined : kilo(contextTokens),
     flagged: contextBarOf(apprentice, village)?.track.flagged ?? false,

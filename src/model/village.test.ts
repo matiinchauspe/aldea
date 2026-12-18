@@ -422,3 +422,25 @@ describe("sites", () => {
     expect(v.outskirts).toEqual(outskirtsAt(v.world));
   });
 });
+
+describe("what an agent shows beside its name", () => {
+  const agent = (session: Record<string, unknown>) =>
+    buildVillage(parseBoard({ sessions: [{ id: "a", project: "/w/p", ...session }] })!).apprentices[0]!;
+
+  test("the start time comes through", () => {
+    expect(agent({ startedAt: "2026-01-05T14:02:00Z" }).startedAt).toBe("2026-01-05T14:02:00Z");
+  });
+
+  test("of two waits, the one that began first counts", () => {
+    const waiting = agent({ turnWait: { since: "2026-01-05T10:10:00Z" }, nativeWait: { since: "2026-01-05T10:05:00Z" } });
+    expect(waiting.waitingSince).toBe("2026-01-05T10:05:00Z");
+    expect(agent({}).waitingSince).toBeUndefined();
+  });
+
+  test("the last shell command wins over the tool's name, but only while it is that tool's", () => {
+    const lastTool = { name: "Bash", ts: "2026-01-05T10:00:00Z" };
+    expect(agent({ lastTool, lastSignal: { kind: "shell", tool: "Bash", command: "bun test" } }).doing).toBe("bun test");
+    expect(agent({ lastTool: { name: "Read", ts: lastTool.ts }, lastSignal: { kind: "shell", tool: "Bash", command: "bun test" } }).doing).toBe("Read");
+    expect(agent({}).doing).toBeUndefined();
+  });
+});

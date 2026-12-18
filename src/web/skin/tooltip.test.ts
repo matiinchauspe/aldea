@@ -30,7 +30,7 @@ describe("an apprentice's tooltip", () => {
     const tip = tipOf({ kind: "apprentice", id: "a" }, v, "en", NOW)!;
     expect(tip.title).toBe("RES-12");
     expect(tip.swatch).toBe("#3366cc");
-    expect(tip.lines.map((l) => l.text)).toEqual(["reservee · editing code"]);
+    expect(tip.lines.map((l) => l.text)).toEqual(["reservee · editing code", "Edit"]);
     expect(tip.bar?.label).toBe("context 150k / 200k (Tenaza threshold)");
     expect(tip.bar?.track.beforeFilled).toBe(8);
     expect(tip.hint).toBe("Click to open its terminal");
@@ -46,10 +46,12 @@ describe("an apprentice's tooltip", () => {
 
   test("a waiting apprentice says so before its tool, and an unlabelled one in the Outskirts says where it camps", () => {
     const waiting = village([session("a", "reservee", { ticket: "RES-1", turnWait: { since: NOW.toISOString() }, lastTool: { name: "Edit" } } as never)], SHEET);
-    expect(tipOf({ kind: "apprentice", id: "a" }, waiting, "en", NOW)!.lines[0]!.text).toBe("reservee · waiting on you");
-    const camping = village([session("b", "/home/me/stray")], SHEET, {}, ["/home/me/stray"]);
+    const waitingTip = tipOf({ kind: "apprentice", id: "a" }, waiting, "en", NOW)!;
+    expect(waitingTip.lines.map((l) => l.text)).toEqual(["reservee · waiting on you", "waiting 0 min"]);
+    const startedAt = new Date(2026, 0, 5, 14, 2).toISOString();
+    const camping = village([session("b", "/home/me/stray", { startedAt } as never)], SHEET, {}, ["/home/me/stray"]);
     const tip = tipOf({ kind: "apprentice", id: "b" }, camping, "en", NOW)!;
-    expect(tip.title).toBe("no label yet…");
+    expect(tip.title).toBe("since 14:02");
     expect(tip.lines[0]!.text).toBe("Outskirts · working");
     expect(tip.bar).toBeUndefined();
   });
