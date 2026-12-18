@@ -1,7 +1,7 @@
 import { useEffect, useReducer, useRef, useState, type CSSProperties } from "react";
 import { BRAND, loadLang, saveLang, t, type Key, type Lang } from "../i18n";
 import { loadMuted, saveMuted } from "../model/alerts";
-import { pullCount } from "../model/plates";
+import { badgesOf, pullCount, waitingByProject } from "../model/plates";
 import { contextBarOf, countStates, stateOf } from "../model/states";
 import type { Apprentice } from "../model/village";
 import { useAlerts } from "./alerts/useAlerts";
@@ -15,6 +15,7 @@ import "./chrome/overlay.css";
 import { useJournal } from "./chrome/useJournal";
 import { colorOf } from "./skin/buildings";
 import { typing, VillageCanvas } from "./skin/canvas";
+import { ForgePanel } from "./workshop/ForgePanel";
 import { WorkshopPanel } from "./workshop/WorkshopPanel";
 import { trainTarget } from "./workshop/train";
 import { useTrain } from "./workshop/useTrain";
@@ -61,6 +62,13 @@ export function App() {
   const terminal = useTerminalPanel();
   const rail = useRailWidth();
   const [selection, setSelection] = useState<Selection | undefined>();
+  const [forgeOpen, setForgeOpen] = useState(false);
+  const [fromForge, setFromForge] = useState(false);
+  const select = (next: Selection | undefined, via?: "forge") => {
+    setForgeOpen(false);
+    setFromForge(via === "forge" && next?.project !== undefined);
+    setSelection(next);
+  };
   const [now, setNow] = useState(() => Date.now());
   const [focus, setFocus] = useState<{ id: string; seq: number } | { project: string; seq: number } | undefined>();
   const [roofsOff, setRoofsOff] = useState(false);
@@ -98,7 +106,8 @@ export function App() {
 
   /** The apprentice's own panel replaces whichever was open, so the two never show different workshops. */
   const openApprentice = (apprentice: Apprentice) => {
-    setSelection(selectionOf(apprentice));
+    const next = selectionOf(apprentice);
+    select(next, fromForge && next?.project === selection?.project ? "forge" : undefined);
     void terminal.select(apprentice);
     setFocus({ id: apprentice.id, seq: (focus?.seq ?? 0) + 1 });
   };
@@ -112,16 +121,17 @@ export function App() {
     if (target?.kind === "agent") openApprentice(target.apprentice);
     if (target?.kind === "workshop") {
       terminal.close();
-      setSelection(target.selection);
+      select(target.selection);
       setFocus({ project: target.selection.project!, seq: (focus?.seq ?? 0) + 1 });
     }
   };
   const escape = useRef(() => {});
   escape.current = () => {
-    const step = escapeStep({ overlay: overlay !== undefined, terminal: terminal.open !== undefined, panel: selection !== undefined });
+    const step = escapeStep({ overlay: overlay !== undefined, terminal: terminal.open !== undefined, panel: selection !== undefined || forgeOpen, back: fromForge && selection !== undefined });
     if (step === "overlay") setOverlay(undefined);
     if (step === "terminal") terminal.close();
-    if (step === "panel") setSelection(undefined);
+    if (step === "back") openForge();
+    if (step === "panel") select(undefined);
   };
   const step = useRef(() => {});
   step.current = () => dev({ kind: "step", real: hourOf(new Date()) });
@@ -155,11 +165,19 @@ export function App() {
   const ready = pullCount(plates, "ready");
   const failing = pullCount(plates, "failing");
   const panelOpen = selection !== undefined && village !== undefined && (selection.project === undefined || selected !== undefined);
-  const railOpen = village !== undefined && (panelOpen || terminal.open !== undefined);
+  const stations = village?.workshops.filter((w) => w.inForge) ?? [];
+  const forgeShown = forgeOpen && stations.length > 0;
+  const railOpen = village !== undefined && (panelOpen || forgeShown || terminal.open !== undefined);
   const closeRail = () => {
     terminal.close();
-    setSelection(undefined);
+    select(undefined);
   };
+  function openForge() {
+    terminal.close();
+    select(undefined);
+    setForgeOpen(true);
+  }
+  const waitingAt = village ? waitingByProject(village, new Date(now)) : new Map<string, number>();
   const openAgent = terminal.open?.apprenticeId === undefined ? undefined : village?.apprentices.find((a) => a.id === terminal.open?.apprenticeId);
   const railWorkshop = village?.workshops.find((w) => w.project === (openAgent?.place === "workshop" ? openAgent.project : selection?.project));
   const tribe = village && railWorkshop ? village.apprentices.filter((a) => a.place === "workshop" && a.project === railWorkshop.project) : [];
@@ -199,7 +217,7 @@ export function App() {
           <b>{sky.time}</b>
         </span>
         {village && (
-          <button className="tool-button" title={t(lang, "outskirtsPanel")} onClick={() => setSelection({})}>
+          <button className="tool-button" title={t(lang, "outskirtsPanel")} onClick={() => select({})}>
             <span aria-hidden="true">⛺</span> <span className="tool-label">{t(lang, "outskirtsPanel")}</span>
           </button>
         )}
@@ -254,8 +272,10 @@ export function App() {
             selectedApprentice={terminal.open?.apprenticeId}
             onSelect={openApprentice}
             focus={focus}
-            onSelectWorkshop={(workshop) => setSelection(workshop ? { project: workshop.project } : undefined)}
-            onSelectOutskirts={() => setSelection({})}
+            forgeOpen={forgeShown}
+            onSelectWorkshop={(workshop, via) => select(workshop ? { project: workshop.project } : undefined, via)}
+            onSelectOutskirts={() => select({})}
+            onSelectForge={openForge}
           />
           {(sky.dev || scrubOpen) && (
             <ScrubBar hour={sky.hour} forced={sky.dev} lang={lang} onSet={(hour) => dev({ kind: "set", hour })} onLive={() => dev({ kind: "live" })} />
@@ -292,6 +312,18 @@ export function App() {
         </main>
         {railOpen && village && (
           <Rail rail={rail} lang={lang}>
+            {forgeShown && (
+              <div className="rail-view" hidden={terminal.open !== undefined}>
+                <ForgePanel
+                  stations={stations}
+                  marksOf={(station) => badgesOf(plates?.[station.project], waitingAt.get(station.project) ?? 0)}
+                  agentsAt={(station) => village.apprentices.filter((a) => a.place === "workshop" && a.project === station.project).length}
+                  lang={lang}
+                  onSelect={(station) => select({ project: station.project }, "forge")}
+                  onClose={closeRail}
+                />
+              </div>
+            )}
             {panelOpen && selection && (
               <div className="rail-view" hidden={terminal.open !== undefined}>
                 <WorkshopPanel
@@ -307,6 +339,7 @@ export function App() {
                   onSelectApprentice={openApprentice}
                   onCreated={terminal.show}
                   training={selection.project === undefined ? undefined : training}
+                  onBack={fromForge ? openForge : undefined}
                   onClose={closeRail}
                 />
               </div>

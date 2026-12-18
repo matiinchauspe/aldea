@@ -11,6 +11,7 @@ import { pick, type Hits } from "./pick";
 export type Hovered =
   | { kind: "apprentice"; id: string }
   | { kind: "workshop"; project: string }
+  | { kind: "forge" }
   | { kind: "cluster"; label: string; ids: readonly string[] }
   | { kind: "camp" };
 
@@ -47,6 +48,8 @@ export function hoveredAt(x: number, y: number, hits: Hits): Hovered | undefined
       return { kind: "apprentice", id: hit.apprentice.id };
     case "workshop":
       return { kind: "workshop", project: hit.workshop.project };
+    case "forge":
+      return { kind: "forge" };
     case "cluster":
       return { kind: "cluster", label: hit.label, ids: hit.ids };
     case "outskirts":
@@ -123,6 +126,11 @@ export function tipOf(hovered: Hovered, village: Village, lang: Lang, now: Date)
     case "workshop": {
       const workshop = village.workshops.find((w) => w.project === hovered.project);
       return workshop && workshopTip(workshop, village, lang);
+    }
+    case "forge": {
+      const stations = village.workshops.filter((w) => w.inForge).length;
+      const text = stations === 1 ? t(lang, "forgeStation") : t(lang, "forgeStations", { count: count(lang, stations) });
+      return { title: t(lang, "tipOpen", { name: t(lang, "forge") }), lines: [{ text }] };
     }
     case "cluster":
       return clusterTip(hovered.label, hovered.ids, village, lang);

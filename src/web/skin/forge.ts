@@ -39,7 +39,7 @@ const bayMiddle = (i: number, count: number) => {
 export function forgeHits(members: readonly Workshop[], open: number): BuildingHit[] {
   return members.map((workshop, i) => {
     const { y0, y1 } = forgeBay(i, members.length);
-    return buildingHit(workshop, { ...FORGE_BODY, y: y0, d: y1 - y0 }, open);
+    return { ...buildingHit(workshop, { ...FORGE_BODY, y: y0, d: y1 - y0 }, open), forge: true };
   });
 }
 
@@ -400,7 +400,19 @@ export function plaqueBox(ctx: Ctx, members: readonly Workshop[], title: string,
   return { left: anchor[0] - w / 2, top: anchor[1] - 2, width: w + 2, height: h + 8 + 3 };
 }
 
-/** Clicks pass through it, like any tool plaque. */
+const PILL_ROW = 39;
+
+/** Must match where `drawPlaque` paints each pill, or clicks land beside it. */
+export function plaquePills(ctx: Ctx, members: readonly Workshop[], title: string, anchor: Pt): { box: Box; workshop: Workshop }[] {
+  const { names, w } = plaqueSize(ctx, members, title);
+  let at = anchor[0] - w / 2 + 11;
+  return names.map((n, i) => {
+    const box = { left: at - 3, top: anchor[1] + PILL_ROW - 8, width: n.width - 3, height: 16 };
+    at += n.width;
+    return { box, workshop: members[i]! };
+  });
+}
+
 export function drawPlaque(ctx: Ctx, members: readonly Workshop[], title: string, anchor: Pt) {
   ctx.save();
   ctx.translate(anchor[0], anchor[1]);
@@ -437,11 +449,11 @@ export function drawPlaque(ctx: Ctx, members: readonly Workshop[], title: string
   let at = bx + 11;
   for (const n of names) {
     ctx.beginPath();
-    ctx.arc(at + 3, by + 33, 3, 0, Math.PI * 2);
+    ctx.arc(at + 3, PILL_ROW, 3, 0, Math.PI * 2);
     ctx.fillStyle = n.color;
     ctx.fill();
     ctx.fillStyle = PLAQUE_INK.names;
-    ctx.fillText(n.name, at + 10, by + 33);
+    ctx.fillText(n.name, at + 10, PILL_ROW);
     at += n.width;
   }
   ctx.restore();

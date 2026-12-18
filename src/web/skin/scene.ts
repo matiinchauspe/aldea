@@ -15,7 +15,7 @@ import { CloudLayer, drawCloudBodies, drawCloudShadows } from "./clouds";
 import { noise, TRIBELESS } from "./colors";
 import { dayGrade, lanternsLit, nightFinish, vignetteAt, type Grade, type Light } from "./daylight";
 import { DESKS, screenOf } from "./desks";
-import { drawForge, drawLeanTo, drawPlaque, FORGE_CHIMNEYS, forgeDepth, forgeGlows, forgeHits, hearthGlows, leanToDepth, plaqueAt, plaqueBox, plaqueDepth, stationGlows } from "./forge";
+import { drawForge, drawLeanTo, drawPlaque, FORGE_CHIMNEYS, forgeDepth, forgeGlows, forgeHits, hearthGlows, leanToDepth, plaqueAt, plaqueBox, plaqueDepth, plaquePills, stationGlows } from "./forge";
 import { groundFrame, type GroundBake } from "./ground";
 import { iso, TH, TW, type Pt } from "./iso";
 import { HALO, lamplight } from "./lamplight";
@@ -118,7 +118,8 @@ export interface Picks {
   camp?: Pt[];
 }
 
-type Tagged = Plate & { target?: Picked };
+/** `parts` sit on the plate and win over its own target. */
+type Tagged = Plate & { target?: Picked; parts?: { box: Box; target: Picked }[] };
 
 export const LOD_ZOOM = 0.3;
 const DETAIL_ZOOM = 0.7;
@@ -642,7 +643,14 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
         plate: () => {
           const anchor = asScreen(plaqueAt);
           const title = titled(view.labels.forge, FORGE_CROWD);
-          return { rank: RANK.plaque, slides: false, box: plaqueBox(ctx, forgeCrew, title, anchor), draw: (dy) => drawPlaque(ctx, forgeCrew, title, [anchor[0], anchor[1] + dy]) };
+          return {
+            rank: RANK.plaque,
+            slides: false,
+            target: { kind: "forge" },
+            parts: plaquePills(ctx, forgeCrew, title, anchor).map(({ box, workshop }) => ({ box, target: { kind: "workshop", workshop, via: "forge" } })),
+            box: plaqueBox(ctx, forgeCrew, title, anchor),
+            draw: (dy) => drawPlaque(ctx, forgeCrew, title, [anchor[0], anchor[1] + dy]),
+          };
         },
       });
       plated.add(FORGE_CROWD);
@@ -903,7 +911,10 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   const arrows = edgeArrows(away, size, view.insets, view.cover);
   for (const arrow of arrows) drawArrow(ctx, arrow, now, still);
 
-  const hits = shown.flatMap(({ plate, dy }) => (plate.target ? [{ ...plate.box, top: plate.box.top + dy, target: plate.target }] : []));
+  const hits = shown.flatMap(({ plate, dy }) => [
+    ...(plate.target ? [{ ...plate.box, top: plate.box.top + dy, target: plate.target }] : []),
+    ...(plate.parts ?? []).map((part) => ({ ...part.box, top: part.box.top + dy, target: part.target })),
+  ]);
   const camp = visible(iso(village.outskirts.x, village.outskirts.y)) ? campOutline(village.outskirts).map(asScreen) : undefined;
   return { people, buildings, arrows, plates: hits, entrance, camp };
 }

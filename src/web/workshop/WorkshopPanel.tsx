@@ -32,6 +32,7 @@ interface Props {
   onCreated(window: TerminalWindow, title: string): void;
   /** Absent for the Outskirts, which train no one. */
   training?: Training;
+  onBack?(): void;
   onClose(): void;
 }
 
@@ -590,6 +591,7 @@ export function WorkshopPanel({
   onSelectApprentice,
   onCreated,
   training,
+  onBack,
   onClose,
 }: Props) {
   const labels = apprentices.flatMap((a) => (a.ticket === undefined ? [] : [`${a.id}=${a.ticket}`])).sort().join(" ");
@@ -616,6 +618,11 @@ export function WorkshopPanel({
           </div>
         )}
         <div className="wp-tools">
+          {onBack && (
+            <button className="btn" onClick={onBack}>
+              {t(lang, "backToForge")}
+            </button>
+          )}
           {training && selection.project !== undefined && <TrainButton project={selection.project} training={training} lang={lang} />}
           {selection.project !== undefined && <ShellButton project={selection.project} name={title} lang={lang} onOpened={onCreated} />}
           <button className="btn" onClick={refresh}>

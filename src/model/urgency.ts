@@ -1,4 +1,5 @@
 import type { Effort } from "./notebook";
+import type { Badge, BadgeTone } from "./plates";
 import { isReady, type Pull } from "./pulls";
 import type { SessionState } from "./sessionstate";
 import type { Apprentice } from "./village";
@@ -23,6 +24,19 @@ const pullRank =(pull: Pick<Pull, "draft" | "checks">): number => {
 
 export function pullsByUrgency<T extends Pick<Pull, "draft" | "checks">>(pulls: readonly T[]): T[] {
   return [...pulls].sort((a, b) => pullRank(a) - pullRank(b));
+}
+
+const TONE_RANK: Record<BadgeTone, number> = { waiting: 0, ready: 1, fail: 2 };
+
+const stationRank = (marks: readonly Badge[]): [number, number] => {
+  const rank = Math.min(3, ...marks.map((m) => TONE_RANK[m.tone]));
+  const waiting = marks.find((m) => m.tone === "waiting");
+  return [rank, waiting === undefined ? 0 : -Number(waiting.text)];
+};
+
+export function stationsByUrgency<T>(stations: readonly T[], marksOf: (station: T) => readonly Badge[]): T[] {
+  const ranked = stations.map((station) => ({ station, rank: stationRank(marksOf(station)) }));
+  return ranked.sort((a, b) => a.rank[0] - b.rank[0] || a.rank[1] - b.rank[1]).map((r) => r.station);
 }
 
 export function foldBatons(efforts: readonly Effort[]): { newest: Effort | undefined; older: Effort[] } {

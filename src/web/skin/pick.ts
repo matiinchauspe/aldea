@@ -15,11 +15,14 @@ export interface BuildingHit {
   workshop: Workshop;
   outline: Pt[];
   reach: Pt[];
+  /** A Forge bay opens the Forge, so the human picks the station from its list. */
+  forge?: boolean;
 }
 
 export type Picked =
   | { kind: "apprentice"; apprentice: Apprentice }
-  | { kind: "workshop"; workshop: Workshop }
+  | { kind: "workshop"; workshop: Workshop; via?: "forge" }
+  | { kind: "forge" }
   /** `at` is the crowd's middle in world pixels, where a click flies the camera. */
   | { kind: "cluster"; at: Pt; label: string; ids: readonly string[] }
   | { kind: "outskirts" };
@@ -29,7 +32,6 @@ export interface PlateHit extends Box {
 }
 
 export interface Hits {
-  /** In draw order; a plate with nothing to open, like the Forge's plaque, is left out. */
   plates?: readonly PlateHit[];
   people?: readonly PersonHit[];
   camp?: readonly Pt[];
@@ -49,20 +51,23 @@ export function pick(x: number, y: number, hits: Hits): Picked | undefined {
   if (person) return { kind: "apprentice", apprentice: person.apprentice };
   if (hits.camp && inPolygon(hits.camp, x, y)) return { kind: "outskirts" };
   const building = hits.buildings?.findLast((b) => inPolygon(b.outline, x, y));
-  return building ? { kind: "workshop", workshop: building.workshop } : undefined;
+  if (!building) return undefined;
+  return building.forge ? { kind: "forge" } : { kind: "workshop", workshop: building.workshop };
 }
 
 export function hovered(x: number, y: number, people: readonly PersonHit[], buildings: readonly BuildingHit[]): string | undefined {
   const hit = pick(x, y, { people, buildings });
   if (hit) return hit.kind === "workshop" ? hit.workshop.project : undefined;
-  return buildings.findLast((b) => inPolygon(b.reach, x, y))?.workshop.project;
+  const near = buildings.findLast((b) => inPolygon(b.reach, x, y));
+  return near?.forge ? undefined : near?.workshop.project;
 }
 
 /**
  * The caller holds the selection and can close it without the canvas, so a click is compared with
  * what the caller holds now. Undefined leaves the selection alone; `{ workshop: undefined }` clears it.
  */
-export function reselect(picked: Picked | undefined, selected: string | undefined): { workshop: Workshop | undefined } | undefined {
+export function reselect(picked: Picked | undefined, selected: string | undefined): { workshop: Workshop | undefined; via?: "forge" } | undefined {
   const workshop = picked?.kind === "workshop" ? picked.workshop : undefined;
-  return workshop?.project === selected ? undefined : { workshop };
+  if (workshop?.project === selected) return undefined;
+  return picked?.kind === "workshop" && picked.via ? { workshop, via: picked.via } : { workshop };
 }
