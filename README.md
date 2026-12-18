@@ -29,7 +29,7 @@ name is still `aldea`.
 
 3. Set `ALDEA_WORKSPACE` to your Yunque workspace root. Most workshops need nothing else; the
    exceptions go in `talleres.toml`, as [Configuring the village](#configuring-the-village)
-   says.
+   says. Left unset, the app prints one line at startup naming what that disables.
 
 4. Start the app:
 
@@ -115,12 +115,17 @@ only need GitHub.
 
 ## Features
 
-- Every live session is a villager at its project's workshop, wearing that project's colour, so each project's agents read as one tribe.
-- Plates, tooltips and the workshop panel name each workshop's tribe and its size.
-- Agents waiting on you are flagged; `N` jumps to the next one.
-- Click an agent to open its terminal in the page, through tmux.
-- The workshop panel shows where you left off, open tickets, and pull requests with their checks, with Resume, Delegate, Open, merge and "Send to Fragua" actions.
-- Workshops grow from cabin to house to hall with the repo's commit count.
+- Every live session is a villager at its project's workshop, wearing that project's colour, so each project's agents read as one tribe. Zoomed out, an agent carries a banner in that colour and each workshop flies a flag in it.
+- An agent is named by its `ticket` label, or by its start time when it has none, and shows how long it has waited on you, or, while working, what it last did.
+- A workshop's plate shows its name, and marks only while it needs you: agents waiting, with their count, a ready PR, failing checks. A waiting agent's "!" and a marked plate show at every zoom. Tooltips and the workshop panel name the workshop's tribe and its size.
+- Selecting a workshop or an agent opens one rail on the right, its width dragged and remembered. An agent's terminal runs the rail's full height, through tmux, under a strip of the workshop's agents to switch between; "← workshop" returns to the workshop.
+- The workshop panel puts first what needs you: agents (longest wait first), pull requests (ready, failing, running) with their checks, tickets, then where you left off, with older batons folded. Its actions are Resume, Delegate, Open and merge.
+- "Send to Fragua" appears only on pull requests of repos whose default branch has `.fragua/lock`. The check is cached for ten minutes; the panel's Refresh repeats it.
+- Clicking The Forge lists its stations by urgency; a station, or a pill on The Forge's plate, opens that station, and "← The Forge" goes back to the list.
+- The top-bar counters are buttons that cycle through what is in their state: Next waiting (`N`), PRs ready, failing (shown only while some checks fail) and working.
+- Each control's tooltip names its shortcut, and `?` lists them all. On the first visit a hint line shows for a few seconds and fades.
+- Activity lines fade in at the bottom left and leave; 📜 opens the full history.
+- Workshops grow from cabin to house to hall with their repo's commit count, whether the repo is declared or deduced.
 - A day and night cycle follows the local hour.
 - English and Spanish.
 
