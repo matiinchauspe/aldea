@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { badgesOf, datumOf, nameOf, sourceLine, tagOf, tribesOf, type AgentWords } from "./plates";
+import { badgesOf, datumOf, nameOf, tagOf, tribesOf, waitingByProject, type AgentWords } from "./plates";
 import type { Apprentice, Village } from "./village";
 
 const WORDS: AgentWords = { since: (time) => `since ${time}`, waiting: (minutes) => `waiting ${minutes} min` };
@@ -22,47 +22,40 @@ const person = (over: Partial<Apprentice>): Apprentice => ({
 });
 
 describe("workshop plate badges", () => {
-  test("open tickets and each PR show with their checks glyph", () => {
-    const badges = badgesOf({
-      tickets: 3,
-      pulls: [
-        { number: 41, checks: "fail", draft: false },
-        { number: 3, checks: "pass", draft: false },
-      ],
-    });
-    expect(badges.map((b) => b.text)).toEqual(["▤ 3", "PR #41 ✕", "PR #3 ✓"]);
+  const pull = (number: number, checks: "pass" | "fail" | "pending" | "none", draft = false) => ({ number, checks, draft });
+
+  test("a calm workshop gets no badge, whatever its tickets and pending or draft PRs", () => {
+    expect(badgesOf({ tickets: 4, pulls: [pull(7, "pending"), pull(8, "none"), pull(9, "pass", true)] }, 0)).toEqual([]);
+    expect(badgesOf({ pulls: [] }, 0)).toEqual([]);
+    expect(badgesOf(undefined, 0)).toEqual([]);
   });
 
-  test("pending checks wait with an hourglass, no checks show the bare number", () => {
-    const badges = badgesOf({
-      pulls: [
-        { number: 7, checks: "pending", draft: false },
-        { number: 8, checks: "none", draft: false },
-      ],
-    });
-    expect(badges.map((b) => b.text)).toEqual(["PR #7 ⏳", "PR #8"]);
+  test("waiting agents raise a count, before the PR badges", () => {
+    expect(badgesOf({ pulls: [pull(3, "pass")] }, 2)).toEqual([
+      { text: "2", tone: "waiting" },
+      { text: "PR ✓", tone: "ready" },
+    ]);
   });
 
-  test("no tickets, an unknown count and no PRs draw nothing", () => {
-    expect(badgesOf({ tickets: 0, pulls: [] })).toEqual([]);
-    expect(badgesOf({ pulls: [] })).toEqual([]);
-    expect(badgesOf(undefined)).toEqual([]);
+  test("a ready PR and failing checks each raise one badge, counted past one", () => {
+    expect(badgesOf({ pulls: [pull(41, "fail")] }, 0)).toEqual([{ text: "PR ✕", tone: "fail" }]);
+    expect(badgesOf({ pulls: [pull(5, "pass"), pull(4, "pass"), pull(3, "fail"), pull(2, "fail"), pull(1, "fail")] }, 0)).toEqual([
+      { text: "2 PR ✓", tone: "ready" },
+      { text: "3 PR ✕", tone: "fail" },
+    ]);
   });
 
-  test("past two PRs the rest collapse into a count", () => {
-    const pulls = [5, 4, 3, 2].map((number) => ({ number, checks: "pass" as const, draft: false }));
-    expect(badgesOf({ pulls }).map((b) => b.text)).toEqual(["PR #5 ✓", "PR #4 ✓", "+2"]);
-  });
-});
-
-describe("workshop plate source line", () => {
-  test("a Linear team reads as the sheet names it, an artifacts folder as its path under the workspace, joined", () => {
-    expect(sourceLine(["linear:RES", "artifacts:yunque"], "no ticket source")).toBe("linear:RES · .yun/artifacts/yunque");
-    expect(sourceLine(["artifacts:yunque"], "no ticket source")).toBe(".yun/artifacts/yunque");
+  test("a failing draft still warns, since its checks are red", () => {
+    expect(badgesOf({ pulls: [pull(6, "fail", true)] }, 0).map((b) => b.tone)).toEqual(["fail"]);
   });
 
-  test("a plate with no sources says so", () => {
-    expect(sourceLine(undefined, "no ticket source")).toBe("no ticket source");
+  test("waiting is counted per workshop, only for agents that sit at one", () => {
+    const waiting = (id: string, project: string, place: Apprentice["place"] = "workshop"): Apprentice =>
+      person({ id, project, place, facts: { ended: false, waitingForHuman: true } });
+    const v: Village = { ...village, apprentices: [waiting("a", "fragua"), waiting("b", "fragua"), waiting("c", "other"), waiting("d", "fragua", "square"), person({ id: "e" })] };
+    const counted = waitingByProject(v, at(12, 0));
+    expect(counted.get("fragua")).toBe(2);
+    expect(counted.get("other")).toBe(1);
   });
 });
 

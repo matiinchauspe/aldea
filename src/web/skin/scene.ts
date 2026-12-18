@@ -1,5 +1,5 @@
 import { BRAND } from "../../i18n";
-import { badgesOf, sourceLine, tagOf, tribesOf, type AgentWords } from "../../model/plates";
+import { badgesOf, tagOf, waitingByProject, type AgentWords } from "../../model/plates";
 import type { SessionState } from "../../model/sessionstate";
 import { contextBarOf, stateOf } from "../../model/states";
 import type { Plates } from "../usePlates";
@@ -73,8 +73,6 @@ export interface Labels {
   lake: string;
   hunting: string;
   road: string;
-  noSource: string;
-  tribeOf: (size: number) => string;
   tiers: Record<Tier, string>;
 }
 
@@ -538,10 +536,8 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     const n = crowdAt.get(key);
     return n ? `${name} · ${n}` : name;
   };
-  // The tribe already counts everyone a folded yard crowd would, so a workshop's plate shows only the tribe.
-  const tribes = tribesOf(village);
-  const tribed = (name: string, size: number | undefined) => (size ? `${name} · ${view.labels.tribeOf(size)}` : name);
   const clock = new Date(now);
+  const waitingAt = waitingByProject(village, clock);
   const rising: { text: string; at: Pt; age: number }[] = [];
   for (const workshop of village.workshops) {
     if (workshop.inForge) continue;
@@ -567,15 +563,11 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
       plate: () => {
         const [ax, ay] = asScreen(iso(f.x + f.w + 0.25, f.y + f.d + 0.25));
         const facts = state.plates?.[workshop.project];
-        const sign: WorkshopSign = {
-          name: tribed(workshop.name, tribes.get(workshop.project)),
-          color: colorOf(workshop),
-          badges: badgesOf(facts),
-          source: facts && zoom >= DETAIL_ZOOM ? sourceLine(facts.sources, view.labels.noSource) : undefined,
-        };
+        const sign: WorkshopSign = { name: workshop.name, color: colorOf(workshop), badges: badgesOf(facts, waitingAt.get(workshop.project) ?? 0) };
+        const marked = sign.badges.length > 0;
         return {
-          rank: RANK.workshop,
-          slides: false,
+          rank: marked ? RANK.marked : RANK.workshop,
+          slides: marked,
           target: { kind: "workshop", workshop },
           box: workshopBox(ctx, sign, ax, ay),
           draw: (dy) => drawWorkshopPlate(ctx, sign, ax, ay + dy),

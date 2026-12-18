@@ -8,8 +8,9 @@ export interface Box {
 /**
  * Lower ranks claim the spot first. The Forge's plaque is a fixture that cannot move, so it is placed
  * before anything else; a waiting apprentice's plate goes next and slides clear of it rather than lose its place.
+ * A marked workshop plate is as urgent as the waiting "!", so it may not be dropped.
  */
-export const RANK = { plaque: 0, waiting: 1, workshop: 2, cluster: 3, tag: 4 } as const;
+export const RANK = { plaque: 0, waiting: 1, marked: 2, workshop: 3, cluster: 4, tag: 5 } as const;
 
 export interface Plate {
   rank: number;
@@ -44,7 +45,7 @@ export function arrange<P extends Plate>(plates: readonly P[]): Placed<P>[] {
         break;
       }
       if (!plate.slides || step === SLIDES) {
-        if (plate.rank === RANK.waiting) placed.push({ plate, dy: 0 });
+        if (plate.rank === RANK.waiting || plate.rank === RANK.marked) placed.push({ plate, dy: 0 });
         break;
       }
       dy = clash.plate.box.top + clash.dy - GAP - (plate.box.top + plate.box.height);

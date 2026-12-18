@@ -1,6 +1,6 @@
-import type { ChecksState } from "./pulls";
+import { isReady, type ChecksState } from "./pulls";
 import type { SessionState } from "./sessionstate";
-import { contextBarOf, kilo } from "./states";
+import { contextBarOf, kilo, stateOf } from "./states";
 import { projectName, type Apprentice, type Village } from "./village";
 
 /** Undefined `tickets` means the sources could not say. */
@@ -13,32 +13,22 @@ export interface PlateFacts {
   pulls: { number: number; checks: ChecksState; draft: boolean }[];
 }
 
-export type BadgeTone = "tickets" | "pass" | "fail" | "pending" | "none" | "more";
+export type BadgeTone = "waiting" | "ready" | "fail";
 
 export interface Badge {
   text: string;
   tone: BadgeTone;
 }
 
-const SHOWN_PULLS = 2;
-const GLYPH: Record<ChecksState, string> = { pass: " ✓", fail: " ✕", pending: " ⏳", none: "" };
-
-export function badgesOf(facts: PlateFacts | undefined): Badge[] {
-  if (!facts) return [];
+export function badgesOf(facts: PlateFacts | undefined, waiting: number): Badge[] {
   const badges: Badge[] = [];
-  if (facts.tickets) badges.push({ text: `▤ ${facts.tickets}`, tone: "tickets" });
-  for (const pull of facts.pulls.slice(0, SHOWN_PULLS)) {
-    badges.push({ text: `PR #${pull.number}${GLYPH[pull.checks]}`, tone: pull.checks });
-  }
-  if (facts.pulls.length > SHOWN_PULLS) badges.push({ text: `+${facts.pulls.length - SHOWN_PULLS}`, tone: "more" });
+  if (waiting > 0) badges.push({ text: String(waiting), tone: "waiting" });
+  const pulls = facts?.pulls ?? [];
+  const ready = pulls.filter(isReady).length;
+  const failing = pulls.filter((pull) => pull.checks === "fail").length;
+  if (ready > 0) badges.push({ text: `${ready > 1 ? `${ready} ` : ""}PR ✓`, tone: "ready" });
+  if (failing > 0) badges.push({ text: `${failing > 1 ? `${failing} ` : ""}PR ✕`, tone: "fail" });
   return badges;
-}
-
-export function sourceLine(sources: readonly string[] | undefined, none: string): string {
-  if (!sources?.length) return none;
-  return sources
-    .map((source) => (source.startsWith("artifacts:") ? `.yun/artifacts/${source.slice("artifacts:".length)}` : source))
-    .join(" · ");
 }
 
 export interface Tag {
@@ -96,4 +86,12 @@ export function tribesOf(village: Pick<Village, "apprentices">): Map<string, num
     if (a.place === "workshop") tribes.set(a.project, (tribes.get(a.project) ?? 0) + 1);
   }
   return tribes;
+}
+
+export function waitingByProject(village: Pick<Village, "apprentices" | "policy">, now: Date): Map<string, number> {
+  const waiting = new Map<string, number>();
+  for (const a of village.apprentices) {
+    if (a.place === "workshop" && stateOf(a, village, now) === "waiting") waiting.set(a.project, (waiting.get(a.project) ?? 0) + 1);
+  }
+  return waiting;
 }

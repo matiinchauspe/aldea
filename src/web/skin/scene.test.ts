@@ -10,7 +10,7 @@ import { CloudLayer } from "./clouds";
 import { skyAt } from "./daylight";
 import { GroundBake } from "./ground";
 import { BADGE_AT } from "./clusters";
-import { overlap } from "./declutter";
+import { arrange, overlap, RANK } from "./declutter";
 import { drawVillage, type Labels } from "./scene";
 import type { Plates } from "../usePlates";
 import { toScreen } from "./camera";
@@ -96,14 +96,12 @@ const labels: Labels = {
   subtitle: "Workshop village",
   agent: { since: (time) => `since ${time}`, waiting: (minutes) => `waiting ${minutes} min` },
   counts: "5 agents · 3 workshops",
-  tribeOf: (size) => `tribe of ${size}`,
   grove: "Grove",
   quarry: "Quarry",
   gold: "Gold mine",
   lake: "Lake",
   hunting: "Hunting ground",
   road: "Road",
-  noSource: "no ticket source",
 };
 
 const village = buildVillage(board);
@@ -289,29 +287,33 @@ describe("workshop plates and place captions", () => {
     });
   }
 
-  test("from zoom 0.7 a plate carries its ticket source on a second line, and below it does not", () => {
-    const plates: Plates = { yunque: { sources: ["linear:RES"], pulls: [] }, tenaza: { pulls: [] } };
-    expect(texts(draw(0.78, 12, village, plates).ops)).toEqual(expect.arrayContaining(["linear:RES", labels.noSource]));
-    const far = texts(draw(0.6, 12, village, plates).ops);
-    expect(far).not.toContain("linear:RES");
-    expect(far).not.toContain(labels.noSource);
-  });
-
-  test("before the plates arrive no source line is guessed", () => {
-    expect(texts(draw(0.78).ops)).not.toContain(labels.noSource);
-  });
-
-  for (const zoom of [0.35, 0.5]) {
-    test(`at zoom ${zoom} a workshop never shows both its plate and a crowd badge, and its plate names its tribe`, () => {
-      const drawn = texts(draw(zoom).ops);
-      for (const shop of village.workshops) {
-        const plain = drawn.includes(shop.name);
-        const counted = drawn.filter((t) => t.startsWith(`${shop.name} · `));
-        expect(Number(plain) + counted.length).toBeLessThanOrEqual(1);
-      }
-      expect(drawn.some((t) => /^yunque · tribe of \d+$/.test(t))).toBe(true);
+  for (const zoom of [0.35, 0.78]) {
+    test(`at zoom ${zoom} a plate prints no source and no tribe, and a calm workshop shows its name alone`, () => {
+      const plates: Plates = { yunque: { sources: ["linear:RES", "artifacts:yunque"], pulls: [] }, tenaza: { pulls: [] } };
+      const drawn = texts(draw(zoom, 12, village, plates).ops);
+      expect(drawn.some((t) => /linear:RES|artifacts|\.yun|\/Users|tribe of/.test(t))).toBe(false);
+      expect(drawn).toContain("yunque");
     });
   }
+
+  for (const zoom of [0.35, 0.78]) {
+    test(`at zoom ${zoom} a workshop with a ready PR or failing checks keeps its plate and its marks`, () => {
+      const plates: Plates = {
+        yunque: { pulls: [{ number: 3, checks: "pass", draft: false }] },
+        tenaza: { pulls: [{ number: 9, checks: "fail", draft: false }] },
+      };
+      const drawn = texts(draw(zoom, 12, village, plates).ops);
+      expect(drawn).toEqual(expect.arrayContaining(["yunque", "PR ✓", "tenaza", "PR ✕"]));
+    });
+  }
+
+  test("a marked plate is placed even where a calm one would be dropped for overlap", () => {
+    const box = { left: 0, top: 0, width: 100, height: 20 };
+    const draws: string[] = [];
+    const plate = (rank: number, name: string) => ({ rank, box, slides: false, draw: () => void draws.push(name) });
+    const placed = arrange([plate(RANK.workshop, "calm"), plate(RANK.marked, "marked"), plate(RANK.marked, "also marked")]);
+    expect(placed.map((p) => p.plate.rank)).toEqual([RANK.marked, RANK.marked]);
+  });
 
   test("place names are italic captions lettered on the ground, with a halo instead of a pill", () => {
     const { ops } = draw(0.78);

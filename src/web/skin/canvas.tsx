@@ -350,8 +350,6 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
             lake: t(state.lang, "lake"),
             hunting: t(state.lang, "hunting"),
             road: t(state.lang, "road"),
-            noSource: t(state.lang, "noSource"),
-            tribeOf: (size) => t(state.lang, "tribeOf", { count: size }),
             tiers: { cabin: t(state.lang, "tierCabin"), house: t(state.lang, "tierHouse"), hall: t(state.lang, "tierHall") },
             counts: `${current.apprentices.length} ${t(state.lang, "apprentices")} · ${current.workshops.length} ${t(state.lang, "workshops")}`,
           },
