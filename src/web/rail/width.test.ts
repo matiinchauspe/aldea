@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { clampRail, loadRailWidth, RAIL_MIN, RAIL_STORAGE_KEY, saveRailWidth } from "./width";
+import { clampRail, loadRailWidth, RAIL_MIN, RAIL_STORAGE_KEY, railMax, saveRailWidth } from "./width";
 
 describe("clampRail", () => {
   test("a width inside the bounds is kept", () => {
@@ -16,6 +16,11 @@ describe("clampRail", () => {
 
   test("a window too narrow for both still gets the minimum rail", () => {
     expect(clampRail(500, 600)).toBe(RAIL_MIN);
+  });
+
+  test("the grip's maximum is the widest width the clamp allows", () => {
+    expect(railMax(1280)).toBe(clampRail(5000, 1280));
+    expect(railMax(600)).toBe(RAIL_MIN);
   });
 });
 

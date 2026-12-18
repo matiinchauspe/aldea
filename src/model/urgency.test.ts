@@ -69,6 +69,10 @@ describe("a workshop's sources", () => {
   test("a source the workshop does not use is left out", () => {
     expect(sourcesOf({ artifacts: "x" }, WORDS).short).toBe("Artifacts");
   });
+
+  test("without a workspace no artifacts can be read, so they are not listed", () => {
+    expect(sourcesOf({ github: "me/yunque" }, WORDS)).toEqual({ short: "GitHub yunque", full: "GitHub me/yunque" });
+  });
 });
 
 describe("the Forge's stations", () => {

@@ -136,6 +136,7 @@ describe("workshop panel data", () => {
       unavailable: [{ source: "artifacts", reason: "ALDEA_WORKSPACE is not set" }],
     });
     expect(payload?.pulls.status).toBe("ok");
+    expect(payload?.sources).toEqual({ github: "me/yunque" });
   });
 
   test("PR answers are reused within the ttl and the manual refresh skips it", async () => {

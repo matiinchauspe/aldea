@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { badgesOf, datumOf, nameOf, tagOf, tribesOf, waitingByProject, type AgentWords } from "./plates";
+import { badgesOf, datumOf, labelOf, nameOf, tagOf, tribesOf, waitingByProject, type AgentWords } from "./plates";
 import type { Apprentice, Village } from "./village";
 
 const WORDS: AgentWords = { since: (time) => `since ${time}`, waiting: (minutes) => `waiting ${minutes} min` };
@@ -103,6 +103,45 @@ describe("agent name", () => {
   test("with neither, the head of the id still tells agents apart", () => {
     expect(nameOf(person({ id: "abcdef123" }), WORDS)).toBe("abcdef");
     expect(nameOf(person({ id: "abcdef123", startedAt: "not a date" }), WORDS)).toBe("abcdef");
+  });
+});
+
+describe("agents of one workshop never share a name", () => {
+  const started = (id: string, s: number, over: Partial<Apprentice> = {}) =>
+    person({ id, startedAt: new Date(2026, 0, 5, 9, 5, s).toISOString(), ...over });
+
+  test("two unlabelled agents started in the same minute are told apart by the second", () => {
+    const tribe = [started("a", 12), started("b", 40)];
+    expect(tribe.map((a) => nameOf(a, WORDS, tribe))).toEqual(["since 09:05:12", "since 09:05:40"]);
+  });
+
+  test("three started in the same second still read three ways", () => {
+    const tribe = [started("aaaa1", 7), started("bbbb2", 7), started("cccc3", 7)];
+    expect(new Set(tribe.map((a) => nameOf(a, WORDS, tribe))).size).toBe(3);
+  });
+
+  test("an agent alone in its minute keeps the short name", () => {
+    const tribe = [started("a", 12), person({ id: "b", startedAt: at(9, 6).toISOString() })];
+    expect(nameOf(tribe[0]!, WORDS, tribe)).toBe("since 09:05");
+  });
+
+  test("a ticketed agent, or one in another workshop, is no collision", () => {
+    const tribe = [started("a", 12), started("b", 40, { ticket: "v6/04" }), started("c", 50, { project: "aldea" })];
+    expect(nameOf(tribe[0]!, WORDS, tribe)).toBe("since 09:05");
+  });
+});
+
+describe("an agent's label outside its workshop's own view", () => {
+  test("its name and where it is, so the feed and the terminal title read apart too", () => {
+    const tribe = [0, 1, 2].map((s) => person({ id: `a${s}`, startedAt: new Date(2026, 0, 5, 9, 5, s).toISOString() }));
+    const labels = tribe.map((a) => labelOf(a, { ...village, apprentices: tribe }, WORDS));
+    expect(labels[0]).toBe("since 09:05:00 · fragua");
+    expect(new Set(labels).size).toBe(3);
+  });
+
+  test("outside a workshop the place is the folder name", () => {
+    const camper = person({ ticket: "#9", place: "outskirts", project: "/home/me/scratch" });
+    expect(labelOf(camper, { ...village, apprentices: [camper] }, WORDS)).toBe("#9 · scratch");
   });
 });
 
