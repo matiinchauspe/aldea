@@ -116,7 +116,7 @@ only need GitHub.
 ## Features
 
 - Every live session is a villager at its project's workshop, wearing that project's colour, so each project's agents read as one tribe. Zoomed out, an agent carries a banner in that colour and each workshop flies a flag in it.
-- An agent is named by its `ticket` label, or by its start time when it has none, and shows how long it has waited on you, or, while working, what it last did.
+- An agent is named by its `ticket` label, or by a given name its session id always maps to when it has none (two sharing one add their id's head), and shows when it started, how long it has waited on you, or, while working, what it last did.
 - A workshop's plate shows its name, and marks only while it needs you: agents waiting, with their count, a ready PR, failing checks. A Forge station's marks ride its pill on The Forge's plaque. A waiting agent's "!" and a marked plate show at every zoom. Tooltips and the workshop panel name the workshop's tribe and its size.
 - Selecting a workshop or an agent opens one rail on the right, its width dragged and remembered. An agent's terminal runs the rail's full height, through tmux, under a strip of the workshop's agents to switch between; "← workshop" returns to the workshop.
 - The workshop panel puts first what needs you: agents (longest wait first), pull requests (ready, failing, running) with their checks, tickets, then where you left off, with older batons folded. Its actions are Resume, Delegate, Open and merge.

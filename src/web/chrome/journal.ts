@@ -1,4 +1,4 @@
-import { labelOf, type AgentWords } from "../../model/plates";
+import { labelOf } from "../../model/plates";
 import type { SessionState } from "../../model/sessionstate";
 import { stateOf } from "../../model/states";
 import type { Apprentice, Tier, Village } from "../../model/village";
@@ -44,15 +44,15 @@ export function shownAt(village: Village, now: Date): Shown {
  * both sides read at one instant always agree. A whole board arriving at once is the opening, so the first frame is
  * one line rather than one per session.
  */
-export function journal(shown: Shown | undefined, after: Village, now: Date, words: Pick<AgentWords, "since">): Entry[] {
+export function journal(shown: Shown | undefined, after: Village, now: Date): Entry[] {
   const next = new Map(after.apprentices.filter((a) => stateOf(a, after, now) !== "ended").map((a) => [a.id, a] as const));
   if (!shown) return [{ kind: "opened", count: next.size }];
   const { village: before, states } = shown;
   const previous = new Map(before.apprentices.filter((a) => states.get(a.id) !== "ended").map((a) => [a.id, a] as const));
   const entries: Entry[] = [];
-  for (const [id, was] of previous) if (!next.has(id)) entries.push({ kind: "left", who: labelOf(was, before, words) });
+  for (const [id, was] of previous) if (!next.has(id)) entries.push({ kind: "left", who: labelOf(was, before) });
   for (const [id, current] of next) {
-    const who = labelOf(current, after, words);
+    const who = labelOf(current, after);
     const was = previous.get(id);
     if (!was) {
       entries.push({ kind: "arrived", who, ...whereOf(current, after) });

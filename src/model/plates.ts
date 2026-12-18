@@ -1,4 +1,5 @@
 import { cycleNext } from "./cycle";
+import { nameFor } from "./names";
 import { isReady, type ChecksState } from "./pulls";
 import type { SessionState } from "./sessionstate";
 import { contextBarOf, kilo, stateOf } from "./states";
@@ -64,32 +65,37 @@ export interface AgentWords {
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
-const clock = (iso: string | undefined, seconds = false): string | undefined => {
+const clock = (iso: string | undefined): string | undefined => {
   const at = new Date(iso ?? Number.NaN);
-  if (Number.isNaN(at.getTime())) return undefined;
-  const minute = `${pad(at.getHours())}:${pad(at.getMinutes())}`;
-  return seconds ? `${minute}:${pad(at.getSeconds())}` : minute;
+  return Number.isNaN(at.getTime()) ? undefined : `${pad(at.getHours())}:${pad(at.getMinutes())}`;
 };
 
 /** `among` is whoever else may be on screen with it. */
-export function nameOf(apprentice: Apprentice, words: Pick<AgentWords, "since">, among: readonly Apprentice[] = []): string {
+export function nameOf(apprentice: Apprentice, among: readonly Apprentice[] = []): string {
   if (apprentice.ticket !== undefined) return apprentice.ticket;
-  const time = clock(apprentice.startedAt);
-  if (time === undefined) return apprentice.id.slice(0, 6);
-  const peers = among.filter(
-    (a) => a.id !== apprentice.id && a.ticket === undefined && a.place === apprentice.place && a.project === apprentice.project,
+  const name = nameFor(apprentice.id);
+  const twin = among.some(
+    (a) => a.id !== apprentice.id && a.ticket === undefined && a.place === apprentice.place && a.project === apprentice.project && nameFor(a.id) === name,
   );
-  if (!peers.some((a) => clock(a.startedAt) === time)) return words.since(time);
-  const exact = clock(apprentice.startedAt, true)!;
-  if (!peers.some((a) => clock(a.startedAt, true) === exact)) return words.since(exact);
-  return `${words.since(exact)} · ${apprentice.id.slice(0, 4)}`;
+  return twin ? `${name} · ${apprentice.id.slice(0, 4)}` : name;
+}
+
+/** Twins share a name, so each avatar shows none rather than the same two letters. */
+export function initialsOf(apprentice: Apprentice, name: string): string {
+  if (apprentice.ticket !== undefined) return name.replace(/^#/, "").slice(0, 3);
+  return name.includes(" · ") ? "" : name.slice(0, 2);
+}
+
+export function startedOf(apprentice: Apprentice, words: Pick<AgentWords, "since">): string | undefined {
+  const time = apprentice.ticket === undefined ? clock(apprentice.startedAt) : undefined;
+  return time === undefined ? undefined : words.since(time);
 }
 
 /** Where its workshop's own view does not already say where the agent is. */
-export function labelOf(apprentice: Apprentice, village: Pick<Village, "workshops" | "apprentices">, words: Pick<AgentWords, "since">): string {
+export function labelOf(apprentice: Apprentice, village: Pick<Village, "workshops" | "apprentices">): string {
   const workshop =
     apprentice.place === "workshop" ? village.workshops.find((w) => w.project === apprentice.project) : undefined;
-  return `${nameOf(apprentice, words, village.apprentices)} · ${workshop?.name ?? projectName(apprentice.project)}`;
+  return `${nameOf(apprentice, village.apprentices)} · ${workshop?.name ?? projectName(apprentice.project)}`;
 }
 
 const SHOWN_DOING = 60;
@@ -105,12 +111,12 @@ export function datumOf(apprentice: Apprentice, state: SessionState, words: Pick
   return flat.length > SHOWN_DOING ? `${flat.slice(0, SHOWN_DOING - 1)}…` : flat;
 }
 
-export function tagOf(apprentice: Apprentice, village: Pick<Village, "workshops" | "policy" | "apprentices">, words: Pick<AgentWords, "since">): Tag {
+export function tagOf(apprentice: Apprentice, village: Pick<Village, "workshops" | "policy" | "apprentices">): Tag {
   const { contextTokens, policy } = { contextTokens: apprentice.contextTokens, policy: village.policy };
   const workshop =
     apprentice.place === "workshop" ? village.workshops.find((w) => w.project === apprentice.project) : undefined;
   return {
-    name: nameOf(apprentice, words, village.apprentices),
+    name: nameOf(apprentice, village.apprentices),
     project: workshop?.name ?? projectName(apprentice.project),
     tokens: contextTokens === undefined ? undefined : kilo(contextTokens),
     flagged: contextBarOf(apprentice, village)?.track.flagged ?? false,

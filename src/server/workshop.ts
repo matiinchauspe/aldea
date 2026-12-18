@@ -73,7 +73,7 @@ export interface WorkshopOptions {
 export type ActionResult = { ok: true } | { ok: false; status: 404 | 409 | 502 | 503; error: string };
 
 /** An unlabelled session's project is its git root path, which must never reach `.yun/artifacts/` or the panel's sources. */
-const artifactsFolder = (entry: { artifacts?: string } | undefined, project: string) => entry?.artifacts ?? projectName(project);
+export const artifactsFolder = (entry: { artifacts?: string } | undefined, project: string) => entry?.artifacts ?? projectName(project);
 
 const unavailable = (error: unknown): { status: "unavailable"; reason: string } => ({
   status: "unavailable",

@@ -5,7 +5,7 @@ import { refusal, type ChecksState, type Pull, type PullAction } from "../../mod
 import type { Source } from "../../model/source";
 import { ticketCount, type Ticket, type TicketSource } from "../../model/tickets";
 import type { SessionState } from "../../model/sessionstate";
-import { datumOf, nameOf } from "../../model/plates";
+import { datumOf, initialsOf, nameOf, startedOf } from "../../model/plates";
 import { agentsByUrgency, foldBatons, pullsByUrgency, sourcesOf } from "../../model/urgency";
 import type { Apprentice, Tier } from "../../model/village";
 import type { WorkshopPayload } from "../../server/workshop";
@@ -405,10 +405,6 @@ function ShellButton({ project, name, lang, onOpened }: { project: string; name:
   );
 }
 
-function initials(name: string): string {
-  return name.replace(/^#/, "").slice(0, 3);
-}
-
 function ApprenticeRow({
   apprentice,
   among,
@@ -427,17 +423,17 @@ function ApprenticeRow({
   onSelect(apprentice: Apprentice): void;
 }) {
   const words = agentWords(lang);
-  const name = nameOf(apprentice, words, among);
-  const datum = datumOf(apprentice, state, words, new Date());
+  const name = nameOf(apprentice, among);
+  const datum = [datumOf(apprentice, state, words, new Date()), startedOf(apprentice, words)].filter((part) => part !== undefined).join(" · ");
   return (
     <li>
       <button className="wp-apprentice" data-state={state} aria-current={open || undefined} onClick={() => onSelect(apprentice)}>
         <span className="wp-avatar" style={{ background: color ?? "#8a8178" }} aria-hidden="true">
-          {initials(apprentice.ticket ?? apprentice.nameplate)}
+          {initialsOf(apprentice, name)}
         </span>
         <span className="wp-apprentice-name">
           <b>{name}</b>
-          {datum && <small>{datum}</small>}
+          {datum !== "" && <small>{datum}</small>}
         </span>
         <span className={`wp-state wp-state-${state}`}>{t(lang, STATE_KEY[state])}</span>
       </button>

@@ -1,5 +1,5 @@
 import { BRAND } from "../../i18n";
-import { badgesOf, tagOf, waitingByProject, type AgentWords } from "../../model/plates";
+import { badgesOf, tagOf, waitingByProject } from "../../model/plates";
 import type { SessionState } from "../../model/sessionstate";
 import { contextBarOf, stateOf } from "../../model/states";
 import type { Plates } from "../usePlates";
@@ -65,7 +65,6 @@ export interface Labels {
   market: string;
   outskirts: string;
   subtitle: string;
-  agent: AgentWords;
   counts: string;
   grove: string;
   quarry: string;
@@ -753,7 +752,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
         carry,
         target: targetOf(apprentice, workshop),
       },
-      tagOf(apprentice, village, view.labels.agent),
+      tagOf(apprentice, village),
       contextBarOf(apprentice, village),
       true,
       workshop,
@@ -761,7 +760,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   }
   for (const walk of state.walks?.values() ?? []) {
     if (walk.leaving) {
-      place({ apprentice: walk.apprentice, spot: walkAt(walk, now).at, color: walk.color, state: "working", walk }, tagOf(walk.apprentice, village, view.labels.agent), undefined, false, undefined);
+      place({ apprentice: walk.apprentice, spot: walkAt(walk, now).at, color: walk.color, state: "working", walk }, tagOf(walk.apprentice, village), undefined, false, undefined);
     }
   }
 

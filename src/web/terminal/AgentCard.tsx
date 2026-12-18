@@ -1,5 +1,5 @@
 import { t, type Key, type Lang } from "../../i18n";
-import { datumOf, nameOf } from "../../model/plates";
+import { datumOf, nameOf, startedOf } from "../../model/plates";
 import type { SessionState } from "../../model/sessionstate";
 import type { ContextBar } from "../../model/states";
 import type { Apprentice } from "../../model/village";
@@ -27,13 +27,15 @@ interface Props {
 export function AgentCard({ reason, title, agent, among, state, bar, lang, now }: Props) {
   const words = agentWords(lang);
   const datum = agent && state ? datumOf(agent, state, words, now) : undefined;
+  const since = agent && startedOf(agent, words);
   return (
     <div className="agent-card">
       <div className="agent-card-name">
-        <b>{agent ? nameOf(agent, words, among) : title}</b>
+        <b>{agent ? nameOf(agent, among) : title}</b>
         {state && <span className={`wp-state wp-state-${state}`}>{t(lang, STATE_KEY[state])}</span>}
       </div>
       {datum && <p className="agent-card-datum">{datum}</p>}
+      {since && <p className="agent-card-datum">{since}</p>}
       {bar && (
         <div className="agent-card-bar">
           <Cells track={bar.track} />

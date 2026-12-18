@@ -26,7 +26,6 @@ import { AgentHead } from "./rail/AgentHead";
 import { Rail } from "./rail/Rail";
 import { stripOf } from "./rail/strip";
 import { useRailWidth } from "./rail/useRailWidth";
-import { agentWords } from "./rail/words";
 import { AgentCard } from "./terminal/AgentCard";
 import { TerminalPanel } from "./terminal/TerminalPanel";
 import { useTerminalPanel } from "./terminal/useTerminalPanel";
@@ -91,7 +90,7 @@ export function App() {
   const sky = skyView(devHour, new Date(now));
   const { phase } = sky;
   const counts = village ? countStates(village, new Date(now)) : undefined;
-  const log = useJournal(village, now, lang);
+  const log = useJournal(village, now);
   useAlerts(village, plates, terminal.open?.apprenticeId, muted);
 
   const toggleMuted = () => {
@@ -108,7 +107,7 @@ export function App() {
   const openApprentice = (apprentice: Apprentice) => {
     const next = selectionOf(apprentice);
     select(next, fromForge && next?.project === selection?.project ? "forge" : undefined);
-    void terminal.select(apprentice, village ? labelOf(apprentice, village, agentWords(lang)) : apprentice.id);
+    void terminal.select(apprentice, village ? labelOf(apprentice, village) : apprentice.id);
     setFocus({ id: apprentice.id, seq: (focus?.seq ?? 0) + 1 });
   };
   const jump = useRef((_counter: Counter) => {});
@@ -347,9 +346,9 @@ export function App() {
             {terminal.open && (
               <div className="rail-view">
                 <AgentHead
-                  title={railWorkshop?.name ?? (openAgent ? labelOf(openAgent, village, agentWords(lang)) : terminal.open.title)}
+                  title={railWorkshop?.name ?? (openAgent ? labelOf(openAgent, village) : terminal.open.title)}
                   color={railWorkshop ? colorOf(railWorkshop) : undefined}
-                  agents={stripOf(tribe, (a) => stateOf(a, village, new Date(now)), agentWords(lang))}
+                  agents={stripOf(tribe, (a) => stateOf(a, village, new Date(now)))}
                   current={terminal.open.apprenticeId}
                   lang={lang}
                   back={panelOpen ? { to: panelTitle, go: terminal.close } : undefined}

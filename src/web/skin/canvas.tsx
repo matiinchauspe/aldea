@@ -346,7 +346,6 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
             market: t(state.lang, "market"),
             outskirts: t(state.lang, "outskirts"),
             subtitle: t(state.lang, "villageSubtitle"),
-            agent: { since: (time) => t(state.lang, "agentSince", { time }), waiting: (minutes) => t(state.lang, "agentWaiting", { minutes }) },
             grove: t(state.lang, "grove"),
             quarry: t(state.lang, "quarry"),
             gold: t(state.lang, "gold"),
