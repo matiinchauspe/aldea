@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import type { OpenWindow, TerminalHost, TerminalViewer, TerminalWindow, ViewerEvents } from "../../terminal/host";
 
 export interface TmuxOptions {
@@ -22,6 +23,15 @@ function parseWindows(output: string): TerminalWindow[] {
     windows.set(id, window);
   }
   return [...windows.values()];
+}
+
+/** Absent when the directory does not exist, and tmux then starts the pane somewhere else. */
+function resolved(dir: string): string | undefined {
+  try {
+    return realpathSync(dir);
+  } catch {
+    return undefined;
+  }
 }
 
 export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}): TerminalHost {
@@ -63,7 +73,9 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
       : await run(["new-session", "-d", "-s", session, "-n", name, "-c", cwd, "-P", "-F", PANE_FORMAT, ...program]);
     const [window] = parseWindows(created.out);
     if (!created.ok || !window) throw new Error("tmux could not open the window");
-    return window;
+    // tmux reads the path off the pane's process, which on Linux may not have entered `cwd` yet when tmux
+    // answers. Resolved, it reads as the window list will (macOS's /tmp is /private/tmp).
+    return { ...window, path: resolved(cwd) ?? window.path };
   }
 
   let opening: Promise<unknown> = Promise.resolve();
