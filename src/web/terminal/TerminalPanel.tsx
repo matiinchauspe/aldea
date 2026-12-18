@@ -10,13 +10,18 @@ import { resizeMessage } from "../../terminal/protocol";
 interface Props {
   window: TerminalWindow;
   lang: Lang;
+  /** While the rail is dragged the panel holds its size, since each refit resizes the tmux window behind it. */
+  resizing: boolean;
 }
 
-export function TerminalPanel({ window: target, lang }: Props) {
+export function TerminalPanel({ window: target, lang, resizing }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const socket = useRef<WebSocket | undefined>(undefined);
   const term = useRef<Terminal | undefined>(undefined);
   const [ended, setEnded] = useState(false);
+  const refit = useRef<(() => void) | undefined>(undefined);
+  const held = useRef(resizing);
+  held.current = resizing;
 
   useEffect(() => {
     const host = container.current;
@@ -45,15 +50,23 @@ export function TerminalPanel({ window: target, lang }: Props) {
     ws.onclose = () => setEnded(true);
     terminal.onData(send);
     terminal.onResize(sendSize);
-    const observer = new ResizeObserver(() => fit.fit());
+    refit.current = () => fit.fit();
+    const observer = new ResizeObserver(() => {
+      if (!held.current) fit.fit();
+    });
     observer.observe(host);
 
     return () => {
+      refit.current = undefined;
       observer.disconnect();
       ws.close();
       terminal.dispose();
     };
   }, [target.id]);
+
+  useEffect(() => {
+    if (!resizing) refit.current?.();
+  }, [resizing]);
 
   const press = (bytes: string) => {
     const ws = socket.current;

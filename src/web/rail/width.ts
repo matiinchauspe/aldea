@@ -5,8 +5,12 @@ const MAP_MIN = 360;
 
 export const RAIL_STORAGE_KEY = "aldea.rail.width";
 
+export function railMax(whole: number): number {
+  return Math.max(RAIL_MIN, whole - MAP_MIN);
+}
+
 export function clampRail(width: number, whole: number): number {
-  return Math.round(Math.min(Math.max(width, RAIL_MIN), Math.max(RAIL_MIN, whole - MAP_MIN)));
+  return Math.round(Math.min(Math.max(width, RAIL_MIN), railMax(whole)));
 }
 
 export function loadRailWidth(storage: Pick<Storage, "getItem"> | undefined): number | undefined {

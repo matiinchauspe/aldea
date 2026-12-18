@@ -10,5 +10,5 @@ export interface StripEntry {
 }
 
 export function stripOf(agents: readonly Apprentice[], stateOf: (agent: Apprentice) => SessionState, words: Pick<AgentWords, "since">): StripEntry[] {
-  return agents.map((agent) => ({ id: agent.id, name: nameOf(agent, words), dot: dotOf(stateOf(agent), false) }));
+  return agents.map((agent) => ({ id: agent.id, name: nameOf(agent, words, agents), dot: dotOf(stateOf(agent), false) }));
 }

@@ -1,7 +1,7 @@
 import { useEffect, useReducer, useRef, useState, type CSSProperties } from "react";
 import { BRAND, loadLang, saveLang, t, type Key, type Lang } from "../i18n";
 import { loadMuted, saveMuted } from "../model/alerts";
-import { badgesOf, pullCount, waitingByProject } from "../model/plates";
+import { badgesOf, labelOf, pullCount, waitingByProject } from "../model/plates";
 import { contextBarOf, countStates, stateOf } from "../model/states";
 import type { Apprentice } from "../model/village";
 import { useAlerts } from "./alerts/useAlerts";
@@ -91,7 +91,7 @@ export function App() {
   const sky = skyView(devHour, new Date(now));
   const { phase } = sky;
   const counts = village ? countStates(village, new Date(now)) : undefined;
-  const log = useJournal(village, now);
+  const log = useJournal(village, now, lang);
   useAlerts(village, plates, terminal.open?.apprenticeId, muted);
 
   const toggleMuted = () => {
@@ -108,7 +108,7 @@ export function App() {
   const openApprentice = (apprentice: Apprentice) => {
     const next = selectionOf(apprentice);
     select(next, fromForge && next?.project === selection?.project ? "forge" : undefined);
-    void terminal.select(apprentice);
+    void terminal.select(apprentice, village ? labelOf(apprentice, village, agentWords(lang)) : apprentice.id);
     setFocus({ id: apprentice.id, seq: (focus?.seq ?? 0) + 1 });
   };
   const jump = useRef((_counter: Counter) => {});
@@ -347,12 +347,12 @@ export function App() {
             {terminal.open && (
               <div className="rail-view">
                 <AgentHead
-                  workshop={railWorkshop?.name ?? terminal.open.title}
+                  title={railWorkshop?.name ?? (openAgent ? labelOf(openAgent, village, agentWords(lang)) : terminal.open.title)}
                   color={railWorkshop ? colorOf(railWorkshop) : undefined}
                   agents={stripOf(tribe, (a) => stateOf(a, village, new Date(now)), agentWords(lang))}
                   current={terminal.open.apprenticeId}
                   lang={lang}
-                  onBack={panelOpen ? terminal.close : undefined}
+                  back={panelOpen ? { to: panelTitle, go: terminal.close } : undefined}
                   onSelect={(id) => {
                     const next = village.apprentices.find((a) => a.id === id);
                     if (next) openApprentice(next);
@@ -360,12 +360,13 @@ export function App() {
                   onClose={closeRail}
                 />
                 {"window" in terminal.open ? (
-                  <TerminalPanel key={terminal.open.window.id} window={terminal.open.window} lang={lang} />
+                  <TerminalPanel key={terminal.open.window.id} window={terminal.open.window} lang={lang} resizing={rail.dragging} />
                 ) : (
                   <AgentCard
                     reason={terminal.open.reason}
                     title={terminal.open.title}
                     agent={openAgent}
+                    among={village.apprentices}
                     state={openAgent && stateOf(openAgent, village, new Date(now))}
                     bar={openAgent && contextBarOf(openAgent, village)}
                     lang={lang}

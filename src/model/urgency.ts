@@ -45,7 +45,8 @@ export function foldBatons(efforts: readonly Effort[]): { newest: Effort | undef
 }
 
 export interface WorkshopSources {
-  artifacts: string;
+  /** Absent without `ALDEA_WORKSPACE`, since there is then no `.yun/artifacts/` to read. */
+  artifacts?: string;
   github?: string;
   linear?: string;
 }
@@ -53,7 +54,7 @@ export interface WorkshopSources {
 /** The labels come from the caller so the model stays language-free. */
 export function sourcesOf(sources: WorkshopSources, words: { artifacts: string; github: string; linear: string }): { short: string; full: string } {
   const parts = [
-    { short: words.artifacts, full: `${words.artifacts} .yun/artifacts/${sources.artifacts}/` },
+    ...(sources.artifacts === undefined ? [] : [{ short: words.artifacts, full: `${words.artifacts} .yun/artifacts/${sources.artifacts}/` }]),
     ...(sources.github === undefined ? [] : [{ short: `${words.github} ${sources.github.split("/").pop()}`, full: `${words.github} ${sources.github}` }]),
     ...(sources.linear === undefined ? [] : [{ short: `${words.linear} ${sources.linear}`, full: `${words.linear} ${sources.linear}` }]),
   ];

@@ -82,7 +82,7 @@ function apprenticeTip(apprentice: Apprentice, village: Village, lang: Lang, now
   const datum = datumOf(apprentice, stateOf(apprentice, village, now), wordsOf(lang), now);
   return {
     swatch: workshop ? colorOf(workshop) : CAMP_GREY,
-    title: nameOf(apprentice, wordsOf(lang)),
+    title: nameOf(apprentice, wordsOf(lang), village.apprentices),
     lines: [
       { text: `${placeName(apprentice, workshop, lang)} · ${doing(apprentice, village, lang, now)}` },
       ...(datum === undefined ? [] : [{ text: datum }]),
@@ -111,7 +111,7 @@ function clusterTip(label: string, ids: readonly string[], village: Village, lan
   const members = ids.flatMap((id) => village.apprentices.filter((a) => a.id === id));
   const lines: TipLine[] = members.slice(0, SHOWN_MEMBERS).map((a) => {
     const workshop = homeOf(a, village);
-    return { text: `${nameOf(a, wordsOf(lang))} · ${placeName(a, workshop, lang)}`, color: workshop ? colorOf(workshop) : CAMP_GREY };
+    return { text: `${nameOf(a, wordsOf(lang), village.apprentices)} · ${placeName(a, workshop, lang)}`, color: workshop ? colorOf(workshop) : CAMP_GREY };
   });
   if (members.length > SHOWN_MEMBERS) lines.push({ text: t(lang, "tipMore", { count: members.length - SHOWN_MEMBERS }) });
   return { title: label, lines, hint: t(lang, "tipZoomIn") };

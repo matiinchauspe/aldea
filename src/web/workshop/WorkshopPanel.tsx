@@ -411,6 +411,7 @@ function initials(name: string): string {
 
 function ApprenticeRow({
   apprentice,
+  among,
   state,
   open,
   color,
@@ -418,6 +419,7 @@ function ApprenticeRow({
   onSelect,
 }: {
   apprentice: Apprentice;
+  among: readonly Apprentice[];
   state: SessionState;
   open: boolean;
   color?: string;
@@ -425,7 +427,7 @@ function ApprenticeRow({
   onSelect(apprentice: Apprentice): void;
 }) {
   const words = agentWords(lang);
-  const name = nameOf(apprentice, words);
+  const name = nameOf(apprentice, words, among);
   const datum = datumOf(apprentice, state, words, new Date());
   return (
     <li>
@@ -523,6 +525,7 @@ function Panel({
               <ApprenticeRow
                 key={apprentice.id}
                 apprentice={apprentice}
+                among={agents}
                 state={stateOf(apprentice)}
                 open={apprentice.id === openApprentice}
                 color={color}
@@ -612,7 +615,7 @@ export function WorkshopPanel({
           {tier && ` · ${t(lang, TIER_KEY[tier])}`}
           {place !== "camp" && apprentices.length > 0 && ` · ${t(lang, "tribeOf", { count: apprentices.length })}`}
         </div>
-        {sources && (
+        {sources?.short && (
           <div className="wp-sources" title={sources.full}>
             {sources.short}
           </div>

@@ -17,19 +17,20 @@ interface Props {
   reason: NoTerminal;
   title: string;
   agent?: Apprentice;
+  among: readonly Apprentice[];
   state?: SessionState;
   bar?: ContextBar;
   lang: Lang;
   now: Date;
 }
 
-export function AgentCard({ reason, title, agent, state, bar, lang, now }: Props) {
+export function AgentCard({ reason, title, agent, among, state, bar, lang, now }: Props) {
   const words = agentWords(lang);
   const datum = agent && state ? datumOf(agent, state, words, now) : undefined;
   return (
     <div className="agent-card">
       <div className="agent-card-name">
-        <b>{agent ? nameOf(agent, words) : title}</b>
+        <b>{agent ? nameOf(agent, words, among) : title}</b>
         {state && <span className={`wp-state wp-state-${state}`}>{t(lang, STATE_KEY[state])}</span>}
       </div>
       {datum && <p className="agent-card-datum">{datum}</p>}

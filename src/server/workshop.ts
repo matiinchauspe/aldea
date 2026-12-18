@@ -268,7 +268,7 @@ export function createWorkshopService(options: WorkshopOptions) {
         fragua,
         ...(typeof repo === "string" && { repo }),
         sources: {
-          artifacts: artifactsFolder(entry, project),
+          ...(workspace !== undefined && { artifacts: artifactsFolder(entry, project) }),
           ...(typeof repo === "string" && { github: repo }),
           ...(team !== undefined && { linear: team }),
         },

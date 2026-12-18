@@ -20,6 +20,7 @@ export function Rail({ rail, lang, children }: Props) {
         aria-label={t(lang, "railResize")}
         aria-valuenow={rail.width}
         aria-valuemin={RAIL_MIN}
+        aria-valuemax={rail.max}
         tabIndex={0}
         {...rail.grip}
       />
