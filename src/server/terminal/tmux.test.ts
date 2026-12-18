@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { realpathSync } from "node:fs";
 import { KEYS } from "../../terminal/keys";
-import type { TerminalHost, TerminalViewer } from "../../terminal/host";
+import type { TerminalHost, TerminalViewer, TerminalWindow } from "../../terminal/host";
 import { createTmuxHost } from "./tmux";
 
 // Its own tmux server: the human's default server and sessions are never touched.
@@ -23,6 +23,20 @@ async function until(check: () => boolean, what: string) {
     await Bun.sleep(50);
   }
   throw new Error(`timed out waiting for ${what}`);
+}
+
+/**
+ * A new pane reads as the tmux server's directory until its process enters `-c`, and a tmux built with
+ * systemd (Ubuntu's) first waits up to a second for systemd to give the pane its own cgroup.
+ */
+async function listedAs(opened: TerminalWindow[]) {
+  let listed = await host.windows();
+  const settled = () => opened.every((w) => listed.find((l) => l.id === w.id)?.path === w.path);
+  for (let i = 0; i < 40 && !settled(); i++) {
+    await Bun.sleep(50);
+    listed = await host.windows();
+  }
+  return listed;
 }
 
 async function watch(target: TerminalHost, windowId: string) {
@@ -57,7 +71,7 @@ describe("tmux adapter", () => {
   test("a window names every pane in it and the server they are on, so a session's pane finds it", async () => {
     const window = await host.open({ name: "split", cwd: "/tmp", command: "sleep 30" });
     const added = tmux("split-window", "-d", "-t", window.id, "-c", "/", "-P", "-F", "#{pane_id}", "sleep 30");
-    const listed = (await host.windows()).find((w) => w.id === window.id);
+    const listed = (await listedAs([window])).find((w) => w.id === window.id);
     expect(listed?.tmux?.socket).toBe(tmux("display-message", "-p", "#{socket_path}"));
     expect(listed?.tmux?.panes).toEqual([...window.tmux!.panes, added]);
     expect(listed?.path).toBe(window.path);
@@ -71,7 +85,7 @@ describe("tmux adapter", () => {
     // One open can win the race `open` guards against, so the test opens enough that losing it shows.
     const opened = [];
     for (let i = 0; i < 20; i++) opened.push(await host.open({ name: `dir-${i}`, cwd: "/tmp", command: "sleep 30" }));
-    const listed = await host.windows();
+    const listed = await listedAs(opened);
     for (const window of opened) {
       expect(window.path).toBe(realpathSync("/tmp"));
       expect(listed.find((w) => w.id === window.id)?.path).toBe(window.path);
