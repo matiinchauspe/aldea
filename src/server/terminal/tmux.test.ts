@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterAll, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { realpathSync } from "node:fs";
 import { KEYS } from "../../terminal/keys";
 import type { TerminalHost, TerminalViewer } from "../../terminal/host";
@@ -135,6 +135,80 @@ describe("tmux adapter", () => {
     viewer.write("typed");
     await until(() => seen().slice(mark).includes("typed"), "typing to reach the program");
     expect(options()).toBe(before);
+  });
+
+  for (const keys of ["emacs", "vi"]) {
+    test(`with ${keys} mode-keys, typing while scrolled up leaves history and reaches the program whole and in order`, async () => {
+      const window = await host.open({ name: `typed-${keys}`, cwd: "/tmp", command: `sh -c 'seq 1 500; stty raw -echo; echo ready; cat -vt'` });
+      tmux("set-window-option", "-t", window.id, "mode-keys", keys);
+      const { viewer, seen } = await watch(host, window.id);
+      await until(() => seen().includes("ready"), "the program to start");
+      const inMode = () => tmux("display-message", "-p", "-t", window.id, "#{pane_in_mode}") === "1";
+
+      viewer.scroll(-20);
+      await until(inMode, "the pane to scroll into its history");
+      const mark = seen().length;
+      for (const bytes of ["jk", "q/", "\x1b", "\r", "\x03", "end"]) viewer.write(bytes);
+      await until(() => seen().slice(mark).includes("jkq/^[^M^Cend"), "every byte to reach the program, in order");
+      expect(inMode()).toBe(false);
+    });
+  }
+
+  test("typing still reaches the program when the copy-mode check cannot run", async () => {
+    const window = await host.open({ name: "check-fails", cwd: "/tmp", command: ECHO_BYTES });
+    const { viewer, seen } = await watch(host, window.id);
+    await until(() => seen().includes("ready"), "the program to start");
+    const mark = seen().length;
+    const spawn = spyOn(Bun, "spawn").mockImplementation(() => {
+      throw new Error("spawn failed");
+    });
+    try {
+      viewer.write("kept");
+      await until(() => seen().slice(mark).includes("kept"), "the bytes to reach the program");
+    } finally {
+      spawn.mockRestore();
+    }
+  });
+
+  test("a burst of wheel steps scrolls by their sum, however few tmux calls carry it", async () => {
+    const window = await host.open({ name: "burst", cwd: "/tmp", command: `sh -c 'seq 1 500; sleep 60'` });
+    const { viewer, seen } = await watch(host, window.id);
+    await until(() => seen().includes("500"), "the history to print");
+    for (let i = 0; i < 30; i++) viewer.scroll(-1);
+    for (let i = 0; i < 10; i++) viewer.scroll(1);
+    const position = () => tmux("display-message", "-p", "-t", window.id, "#{scroll_position}");
+    await until(() => position() === "20", "the pane to rest 20 lines up");
+    await Bun.sleep(300);
+    expect(position()).toBe("20");
+  });
+
+  test("a write right behind a scroll lands after it, so the view ends at the live bottom", async () => {
+    const window = await host.open({ name: "behind", cwd: "/tmp", command: `sh -c 'seq 1 500; stty raw -echo; echo ready; cat -vt'` });
+    const { viewer, seen } = await watch(host, window.id);
+    await until(() => seen().includes("ready"), "the program to start");
+    const mark = seen().length;
+    viewer.scroll(-20);
+    viewer.write("after");
+    await until(() => seen().slice(mark).includes("after"), "the write to reach the program");
+    await Bun.sleep(300);
+    expect(tmux("display-message", "-p", "-t", window.id, "#{pane_in_mode}")).toBe("0");
+  });
+
+  test("closing a viewer scrolled up leaves the pane live for the next one", async () => {
+    const window = await host.open({ name: "closed-up", cwd: "/tmp", command: `sh -c 'seq 1 500; stty raw -echo; echo ready; cat -vt'` });
+    const inMode = () => tmux("display-message", "-p", "-t", window.id, "#{pane_in_mode}");
+    const first = await watch(host, window.id);
+    await until(() => first.seen().includes("ready"), "the program to start");
+    first.viewer.scroll(-20);
+    await until(() => inMode() === "1", "the pane to scroll into its history");
+    first.viewer.close();
+    await until(() => inMode() === "0", "the pane to leave its history");
+
+    const second = await watch(host, window.id);
+    second.viewer.scroll(-20);
+    second.viewer.close();
+    await Bun.sleep(500);
+    expect(inMode()).toBe("0");
   });
 
   test("scrolling down on a live pane does not enter history", async () => {
