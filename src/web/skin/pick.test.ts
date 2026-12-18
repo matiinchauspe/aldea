@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Apprentice, Workshop } from "../../model/village";
-import { pick, reselect } from "./pick";
+import { hovered, pick, reselect } from "./pick";
 
 const workshop = (project: string): Workshop => ({
   project,
@@ -91,6 +91,33 @@ describe("pick", () => {
   });
 });
 
+describe("the Forge", () => {
+  const herreria = workshop("tenaza");
+  const bays = [
+    { workshop: yunque, outline, reach: outline, forge: true },
+    { workshop: herreria, outline: outline.map(([x, y]) => [x + 200, y] as [number, number]), reach: outline, forge: true },
+  ];
+
+  test("a click on any bay opens the Forge, never the station under the pointer", () => {
+    expect(pick(150, 150, { buildings: bays })).toEqual({ kind: "forge" });
+    expect(pick(350, 150, { buildings: bays })).toEqual({ kind: "forge" });
+  });
+
+  test("a pill on its plaque opens that station, over the plaque and the bays", () => {
+    const plates = [
+      { left: 100, top: 100, width: 200, height: 40, target: { kind: "forge" as const } },
+      { left: 110, top: 120, width: 40, height: 14, target: { kind: "workshop" as const, workshop: herreria } },
+    ];
+    expect(pick(120, 125, { plates, buildings: bays })).toEqual({ kind: "workshop", workshop: herreria });
+    expect(pick(250, 105, { plates, buildings: bays })).toEqual({ kind: "forge" });
+  });
+
+  test("hovering a bay marks no station", () => {
+    expect(hovered(150, 150, [], bays)).toBeUndefined();
+    expect(hovered(150, 150, [], [...bays, { workshop: herreria, outline, reach: outline }])).toBe("tenaza");
+  });
+});
+
 describe("reselect", () => {
   const hit = { kind: "workshop" as const, workshop: yunque };
 
@@ -108,5 +135,9 @@ describe("reselect", () => {
 
   test("a click on the ground with nothing selected changes nothing", () => {
     expect(reselect(undefined, undefined)).toBeUndefined();
+  });
+
+  test("a station picked from the Forge's plaque keeps where it came from, so its panel can lead back", () => {
+    expect(reselect({ ...hit, via: "forge" }, undefined)).toEqual({ workshop: yunque, via: "forge" });
   });
 });

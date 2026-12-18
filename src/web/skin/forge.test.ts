@@ -69,10 +69,10 @@ describe("clicking the Forge", () => {
   const hits = forgeHits(TOOLS, 0);
   const frontWall = (bay: { y0: number; y1: number }) => iso(front, mid(bay), 10);
 
-  test("each tool's stretch of the wall reaches that project", () => {
-    TOOLS.forEach((workshop, i) => {
+  test("every tool's stretch of the wall opens the Forge, never that station", () => {
+    TOOLS.forEach((_, i) => {
       const [x, y] = frontWall(forgeBay(i, TOOLS.length));
-      expect(pick(x, y, { buildings: hits })).toEqual({ kind: "workshop", workshop });
+      expect(pick(x, y, { buildings: hits })).toEqual({ kind: "forge" });
     });
   });
 
@@ -83,9 +83,9 @@ describe("clicking the Forge", () => {
 
   test("an open Forge keeps every bay clickable", () => {
     const open = forgeHits(TOOLS, 1);
-    TOOLS.forEach((workshop, i) => {
+    TOOLS.forEach((_, i) => {
       const [x, y] = iso(front - 0.5, mid(forgeBay(i, TOOLS.length)), 4);
-      expect(pick(x, y, { buildings: open })).toEqual({ kind: "workshop", workshop });
+      expect(pick(x, y, { buildings: open })).toEqual({ kind: "forge" });
     });
   });
 });

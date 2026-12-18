@@ -153,6 +153,16 @@ describe("what the pointer is over", () => {
     expect(hoveredAt(150, 150, picks)).toBeUndefined();
   });
 
+  test("a Forge bay names the Forge, which lists its stations", () => {
+    const v = village([], SHEET);
+    const bay = { ...picks.buildings![0]!, forge: true };
+    expect(hoveredAt(10, 10, { buildings: [bay] })).toEqual({ kind: "forge" });
+    const tip = tipOf({ kind: "forge" }, v, "en", NOW)!;
+    expect(tip.title).toBe("Open The Forge");
+    expect(tip.lines.map((l) => l.text)).toEqual(["1 station"]);
+    expect(tipOf({ kind: "forge" }, v, "es", NOW)!.lines[0]!.text).toBe("1 puesto");
+  });
+
   test("the camp outline covers the tent standing at the clearing", () => {
     const outline = campOutline({ x: 0, y: 0 });
     expect(outline.length).toBeGreaterThan(3);

@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { SessionState } from "./sessionstate";
 import type { Apprentice } from "./village";
-import { agentsByUrgency, foldBatons, pullsByUrgency, sourcesOf } from "./urgency";
+import type { Badge } from "./plates";
+import { agentsByUrgency, foldBatons, pullsByUrgency, sourcesOf, stationsByUrgency } from "./urgency";
 
 const agent = (id: string, over: Partial<Apprentice> = {}): Apprentice => ({
   id,
@@ -67,5 +68,28 @@ describe("a workshop's sources", () => {
 
   test("a source the workshop does not use is left out", () => {
     expect(sourcesOf({ artifacts: "x" }, WORDS).short).toBe("Artifacts");
+  });
+});
+
+describe("the Forge's stations", () => {
+  const waiting = (n: number): Badge => ({ text: String(n), tone: "waiting" });
+  const ready: Badge = { text: "PR ✓", tone: "ready" };
+  const fail: Badge = { text: "PR ✕", tone: "fail" };
+  const order = (marks: Record<string, Badge[]>) => stationsByUrgency(Object.keys(marks), (s) => marks[s]!);
+
+  test("a station with agents waiting comes first, then a ready PR, then failing checks, then calm", () => {
+    expect(order({ calm: [], failing: [fail], ready: [ready], waiting: [waiting(1)] })).toEqual(["waiting", "ready", "failing", "calm"]);
+  });
+
+  test("a station is ranked by its most urgent mark", () => {
+    expect(order({ failing: [fail], both: [ready, fail] })).toEqual(["both", "failing"]);
+  });
+
+  test("among stations with agents waiting, more waiting comes first", () => {
+    expect(order({ one: [waiting(1)], three: [waiting(3), fail] })).toEqual(["three", "one"]);
+  });
+
+  test("stations that tie keep the order they arrive in", () => {
+    expect(order({ b: [], a: [], d: [ready], c: [ready] })).toEqual(["d", "c", "b", "a"]);
   });
 });
