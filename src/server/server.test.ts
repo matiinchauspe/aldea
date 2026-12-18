@@ -527,6 +527,44 @@ describe("train agent", () => {
     expect(resume).toContain(`tenaza label project=${repo}. In the harness this is project estudio, whose artifacts are in .yun/artifacts/estudio/. Then read the baton`);
   });
 
+  test("an unlabelled session at the workspace root or in a worktree names the harness folder, not its own folder name", async () => {
+    const root = realpathSync(tempHome());
+    const worktree = join(root, ".worktrees", "estudio", "aw", "v2", "03-abc");
+    const clone = join(root, "repos", "tool");
+    for (const dir of [root, worktree, clone]) mkdirSync(join(dir, ".git"), { recursive: true });
+    const home = tempHome();
+    writeFileSync(join(home, "talleres.toml"), "");
+    const opened: OpenWindow[] = [];
+    const terminals: TerminalHost = {
+      ...fakeTerminals().host,
+      open: async (window) => (opened.push(window), { id: `@${opened.length}`, name: window.name, command: "claude", path: window.cwd }),
+    };
+    const running = startServer({
+      port: 0,
+      tenazaUrl: fakeTenaza({ sessions: [root, worktree, clone].map((project, i) => ({ id: `s${i}`, project })) }),
+      page: new Response("page"),
+      retryMs: 20,
+      terminals,
+      world: { home },
+      workshop: { workspace: root },
+      apprentice: { workspace: root, claude: "/stubs/claude" },
+    });
+    cleanup.push(running.stop);
+    const base = `http://127.0.0.1:${running.server.port}`;
+    await nextMessage(await fetch(`${base}/api/village`));
+    const post = (body: unknown) =>
+      fetch(`${base}/api/apprentice`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    for (const project of [root, worktree, clone]) {
+      expect((await post({ project, ticket: "v2/03" })).status).toBe(200);
+      expect((await post({ project })).status).toBe(200);
+    }
+    const commands = opened.map((w) => w.command);
+    const named = (folder: string) => `In the harness this is project ${folder}, whose artifacts are in .yun/artifacts/${folder}/.`;
+    expect(commands.slice(0, 2).every((c) => c?.includes(named("yunque")))).toBe(true);
+    expect(commands.slice(2, 4).every((c) => c?.includes(named("estudio")))).toBe(true);
+    expect(commands.slice(4, 6).every((c) => c?.includes(named("tool")))).toBe(true);
+  });
+
   test("a GET says whether training can work, and why not", async () => {
     const ok = withTickets([]);
     expect(await (await fetch(`${ok.base}/api/apprentice`)).json()).toEqual({ ready: true });

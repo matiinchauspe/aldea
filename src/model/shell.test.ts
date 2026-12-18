@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { shellDir, shellName, type ShellFacts } from "./shell";
+import { harnessFolder, shellDir, shellName, type ShellFacts } from "./shell";
 
 const dirs = (...existing: string[]) => (path: string) => existing.includes(path);
 
@@ -41,4 +41,29 @@ describe("shellDir", () => {
 
 test("a shell's window is named after its workshop", () => {
   expect(shellName("aldea")).toBe("sh:aldea");
+});
+
+describe("harnessFolder", () => {
+  test("the workspace root files its work under yunque, as shellDir maps it", () => {
+    expect(harnessFolder("/ws", ["/ws"])).toBe("yunque");
+  });
+
+  test("a worktree of a repo files under the repo, however deep its task slug nests", () => {
+    expect(harnessFolder("/ws/.worktrees/aldea/aw/aldea-v6/18-082885", ["/ws"])).toBe("aldea");
+    expect(harnessFolder("/ws/.worktrees/aldea/fix-x", ["/ws"])).toBe("aldea");
+  });
+
+  test("a clone or any other folder files under its own name", () => {
+    expect(harnessFolder("/ws/repos/estudio", ["/ws"])).toBe("estudio");
+    expect(harnessFolder("/home/me/orca/workspaces/agentic-workspace/estudio-legal", ["/ws"])).toBe("estudio-legal");
+  });
+
+  test("the workspace is matched under any of its spellings", () => {
+    expect(harnessFolder("/private/ws/.worktrees/aldea/t", ["/ws", "/private/ws"])).toBe("aldea");
+    expect(harnessFolder("/private/ws", ["/ws", "/private/ws"])).toBe("yunque");
+  });
+
+  test("without a workspace there is nothing to map, so the folder name stands", () => {
+    expect(harnessFolder("/ws", [])).toBe("ws");
+  });
 });

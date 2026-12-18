@@ -736,6 +736,32 @@ describe("the GitHub source", () => {
       expect(payload?.pulls).toEqual({ status: "none" });
     });
 
+    test("skips the session rung and resolves the convention clone's GitHub", async () => {
+      const { root, folder } = wrapperWithWorktree();
+      gitRepo(join(root, "repos", "estudio-legal"), "git@github.com:me/estudio.git");
+      const { asked, ...gh } = listers();
+      await service({ workspace: root, ...gh }).workshop(snapshot("[estudio-legal]\n", session(folder)), "estudio-legal", false);
+      expect(asked.sort()).toEqual(["issues me/estudio", "pulls me/estudio"]);
+    });
+
+    test("answers no repo when the convention clone is absent too", async () => {
+      const { root, folder } = wrapperWithWorktree();
+      const { asked, ...gh } = listers();
+      const payload = await service({ workspace: root, ...gh }).workshop(snapshot("[estudio-legal]\n", session(folder)), "estudio-legal", false);
+      expect(asked).toEqual([]);
+      expect(payload?.repo).toBeUndefined();
+    });
+
+    test("a real clone among the session roots wins over the wrapper's worktree", async () => {
+      const { root, folder } = wrapperWithWorktree();
+      const clone = join(root, "repos", "estudio-legal");
+      gitRepo(clone, "git@github.com:me/estudio.git");
+      const { asked, ...gh } = listers();
+      const both: BoardSession[] = [...session(folder), { id: "o2", project: realpathSync(clone), lastEventTs: "2026-12-14T10:00:00.000Z" }];
+      await service({ workspace: root, ...gh }).workshop(snapshot("[estudio-legal]\n", both), "estudio-legal", false);
+      expect(asked.sort()).toEqual(["issues me/estudio", "pulls me/estudio"]);
+    });
+
     test("asks the workspace's common dir once across calls, and each dir's once", async () => {
       const { root, folder } = wrapperWithWorktree();
       const spawned: string[] = [];
