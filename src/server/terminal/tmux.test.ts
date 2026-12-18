@@ -67,6 +67,17 @@ describe("tmux adapter", () => {
     expect(far?.tmux?.panes).toHaveLength(1);
   });
 
+  test("a new window reports the directory it was opened in, as the window list shows it later", async () => {
+    // One open can win the race `open` guards against, so the test opens enough that losing it shows.
+    const opened = [];
+    for (let i = 0; i < 20; i++) opened.push(await host.open({ name: `dir-${i}`, cwd: "/tmp", command: "sleep 30" }));
+    const listed = await host.windows();
+    for (const window of opened) {
+      expect(window.path).toBe(realpathSync("/tmp"));
+      expect(listed.find((w) => w.id === window.id)?.path).toBe(window.path);
+    }
+  });
+
   test("a reused window opens once: the second open finds it by name and leaves what runs there alone", async () => {
     const first = await host.open({ name: "sh:keep", cwd: "/tmp", reuse: true });
     const pid = () => tmux("display-message", "-p", "-t", first.id, "#{pane_pid}");
@@ -250,7 +261,8 @@ describe("tmux adapter", () => {
     const second = await host.open({ name: "second", cwd: "/tmp", command: "sleep 60" });
     tmux("select-window", "-t", `aldea:${first.id}`);
     const terminal = Bun.spawn(["tmux", "-L", socket, "attach", "-t", "=aldea"], {
-      env: { ...process.env, TMUX: undefined },
+      // CI runners leave TERM unset, and tmux refuses to attach without it.
+      env: { ...process.env, TERM: "xterm-256color", TMUX: undefined },
       terminal: { cols: 80, rows: 24, data: () => {} },
     });
     closers.push(() => terminal.kill());
