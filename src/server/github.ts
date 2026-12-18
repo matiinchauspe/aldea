@@ -61,6 +61,22 @@ export const ghPulls: PullLister = async (repo) =>
     await gh(["pr", "list", "--repo", repo, "--state", "open", "--limit", "50", "--json", "number,title,url,isDraft,labels,statusCheckRollup"]),
   ) as unknown;
 
+/** Throws on anything but a clean found or not-found, so a failed check is never read as "not installed". */
+export type LockChecker = (repo: string) => Promise<boolean>;
+
+/** Injectable because Bun resolves `gh` against the PATH it started with, so a test cannot swap it. */
+export const fraguaLock = (bin: string): LockChecker => async (repo) => {
+  try {
+    await gh(["api", `repos/${repo}/contents/.fragua/lock`], bin);
+    return true;
+  } catch (error) {
+    if (error instanceof Error && /HTTP 404/.test(error.message)) return false;
+    throw error;
+  }
+};
+
+export const ghFraguaLock = fraguaLock("gh");
+
 export type IssueLister = PullLister;
 
 export const ghIssues: IssueLister = async (repo) =>

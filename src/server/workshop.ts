@@ -29,7 +29,7 @@ import type { Sheet } from "../model/sheet";
 import type { PlateFacts } from "../model/plates";
 import { projectName, type Village } from "../model/village";
 import { parseIssues, parseOrigin } from "../model/issues";
-import { gitOrigin, type IssueLister, type PullActions, type PullLister } from "./github";
+import { gitOrigin, type IssueLister, type LockChecker, type PullActions, type PullLister } from "./github";
 import { repoDir } from "./shell";
 import { fetchOpenIssues, type Fetcher } from "./linear";
 
@@ -40,6 +40,8 @@ export interface WorkshopPayload {
   notebook: { efforts: Source<Effort[]>; next: Source<NextTicket | undefined>; lastActivity?: LastActivity };
   tickets: TicketList;
   pulls: Source<Pull[]>;
+  /** Gates the Fragua button; false when the check was skipped or failed. */
+  fragua: boolean;
   repo?: string;
 }
 
@@ -56,11 +58,14 @@ export interface WorkshopOptions {
   fetcher?: Fetcher;
   listPulls?: PullLister;
   listIssues?: IssueLister;
+  lockChecker?: LockChecker;
   pullActions?: PullActions;
   gitRoot?(dir: string): Promise<string | undefined>;
   origin?(dir: string): Promise<string | undefined>;
   /** How long a Linear, `gh` or `git origin` answer is reused; the manual refresh skips it. */
   ttlMs?: number;
+  /** The lock rarely changes, so it is cached far longer than `ttlMs`. */
+  lockTtlMs?: number;
 }
 
 export type ActionResult = { ok: true } | { ok: false; status: 404 | 409 | 502 | 503; error: string };
@@ -113,11 +118,12 @@ export function createWorkshopService(options: WorkshopOptions) {
   const { workspace } = options;
   const fetcher: Fetcher = options.fetcher ?? ((url, init) => fetch(url, init));
   const ttl = options.ttlMs ?? 60_000;
+  const lockTtl = options.lockTtlMs ?? 10 * 60_000;
   const cache = new Map<string, { at: number; value: Source<unknown> }>();
 
-  async function cached<T>(key: string, refresh: boolean, load: () => Promise<T>): Promise<Source<T>> {
+  async function cached<T>(key: string, refresh: boolean, load: () => Promise<T>, maxAge = ttl): Promise<Source<T>> {
     const hit = cache.get(key);
-    if (!refresh && hit && Date.now() - hit.at < ttl) return hit.value as Source<T>;
+    if (!refresh && hit && Date.now() - hit.at < maxAge) return hit.value as Source<T>;
     let value: Source<T>;
     try {
       value = { status: "ok", items: await load() };
@@ -204,6 +210,7 @@ export function createWorkshopService(options: WorkshopOptions) {
           notebook: { efforts: efforts(snapshot, undefined), next: { status: "none" } },
           tickets: { items: [], unavailable: [] },
           pulls: { status: "none" },
+          fragua: false,
         };
       }
       const workshop = snapshot.village.workshops.find((w) => w.project === project);
@@ -239,6 +246,14 @@ export function createWorkshopService(options: WorkshopOptions) {
         return parsePulls(await options.listPulls(repo));
       });
 
+      // Skipped with no open PRs: without one there is no button to show, so the call would be spent for nothing.
+      let fragua = false;
+      if (typeof repo === "string" && pulls.status === "ok" && pulls.items.length > 0 && options.lockChecker) {
+        const check = options.lockChecker;
+        const lock = await cached(`lock:${repo}`, refresh, () => check(repo), lockTtl);
+        fragua = lock.status === "ok" && lock.items;
+      }
+
       return {
         project,
         name: workshop.name,
@@ -249,6 +264,7 @@ export function createWorkshopService(options: WorkshopOptions) {
         },
         tickets,
         pulls,
+        fragua,
         ...(typeof repo === "string" && { repo }),
       };
     },

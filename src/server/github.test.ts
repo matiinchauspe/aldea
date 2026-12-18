@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pullActions, parseCommitCount } from "./github";
+import { fraguaLock, pullActions, parseCommitCount } from "./github";
 
 test("reads the bare count gh prints, and nothing else", () => {
   expect(parseCommitCount("1234\n")).toBe(1234);
@@ -40,4 +40,15 @@ test("the label and the merge go to the PR of the named repo, and nothing else",
 test("a failing gh throws its first stderr line", async () => {
   const { bin } = fakeGh(1, "GraphQL: not allowed\nsecond line");
   await expect(pullActions(bin).merge("me/yunque", 7)).rejects.toThrow("GraphQL: not allowed");
+});
+
+test("the lock is read from the default branch's contents, found or not", async () => {
+  const found = fakeGh(0);
+  expect(await fraguaLock(found.bin)("me/yunque")).toBe(true);
+  expect(found.calls()).toEqual(["api repos/me/yunque/contents/.fragua/lock"]);
+  expect(await fraguaLock(fakeGh(1, "gh: Not Found (HTTP 404)").bin)("me/other")).toBe(false);
+});
+
+test("a lock check that fails for another reason throws instead of reading as not installed", async () => {
+  await expect(fraguaLock(fakeGh(1, "gh: Bad credentials (HTTP 401)").bin)("me/yunque")).rejects.toThrow("HTTP 401");
 });

@@ -177,11 +177,13 @@ function Baton({
 function PullRow({
   pull,
   project,
+  fragua,
   lang,
   onChanged,
 }: {
   pull: Pull;
   project: string;
+  fragua: boolean;
   lang: Lang;
   onChanged(): void;
 }) {
@@ -228,9 +230,11 @@ function PullRow({
         )}
       </div>
       <div className="wp-actions">
-        <button className="btn" disabled={busy || refusal(pull, "fragua") !== undefined} onClick={() => void run("fragua")}>
-          {t(lang, "sendToFragua")}
-        </button>
+        {fragua && (
+          <button className="btn" disabled={busy || refusal(pull, "fragua") !== undefined} onClick={() => void run("fragua")}>
+            {t(lang, "sendToFragua")}
+          </button>
+        )}
         {confirming ? (
           <>
             <button className="btn btn-gold" disabled={busy} onClick={() => void run("merge")}>
@@ -514,7 +518,7 @@ function Panel({
                 ) : (
                   <ul>
                     {pulls.map((pull) => (
-                      <PullRow key={pull.number} pull={pull} project={payload.project!} lang={lang} onChanged={onChanged} />
+                      <PullRow key={pull.number} pull={pull} project={payload.project!} fragua={payload.fragua} lang={lang} onChanged={onChanged} />
                     ))}
                   </ul>
                 )

@@ -151,6 +151,75 @@ describe("workshop panel data", () => {
     expect(calls).toBe(2);
   });
 
+  describe("Fragua's lock", () => {
+    const open = async () => [{ number: 1, url: "u", title: "t", statusCheckRollup: [] }];
+    const sheet = snapshot('[yunque]\nrepo = "me/yunque"\n');
+
+    test("a found lock marks the repo as having Fragua, a missing one does not", async () => {
+      const asked: string[] = [];
+      const lockChecker = async (repo: string) => {
+        asked.push(repo);
+        return repo === "me/yunque";
+      };
+      expect((await service({ listPulls: open, lockChecker }).workshop(sheet, "yunque", false))?.fragua).toBe(true);
+      const other = snapshot('[yunque]\nrepo = "me/other"\n');
+      expect((await service({ listPulls: open, lockChecker }).workshop(other, "yunque", false))?.fragua).toBe(false);
+      expect(asked).toEqual(["me/yunque", "me/other"]);
+    });
+
+    test("a check that fails reads as not installed rather than showing the button", async () => {
+      const lockChecker = async () => {
+        throw new Error("gh: HTTP 502");
+      };
+      expect((await service({ listPulls: open, lockChecker }).workshop(sheet, "yunque", false))?.fragua).toBe(false);
+    });
+
+    test("it is not asked for a repo with no open PRs", async () => {
+      let calls = 0;
+      const lockChecker = async () => {
+        calls++;
+        return true;
+      };
+      const payload = await service({ listPulls: async () => [], lockChecker }).workshop(sheet, "yunque", false);
+      expect(payload?.fragua).toBe(false);
+      expect(calls).toBe(0);
+    });
+
+    test("it is reused within its own ttl, longer than the PRs', and the refresh forces it", async () => {
+      let calls = 0;
+      let installed = false;
+      const svc = service({
+        listPulls: open,
+        ttlMs: 0,
+        lockChecker: async () => {
+          calls++;
+          return installed;
+        },
+      });
+      expect((await svc.workshop(sheet, "yunque", false))?.fragua).toBe(false);
+      installed = true;
+      expect((await svc.workshop(sheet, "yunque", false))?.fragua).toBe(false);
+      expect(calls).toBe(1);
+      expect((await svc.workshop(sheet, "yunque", true))?.fragua).toBe(true);
+      expect(calls).toBe(2);
+    });
+
+    test("it is asked again once its ttl has passed", async () => {
+      let calls = 0;
+      const svc = service({
+        listPulls: open,
+        lockTtlMs: 0,
+        lockChecker: async () => {
+          calls++;
+          return true;
+        },
+      });
+      await svc.workshop(sheet, "yunque", false);
+      await svc.workshop(sheet, "yunque", false);
+      expect(calls).toBe(2);
+    });
+  });
+
   test("serves a baton by its listed name only", () => {
     const svc = service({ workspace: workspace() });
     expect(svc.baton("handoff-yq.md")).toContain("yunque effort");
