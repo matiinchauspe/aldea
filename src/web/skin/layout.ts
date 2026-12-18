@@ -98,16 +98,24 @@ export function apprenticeSpots(village: Village): Map<string, { x: number; y: n
     const place = workshop ? workshop.project : `\0${apprentice.place}`;
     const index = byPlace.get(place) ?? 0;
     byPlace.set(place, index + 1);
-    const spot = workshop?.inForge
-      ? forgeStandingSpot(members.indexOf(workshop), members.length, index)
-      : workshop
-        ? standingSpot(workshop, index)
-        : apprentice.place === "square"
-          ? squareSpot(index)
-          : outskirtsSpot(village.outskirts, index);
+    const spot = workshop
+      ? workshopSpotAt(workshop, members, index)
+      : apprentice.place === "square"
+        ? squareSpot(index)
+        : outskirtsSpot(village.outskirts, index);
     spots.set(apprentice.id, spot);
   }
   return spots;
+}
+
+function workshopSpotAt(workshop: Workshop, members: Workshop[], index: number): { x: number; y: number } {
+  return workshop.inForge ? forgeStandingSpot(members.indexOf(workshop), members.length, index) : standingSpot(workshop, index);
+}
+
+/** The apprentice spots cover only occupied workshops; a PR jump to an empty one needs its own. */
+export function workshopSpot(village: Village, project: string): { x: number; y: number } | undefined {
+  const workshop = village.workshops.find((w) => w.project === project);
+  return workshop && workshopSpotAt(workshop, forgeMembers(village.workshops), 0);
 }
 
 export const SQUARE_HALF = 2.5;

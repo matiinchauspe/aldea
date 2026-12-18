@@ -18,7 +18,6 @@ import {
   nextTakeable,
   openTickets,
   parseArtifacts,
-  ticketCount,
   type ArtifactFile,
   type Ticket,
   type TicketList,
@@ -318,23 +317,12 @@ export function createWorkshopService(options: WorkshopOptions) {
             `artifacts:${artifactsFolder(entry, payload.project)}`,
             ...(payload.repo === undefined ? [] : [`github:${payload.repo}`]),
           ],
-          tickets: ticketCount(payload.tickets),
           board: payload.tickets.items.map((t) => t.afk === true),
           pulls:
             payload.pulls.status === "ok" ? payload.pulls.items.map(({ number, checks, draft }) => ({ number, checks, draft })) : [],
         };
       }
       return plates;
-    },
-
-    async totals(snapshot: Snapshot): Promise<{ pulls: number; tickets: number }> {
-      let pulls = 0;
-      let tickets = 0;
-      for (const plate of Object.values(await service.plates(snapshot))) {
-        pulls += plate.pulls.length;
-        tickets += plate.tickets ?? 0;
-      }
-      return { pulls, tickets };
     },
 
     baton(file: string): string | undefined {

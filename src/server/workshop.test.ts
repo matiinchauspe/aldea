@@ -88,12 +88,7 @@ describe("workshop panel data", () => {
     expect(files).toEqual(["handoff-stray.md"]);
   });
 
-  test("totals sum open tickets and open PRs over every workshop, an unavailable source counting zero", async () => {
-    const totals = await service({ workspace: workspace() }).totals(snapshot('[yunque]\nrepo = "o/y"\n'));
-    expect(totals).toEqual({ pulls: 0, tickets: 1 });
-  });
-
-  test("plates give each workshop its open-ticket count and its PRs with checks, from the same sources as the panel", async () => {
+  test("plates give each workshop its open tickets' board and its PRs with checks, from the same sources as the panel", async () => {
     const plates = await service({
       workspace: workspace(),
       listPulls: async () => [{ number: 9, url: "u", title: "t", statusCheckRollup: [] }],
@@ -101,17 +96,16 @@ describe("workshop panel data", () => {
     expect(plates).toEqual({
       yunque: {
         sources: ["artifacts:yunque", "github:me/yunque"],
-        tickets: 1,
         board: [false],
         pulls: [{ number: 9, checks: "none", draft: false }],
       },
     });
   });
 
-  test("a source that cannot answer leaves its part of the plate empty instead of zero", async () => {
+  test("a source that cannot answer leaves its part of the plate empty", async () => {
     const plates = await service({}).plates(snapshot('[yunque]\nrepo = "me/yunque"\n'));
     expect(plates).toEqual({
-      yunque: { sources: ["artifacts:yunque", "github:me/yunque"], tickets: undefined, board: [], pulls: [] },
+      yunque: { sources: ["artifacts:yunque", "github:me/yunque"], board: [], pulls: [] },
     });
   });
 
@@ -294,16 +288,14 @@ describe("ticket sources", () => {
     ]);
   });
 
-  test("plates and totals count every source's tickets, and a failed source counts none", async () => {
+  test("plates board every source's tickets, and a failed source boards none", async () => {
     const sheet = snapshot('[yunque]\nlinear = "A"\n');
     const both = service({ workspace: workspace(), linearKey: "k", fetcher: linear });
     expect(await both.plates(sheet)).toEqual({
-      yunque: { sources: ["linear:A", "artifacts:yunque"], tickets: 2, board: [false, false], pulls: [] },
+      yunque: { sources: ["linear:A", "artifacts:yunque"], board: [false, false], pulls: [] },
     });
-    expect(await both.totals(sheet)).toEqual({ pulls: 0, tickets: 2 });
     const linearDown = service({ workspace: workspace(), fetcher: linear });
-    expect((await linearDown.plates(sheet)).yunque?.tickets).toBe(1);
-    expect(await linearDown.totals(sheet)).toEqual({ pulls: 0, tickets: 1 });
+    expect((await linearDown.plates(sheet)).yunque?.board).toEqual([false]);
   });
 });
 
@@ -588,7 +580,7 @@ describe("the GitHub source", () => {
     gitRepo(join(root, "repos", "aldea"), "https://github.com/me/aldea.git");
     const { asked: _, ...gh } = listers();
     const plates = await service({ workspace: root, ...gh }).plates(snapshot("[aldea]\n"));
-    expect(plates.aldea).toMatchObject({ sources: ["artifacts:aldea", "github:me/aldea"], tickets: 1 });
+    expect(plates.aldea).toMatchObject({ sources: ["artifacts:aldea", "github:me/aldea"], board: [false] });
   });
 
   describe("a worktree of the wrapper", () => {

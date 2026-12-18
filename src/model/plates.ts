@@ -1,13 +1,12 @@
+import { cycleNext } from "./cycle";
 import { isReady, type ChecksState } from "./pulls";
 import type { SessionState } from "./sessionstate";
 import { contextBarOf, kilo, stateOf } from "./states";
-import { projectName, type Apprentice, type Village } from "./village";
+import { projectName, type Apprentice, type Village, type Workshop } from "./village";
 
-/** Undefined `tickets` means the sources could not say. */
 export interface PlateFacts {
   /** As `linear:<TEAM>` or `artifacts:<folder>`. */
   sources?: string[];
-  tickets?: number;
   /** One entry per open ticket, true where it is AFK. */
   board?: boolean[];
   pulls: { number: number; checks: ChecksState; draft: boolean }[];
@@ -29,6 +28,27 @@ export function badgesOf(facts: PlateFacts | undefined, waiting: number): Badge[
   if (ready > 0) badges.push({ text: `${ready > 1 ? `${ready} ` : ""}PR ✓`, tone: "ready" });
   if (failing > 0) badges.push({ text: `${failing > 1 ? `${failing} ` : ""}PR ✕`, tone: "fail" });
   return badges;
+}
+
+export type PullKind = "ready" | "failing";
+
+const isKind = (pull: PlateFacts["pulls"][number], kind: PullKind) => (kind === "ready" ? isReady(pull) : pull.checks === "fail");
+
+export function pullCount(plates: Readonly<Record<string, PlateFacts>> | undefined, kind: PullKind): number {
+  return Object.values(plates ?? {}).reduce((sum, facts) => sum + facts.pulls.filter((pull) => isKind(pull, kind)).length, 0);
+}
+
+export function nextWorkshopWith(
+  village: Pick<Village, "workshops">,
+  plates: Readonly<Record<string, PlateFacts>> | undefined,
+  kind: PullKind,
+  current?: string,
+): Workshop | undefined {
+  return cycleNext(
+    village.workshops.filter((w) => plates?.[w.project]?.pulls.some((pull) => isKind(pull, kind))),
+    (w) => w.project,
+    current,
+  );
 }
 
 export interface Tag {

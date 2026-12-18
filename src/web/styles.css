@@ -65,14 +65,10 @@ button { font-family: inherit; }
   white-space: nowrap;
 }
 .chip b { color: var(--text); font-size: 14px; font-variant-numeric: tabular-nums; }
-.chip .dot { width: 8px; height: 8px; border-radius: 50%; background: #6b5a4a; }
-.chip-alert[data-active="true"] { border-color: #7a2f27; background: #3a1d18; color: #f0b7ae; }
-.chip-alert[data-active="true"] .dot { background: var(--red); animation: pulse 1.2s infinite; }
-@keyframes pulse {
-  0% { box-shadow: 0 0 0 0 #e2574caa; }
-  70% { box-shadow: 0 0 0 7px #e2574c00; }
-  100% { box-shadow: 0 0 0 0 #e2574c00; }
-}
+button.chip { font: inherit; font-size: 13px; cursor: pointer; }
+button.chip:hover:not(:disabled) { border-color: var(--gold); }
+button.chip:disabled { cursor: default; opacity: 0.55; }
+.chip-fail { border-color: #7a2f27; background: #3a1d18; color: #f0b7ae; }
 .spacer { flex: 1; }
 .clock { font-size: 12.5px; }
 .orb { width: 14px; height: 14px; border-radius: 50%; flex: none; }
@@ -140,7 +136,7 @@ kbd { font: 10.5px ui-monospace, monospace; padding: 1px 5px; border-radius: 4px
   .top { gap: 8px; }
   .top kbd { display: none; }
   /* The glyphs give way first, so no count or label is cut off at 1440 wide. */
-  .chips .chip > span[aria-hidden="true"]:not(.dot) { display: none; }
+  .chips .chip > span[aria-hidden="true"] { display: none; }
   /* Then the brand's name, so every chip still reads whole at 1440 wide; the page title keeps the name. */
   .brand-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
@@ -463,10 +459,5 @@ kbd { font: 10.5px ui-monospace, monospace; padding: 1px 5px; border-radius: 4px
 .wp-ticket .wp-unavailable { grid-column: 1 / -1; }
 .wp-ticket-agent { display: flex; align-items: center; gap: 6px; }
 .wp-section > .wp-unavailable + .wp-unavailable, .wp-section > .wp-unavailable + ul { margin-top: 6px; }
-@media (prefers-reduced-motion: reduce) {
-  .chip-alert[data-active="true"] .dot { animation: none; }
-}
-/* Any running animation keeps frames in flight, and a typed key's echo then queues behind them. */
-.app:has(:is(input, textarea, select, [contenteditable]):focus) .chip-alert[data-active="true"] .dot { animation: none; }
 .clock[data-dev="true"] { border-color: #7a5bd6; }
 .dev-tag { background: #3b2a6b; color: #d6c8ff; border-radius: 4px; padding: 1px 6px; font: 650 10.5px ui-monospace, monospace; letter-spacing: 0.6px; }

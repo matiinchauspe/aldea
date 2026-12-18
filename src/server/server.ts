@@ -87,7 +87,7 @@ export function startServer(options: ServerOptions) {
     options.retryMs,
   );
 
-  const server = Bun.serve<TerminalSocket, "/" | "/api/terminals" | "/api/terminals/elsewhere" | "/api/terminal" | "/api/apprentice" | "/api/shell" | "/api/village" | "/api/workshop" | "/api/totals" | "/api/plates" | "/api/baton" | "/api/pull">({
+  const server = Bun.serve<TerminalSocket, "/" | "/api/terminals" | "/api/terminals/elsewhere" | "/api/terminal" | "/api/apprentice" | "/api/shell" | "/api/village" | "/api/workshop" | "/api/plates" | "/api/baton" | "/api/pull">({
     hostname: "127.0.0.1",
     port: options.port,
     development: options.development,
@@ -175,12 +175,6 @@ export function startServer(options: ServerOptions) {
         const params = new URL(request.url).searchParams;
         const payload = await workshops.workshop(snapshot, params.get("project") ?? undefined, params.has("refresh"));
         return payload ? Response.json(payload) : new Response("No such workshop", { status: 404 });
-      },
-      "/api/totals": async (request) => {
-        if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });
-        const snapshot = world.snapshot();
-        if (!snapshot) return new Response("Tenaza is down", { status: 503 });
-        return Response.json(await workshops.totals(snapshot));
       },
       "/api/plates": async (request) => {
         if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });

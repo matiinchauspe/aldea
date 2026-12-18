@@ -1,6 +1,7 @@
 import { useEffect, useReducer, useRef, useState, type CSSProperties } from "react";
 import { BRAND, loadLang, saveLang, t, type Key, type Lang } from "../i18n";
 import { loadMuted, saveMuted } from "../model/alerts";
+import { pullCount } from "../model/plates";
 import { contextBarOf, countStates, stateOf } from "../model/states";
 import type { Apprentice } from "../model/village";
 import { useAlerts } from "./alerts/useAlerts";
@@ -28,8 +29,7 @@ import { TerminalPanel } from "./terminal/TerminalPanel";
 import { useTerminalPanel } from "./terminal/useTerminalPanel";
 import { usePlates } from "./usePlates";
 import { escapeStep } from "./escape";
-import { selectionOf, waitingTarget } from "./waiting";
-import { useTotals } from "./useTotals";
+import { cycleTarget, selectionOf, type Counter } from "./cycle";
 import { useVillage } from "./useVillage";
 
 /** Stalled is a matter of silence, which no board frame announces, so the bar re-reads the clock. */
@@ -60,7 +60,7 @@ export function App() {
   const rail = useRailWidth();
   const [selection, setSelection] = useState<Selection | undefined>();
   const [now, setNow] = useState(() => Date.now());
-  const [focus, setFocus] = useState<{ id: string; seq: number } | undefined>();
+  const [focus, setFocus] = useState<{ id: string; seq: number } | { project: string; seq: number } | undefined>();
   const [roofsOff, setRoofsOff] = useState(false);
   const [devHour, dev] = useReducer(devHourReducer, undefined, () => parseTime(window.location.search));
   const [scrubOpen, setScrubOpen] = useState(false);
@@ -76,7 +76,6 @@ export function App() {
   };
 
   const village = state.status === "up" ? state.village : undefined;
-  const totals = useTotals(state.status === "up");
   const plates = usePlates(state.status === "up");
   const sky = skyView(devHour, new Date(now));
   const { phase } = sky;
@@ -100,13 +99,19 @@ export function App() {
     void terminal.select(apprentice);
     setFocus({ id: apprentice.id, seq: (focus?.seq ?? 0) + 1 });
   };
-  const jump = useRef(() => {});
-  jump.current = () => {
+  const jump = useRef((_counter: Counter) => {});
+  jump.current = (counter) => {
     if (!village) return;
     const clock = Date.now();
     setNow(clock);
-    const next = waitingTarget(village, new Date(clock), focus?.id);
-    if (next) openApprentice(next.apprentice);
+    const agents = counter === "waiting" || counter === "working";
+    const target = cycleTarget(counter, village, plates, new Date(clock), agents ? (focus && "id" in focus ? focus.id : undefined) : selection?.project);
+    if (target?.kind === "agent") openApprentice(target.apprentice);
+    if (target?.kind === "workshop") {
+      terminal.close();
+      setSelection(target.selection);
+      setFocus({ project: target.selection.project!, seq: (focus?.seq ?? 0) + 1 });
+    }
   };
   const escape = useRef(() => {});
   escape.current = () => {
@@ -128,7 +133,7 @@ export function App() {
       trainKey.current(event);
       if (event.key === "t" || event.key === "T") step.current();
       if (event.key === "d" || event.key === "D") setScrubOpen((open) => !open);
-      if (event.key === "n" || event.key === "N") jump.current();
+      if (event.key === "n" || event.key === "N") jump.current("waiting");
       if (event.key === "r" || event.key === "R") setRoofsOff((off) => !off);
       if (event.key === "Escape") escape.current();
     };
@@ -140,6 +145,9 @@ export function App() {
     selection?.project === undefined ? t(lang, "outskirtsPanel") : (selected?.name ?? selection.project);
 
   const waiting = counts?.waiting ?? 0;
+  const working = counts?.working ?? 0;
+  const ready = pullCount(plates, "ready");
+  const failing = pullCount(plates, "failing");
   const panelOpen = selection !== undefined && village !== undefined && (selection.project === undefined || selected !== undefined);
   const railOpen = village !== undefined && (panelOpen || terminal.open !== undefined);
   const closeRail = () => {
@@ -159,48 +167,30 @@ export function App() {
         </span>
         {village && (
           <div className="chips">
-            <span className="chip">
+            <button className="chip" disabled={working === 0} onClick={() => jump.current("working")}>
               <span aria-hidden="true">🔨</span>
-              <b>{counts?.working}</b>
+              <b>{working}</b>
               {t(lang, "working")}
-            </span>
-            <span className="chip chip-alert" data-active={waiting > 0}>
-              <span className="dot" aria-hidden="true" />
-              <b>{waiting}</b>
-              {t(lang, "waitingOnYou")}
-            </span>
-            {totals && (
-              <>
-                <span className="chip">
-                  <span aria-hidden="true">⇄</span>
-                  <b>{totals.pulls}</b>
-                  {t(lang, "prs")}
-                </span>
-                <span className="chip">
-                  <span aria-hidden="true">▤</span>
-                  <b>{totals.tickets}</b>
-                  {t(lang, "ticketsCount")}
-                </span>
-              </>
+            </button>
+            <button className="chip" disabled={ready === 0} onClick={() => jump.current("ready")}>
+              <span aria-hidden="true">⇄</span>
+              <b>{ready}</b>
+              {t(lang, "readyPrs")}
+            </button>
+            {failing > 0 && (
+              <button className="chip chip-fail" onClick={() => jump.current("failing")}>
+                <span aria-hidden="true">✕</span>
+                <b>{failing}</b>
+                {t(lang, "failing")}
+              </button>
             )}
-            <span className="chip">
-              <span aria-hidden="true">⌂</span>
-              <b>{village.workshops.length}</b>
-              {t(lang, "workshops")}
-            </span>
-            <span className="chip">
-              <span aria-hidden="true">☺</span>
-              <b>{village.apprentices.length}</b>
-              {t(lang, "apprentices")}
-            </span>
           </div>
         )}
         <span className="spacer" />
-        <span className="chip clock" data-phase={phase} data-dev={sky.dev}>
+        <span className="chip clock" data-phase={phase} data-dev={sky.dev} title={t(lang, PHASE_KEY[phase])}>
           <span className={`orb orb-${ORB[phase]}`} aria-hidden="true" />
           {sky.dev && <span className="dev-tag">{t(lang, "devTag")}</span>}
           <b>{sky.time}</b>
-          {t(lang, PHASE_KEY[phase])}
         </span>
         {village && (
           <button className="tool-button" title={t(lang, "outskirtsPanel")} onClick={() => setSelection({})}>
@@ -221,7 +211,7 @@ export function App() {
           ))}
         </div>
         {village && (
-          <button className="primary" disabled={waiting === 0} onClick={() => jump.current()}>
+          <button className="primary" disabled={waiting === 0} onClick={() => jump.current("waiting")}>
             {t(lang, "nextWaiting")}
             <span className="count">{waiting}</span>
             <kbd>N</kbd>

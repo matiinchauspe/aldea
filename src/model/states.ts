@@ -1,3 +1,4 @@
+import { cycleNext } from "./cycle";
 import { computeContextTrack, type ContextTrack } from "./contextbar";
 import { sessionState, type SessionState } from "./sessionstate";
 import type { Apprentice, Village } from "./village";
@@ -22,13 +23,12 @@ export function countStates(village: Village, now: Date): Counts {
   return counts;
 }
 
-/** A `current` that stopped waiting still has a place in the id order. */
-export function nextWaiting(village: Village, now: Date, current?: string): Apprentice | undefined {
-  const waiting = village.apprentices
-    .filter((a) => stateOf(a, village, now) === "waiting")
-    .sort((a, b) => a.id.localeCompare(b.id));
-  if (waiting.length === 0) return undefined;
-  return waiting.find((a) => current === undefined || a.id.localeCompare(current) > 0) ?? waiting[0];
+export function nextInState(village: Village, now: Date, state: "waiting" | "working", current?: string): Apprentice | undefined {
+  return cycleNext(
+    village.apprentices.filter((a) => stateOf(a, village, now) === state),
+    (a) => a.id,
+    current,
+  );
 }
 
 export interface ContextBar {

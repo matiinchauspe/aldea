@@ -5,7 +5,7 @@ import { clampCamera, fitCamera, framed, minZoom, openingCamera, panBy, zoomAt, 
 import { hourOf, lanternsLit, skyAt } from "./daylight";
 import { CloudLayer } from "./clouds";
 import { GroundBake } from "./ground";
-import { apprenticeSpots, footprintOf, grownRadius, islandBounds, islandRadius, rimPoint } from "./layout";
+import { apprenticeSpots, footprintOf, grownRadius, islandBounds, islandRadius, rimPoint, workshopSpot } from "./layout";
 import { colorOf } from "./buildings";
 import { TRIBELESS } from "./colors";
 import { iso, type Pt } from "./iso";
@@ -76,8 +76,8 @@ interface Props {
   selectedApprentice?: string;
   onSelectWorkshop?(workshop: Workshop | undefined): void;
   onSelectOutskirts?(): void;
-  /** `seq` changes on every jump, so asking for the same apprentice twice still re-centres. */
-  focus?: { id: string; seq: number };
+  /** `seq` changes on every jump, so asking for the same target twice still re-centres. */
+  focus?: { id: string; seq: number } | { project: string; seq: number };
 }
 
 interface Live {
@@ -459,7 +459,8 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
   useEffect(() => {
     const state = live.current;
     const canvas = ref.current;
-    const spot = focus && (state.spots.get(focus.id) ?? apprenticeSpots(state.village).get(focus.id));
+    const spot =
+      focus && ("project" in focus ? workshopSpot(state.village, focus.project) : (state.spots.get(focus.id) ?? apprenticeSpots(state.village).get(focus.id)));
     if (!spot || !state.camera || !canvas) return;
     flyTo(iso(spot.x, spot.y), { cover: coverOf(canvas, true) });
   }, [focus]);
