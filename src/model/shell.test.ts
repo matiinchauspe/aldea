@@ -8,25 +8,25 @@ const facts = (over: Partial<ShellFacts>): ShellFacts => ({ sessionRoots: [], is
 describe("shellDir", () => {
   test("the sheet's path wins over a live session's repo and the workspace convention", () => {
     const all = facts({ path: "/code/aldea", sessionRoots: ["/work/aldea"], workspace: "/ws", isDir: dirs("/code/aldea", "/work/aldea", "/ws/repos/aldea") });
-    expect(shellDir("aldea", all)).toEqual({ cwd: "/code/aldea" });
+    expect(shellDir("aldea", all)).toEqual({ cwd: "/code/aldea", from: "path" });
   });
 
   test("a live session's repo wins over the workspace convention", () => {
     const all = facts({ sessionRoots: ["/work/aldea"], workspace: "/ws", isDir: dirs("/work/aldea", "/ws/repos/aldea") });
-    expect(shellDir("aldea", all)).toEqual({ cwd: "/work/aldea" });
+    expect(shellDir("aldea", all)).toEqual({ cwd: "/work/aldea", from: "session" });
   });
 
   test("with nothing above it, the workspace convention answers", () => {
-    expect(shellDir("aldea", facts({ workspace: "/ws", isDir: dirs("/ws/repos/aldea") }))).toEqual({ cwd: "/ws/repos/aldea" });
+    expect(shellDir("aldea", facts({ workspace: "/ws", isDir: dirs("/ws/repos/aldea") }))).toEqual({ cwd: "/ws/repos/aldea", from: "convention" });
   });
 
   test("yunque is the workspace itself", () => {
-    expect(shellDir("yunque", facts({ workspace: "/ws", isDir: dirs("/ws", "/ws/repos/yunque") }))).toEqual({ cwd: "/ws" });
+    expect(shellDir("yunque", facts({ workspace: "/ws", isDir: dirs("/ws", "/ws/repos/yunque") }))).toEqual({ cwd: "/ws", from: "convention" });
   });
 
   test("a rung naming a directory that does not exist does not answer", () => {
     const all = facts({ path: "/gone", sessionRoots: [undefined, "/also-gone", "/work/aldea"], workspace: "/ws", isDir: dirs("/work/aldea", "/ws/repos/aldea") });
-    expect(shellDir("aldea", all)).toEqual({ cwd: "/work/aldea" });
+    expect(shellDir("aldea", all)).toEqual({ cwd: "/work/aldea", from: "session" });
     expect(shellDir("aldea", facts({ path: "/gone", workspace: "/ws", isDir: dirs() }))).toEqual({ reason: "no-repo" });
   });
 

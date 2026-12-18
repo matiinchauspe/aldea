@@ -289,10 +289,10 @@ describe("workshop plates and place captions", () => {
   }
 
   for (const zoom of [0.35, 0.78]) {
-    test(`at zoom ${zoom} a plate prints no source and no tribe, and a calm workshop shows its name alone`, () => {
-      const plates: Plates = { yunque: { sources: ["linear:RES", "artifacts:yunque"], pulls: [] }, tenaza: { pulls: [] } };
+    test(`at zoom ${zoom} a plate prints no tribe, and a calm workshop shows its name alone`, () => {
+      const plates: Plates = { yunque: { pulls: [] }, tenaza: { pulls: [] } };
       const drawn = texts(draw(zoom, 12, village, plates).ops);
-      expect(drawn.some((t) => /linear:RES|artifacts|\.yun|\/Users|tribe of/.test(t))).toBe(false);
+      expect(drawn.some((t) => /tribe of/.test(t))).toBe(false);
       expect(drawn).toContain("yunque");
     });
   }

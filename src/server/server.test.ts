@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Board } from "../model/board";
 import { board } from "../model/fixtures";
+import type { ShellDir } from "../model/shell";
 import { startServer, type ServerOptions, type VillageMessage } from "./server";
 import { fileCommitCount } from "./github";
 import { frameData, takeFrames } from "./tenaza";
@@ -542,7 +543,7 @@ describe("a workshop's shell", () => {
     const ready = async () => void (await nextMessage(await fetch(`${base}/api/village`)));
     const where = async (project: string, headers: Record<string, string> = {}) => {
       const response = await fetch(`${base}/api/shell?project=${encodeURIComponent(project)}`, { headers });
-      return { status: response.status, body: response.ok ? ((await response.json()) as { cwd?: string; reason?: string }) : undefined };
+      return { status: response.status, body: response.ok ? ((await response.json()) as ShellDir) : undefined };
     };
     const open = (project: string, headers: Record<string, string> = {}) =>
       fetch(`${base}/api/shell`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify({ project }) });
@@ -566,12 +567,24 @@ describe("a workshop's shell", () => {
       `[aldea]\npath = "${sheetPath}"\n`,
     );
     await ready();
-    expect((await where("aldea")).body).toEqual({ cwd: sheetPath });
-    expect((await where(repo)).body).toEqual({ cwd: realpathSync(repo) });
-    expect((await where("tenaza")).body).toEqual({ cwd: join(workspace, "repos", "tenaza") });
-    expect((await where("yunque")).body).toEqual({ cwd: workspace });
+    expect((await where("aldea")).body).toEqual({ cwd: sheetPath, from: "path" });
+    expect((await where(repo)).body).toEqual({ cwd: realpathSync(repo), from: "session" });
+    expect((await where("tenaza")).body).toEqual({ cwd: join(workspace, "repos", "tenaza"), from: "convention" });
+    expect((await where("yunque")).body).toEqual({ cwd: workspace, from: "convention" });
     expect((await where("fragua")).body).toEqual({ reason: "no-repo" });
     expect((await where("nowhere")).status).toBe(404);
+  });
+
+  test("a git failure resolving the directory answers 502, never a crash or a no-repo", async () => {
+    const repo = mkdtempSync(join(tmpdir(), "aldea-repo-"));
+    cleanup.push(() => rmSync(repo, { recursive: true, force: true }));
+    Bun.spawnSync(["git", "init", "-q", repo]);
+    appendFileSync(join(repo, ".git", "config"), "[[[broken\n");
+    const { opened, ready, where, open } = withShells([{ id: "r", project: repo }]);
+    await ready();
+    expect((await where(repo)).status).toBe(502);
+    expect((await open(repo)).status).toBe(502);
+    expect(opened).toEqual([]);
   });
 
   test("opens the shell by its name in the resolved directory, reusing a window already open", async () => {

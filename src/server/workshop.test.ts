@@ -95,7 +95,6 @@ describe("workshop panel data", () => {
     }).plates(snapshot('[yunque]\nrepo = "me/yunque"\n'));
     expect(plates).toEqual({
       yunque: {
-        sources: ["artifacts:yunque", "github:me/yunque"],
         board: [false],
         pulls: [{ number: 9, checks: "none", draft: false }],
       },
@@ -105,7 +104,7 @@ describe("workshop panel data", () => {
   test("a source that cannot answer leaves its part of the plate empty", async () => {
     const plates = await service({}).plates(snapshot('[yunque]\nrepo = "me/yunque"\n'));
     expect(plates).toEqual({
-      yunque: { sources: ["artifacts:yunque", "github:me/yunque"], board: [], pulls: [] },
+      yunque: { board: [], pulls: [] },
     });
   });
 
@@ -324,7 +323,7 @@ describe("ticket sources", () => {
     const sheet = snapshot('[yunque]\nlinear = "A"\n');
     const both = service({ workspace: workspace(), linearKey: "k", fetcher: linear });
     expect(await both.plates(sheet)).toEqual({
-      yunque: { sources: ["linear:A", "artifacts:yunque"], board: [false, false], pulls: [] },
+      yunque: { board: [false, false], pulls: [] },
     });
     const linearDown = service({ workspace: workspace(), fetcher: linear });
     expect((await linearDown.plates(sheet)).yunque?.board).toEqual([false]);
@@ -642,12 +641,12 @@ describe("the GitHub source", () => {
     expect(payload?.tickets.unavailable).toEqual([{ source: "github", reason: "gh: not logged in" }]);
   });
 
-  test("plates count the issues and name the deduced repo among the sources", async () => {
+  test("plates count the deduced repo's issues", async () => {
     const root = workspace();
     gitRepo(join(root, "repos", "aldea"), "https://github.com/me/aldea.git");
     const { asked: _, ...gh } = listers();
     const plates = await service({ workspace: root, ...gh }).plates(snapshot("[aldea]\n"));
-    expect(plates.aldea).toMatchObject({ sources: ["artifacts:aldea", "github:me/aldea"], board: [false] });
+    expect(plates.aldea).toMatchObject({ board: [false] });
   });
 
   describe("a worktree of the wrapper", () => {
@@ -724,11 +723,31 @@ describe("the GitHub source", () => {
       expect(asked.sort()).toEqual(["issues me/wrapper", "pulls me/wrapper"]);
     });
 
-    test("a plate names its sources by folder, never by an absolute path", async () => {
+    test("gets no deduced GitHub when its folder name matches a sheet key", async () => {
       const { root, folder } = wrapperWithWorktree();
-      const plates = await service({ workspace: root }).plates(snapshot("", session(folder)));
-      expect(plates[folder]?.sources).toEqual(["artifacts:estudio-legal"]);
-      expect(JSON.stringify(plates).replaceAll(folder, "")).not.toContain("/Users");
+      const { asked, ...gh } = listers();
+      const payload = await service({ workspace: root, ...gh }).workshop(
+        snapshot("[estudio-legal]\n", session(folder)),
+        "estudio-legal",
+        false,
+      );
+      expect(asked).toEqual([]);
+      expect(payload?.repo).toBeUndefined();
+      expect(payload?.pulls).toEqual({ status: "none" });
+    });
+
+    test("asks the workspace's common dir once across calls, and each dir's once", async () => {
+      const { root, folder } = wrapperWithWorktree();
+      const spawned: string[] = [];
+      const svc = service({
+        workspace: root,
+        origin: async () => "git@github.com:me/wrapper.git",
+        commonDir: async (dir) => (spawned.push(dir), join(root, ".git")),
+      });
+      const snap = snapshot("", session(folder));
+      await Promise.all([svc.repo(snap, folder), svc.repo(snap, folder)]);
+      await svc.repo(snap, folder);
+      expect(spawned.sort()).toEqual([folder, root].sort());
     });
   });
 

@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fraguaLock, gitCommonDir, gitOrigin, pullActions, parseCommitCount } from "./github";
+import { fraguaLock, gitCommonDir, gitOrigin, gitRoot, pullActions, parseCommitCount } from "./github";
 
 test("reads the bare count gh prints, and nothing else", () => {
   expect(parseCommitCount("1234\n")).toBe(1234);
@@ -87,5 +87,23 @@ describe("reading a checkout", () => {
     const plain = mkdtempSync(join(tmpdir(), "aldea-plain-"));
     dirs.push(plain);
     expect(await gitCommonDir(plain)).toBeUndefined();
+  });
+
+  test("a common dir is absolute, asked from the repo or from deep inside it", async () => {
+    const dir = checkout();
+    mkdirSync(join(dir, "src", "deep"), { recursive: true });
+    expect(await gitCommonDir(dir)).toBe(join(dir, ".git"));
+    expect(await gitCommonDir(join(dir, "src", "deep"))).toBe(join(dir, ".git"));
+  });
+
+  test("a root is the checkout's top, none outside a repo, and a git failure throws", async () => {
+    const dir = checkout();
+    mkdirSync(join(dir, "src"));
+    expect(await gitRoot(join(dir, "src"))).toBe(dir);
+    const plain = mkdtempSync(join(tmpdir(), "aldea-plain-"));
+    dirs.push(plain);
+    expect(await gitRoot(plain)).toBeUndefined();
+    appendFileSync(join(dir, ".git", "config"), "[[[broken\n");
+    await expect(gitRoot(dir)).rejects.toThrow("bad config");
   });
 });

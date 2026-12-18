@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Board } from "../model/board";
+import { grew, tiersOf } from "../web/skin/levelup";
 import { createWorld, type VillageMessage, type WorldOptions } from "./world";
 
 const stops: (() => void)[] = [];
@@ -47,12 +48,32 @@ describe("the commit counts", () => {
     expect(asked.sort()).toEqual(["me/alpha", "me/beta"]);
   });
 
-  test("are fetched at once when the set of resolved repos changes", async () => {
+  test("a repo that joins the set is fetched at once, and the ones already counted are not", async () => {
     let beta = "me/beta";
     const { world: w, asked } = await world(async (_snapshot, project) => (project === "beta" ? beta : `me/${project}`));
     beta = "me/gamma";
     await w.recount();
-    expect(asked.sort()).toEqual(["me/alpha", "me/gamma"]);
+    expect(asked).toEqual(["me/gamma"]);
+  });
+
+  test("a recount asked for while one runs runs once more after it", async () => {
+    const gates: (() => void)[] = [];
+    let held = false;
+    let resolves = 0;
+    const { world: w } = await world(async (_snapshot, project) => {
+      resolves++;
+      if (held) await new Promise<void>((open) => gates.push(open));
+      return `me/${project}`;
+    });
+    resolves = 0;
+    held = true;
+    const first = w.recount();
+    const second = w.recount();
+    const third = w.recount();
+    held = false;
+    for (const open of gates) open();
+    await Promise.all([first, second, third]);
+    expect(resolves).toBe(4);
   });
 
   test("a poll that resolves the same repos in another order does not rebuild", async () => {
@@ -80,5 +101,18 @@ describe("a workshop's resolved repo", () => {
     answer = async () => undefined;
     await w.recount();
     expect(tier("alpha")).toBe("cabin");
+  });
+
+  test("a Tenaza outage keeps every repo, so reconnecting changes no building", async () => {
+    const { world: w, asked, advance } = await world(async (_snapshot, project) => `me/${project}`, { commitTtlMs: 1000 });
+    const before = w.snapshot()!.village.workshops;
+    w.setDown();
+    advance(1000);
+    await w.recount();
+    expect(asked.sort()).toEqual(["me/alpha", "me/beta"]);
+    w.setBoard(board);
+    const after = w.snapshot()!.village.workshops;
+    expect(tiersOf(after)).toEqual(tiersOf(before));
+    expect(grew(tiersOf(before), after)).toEqual([]);
   });
 });
