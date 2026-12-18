@@ -15,6 +15,7 @@ export interface BoardSession {
   endedAt?: string;
   lastEventTs?: string;
   contextTokens?: number;
+  startedAt?: string;
   turnWait?: { since: string };
   nativeWait?: { since: string };
   /** Set by any tool's `PostToolUse`, so it sees Read and Edit, which `lastSignal` never does. */
@@ -81,6 +82,7 @@ export function parseBoard(value: unknown): Board | undefined {
       endedAt: typeof s.endedAt === "string" ? s.endedAt : undefined,
       lastEventTs: typeof s.lastEventTs === "string" ? s.lastEventTs : undefined,
       contextTokens: typeof s.contextTokens === "number" ? s.contextTokens : undefined,
+      startedAt: typeof s.startedAt === "string" ? s.startedAt : undefined,
       turnWait: wait(s.turnWait),
       nativeWait: wait(s.nativeWait),
       lastTool: parseLastTool(s.lastTool),

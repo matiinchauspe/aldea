@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { AA, contrast, over } from "./contrast";
-import { PLAQUE_INK } from "./forge";
-import { LABEL_PAIRS } from "./plates";
+import { LABEL_PAIRS, PLAQUE_INK } from "./plates";
 import { SIGN_INK } from "./scene";
 
 describe("every label meets WCAG AA", () => {

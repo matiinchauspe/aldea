@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
   lastActivity,
@@ -10,6 +10,7 @@ import {
   type LastActivity,
   type NextTicket,
 } from "../model/notebook";
+import { harnessFolder } from "../model/shell";
 import { batonFiles, handoffsDir } from "./handoffs";
 import { FRAGUA_LABEL, parsePulls, refusal, type Pull, type PullAction } from "../model/pulls";
 import type { Source } from "../model/source";
@@ -18,7 +19,6 @@ import {
   nextTakeable,
   openTickets,
   parseArtifacts,
-  ticketCount,
   type ArtifactFile,
   type Ticket,
   type TicketList,
@@ -27,9 +27,10 @@ import {
 import type { Board } from "../model/board";
 import type { Sheet } from "../model/sheet";
 import type { PlateFacts } from "../model/plates";
-import type { Village } from "../model/village";
+import type { WorkshopSources } from "../model/urgency";
+import { projectName, type Village } from "../model/village";
 import { parseIssues, parseOrigin } from "../model/issues";
-import { gitOrigin, type IssueLister, type PullActions, type PullLister } from "./github";
+import { gitCommonDir, gitOrigin, type IssueLister, type LockChecker, type PullActions, type PullLister } from "./github";
 import { repoDir } from "./shell";
 import { fetchOpenIssues, type Fetcher } from "./linear";
 
@@ -40,7 +41,10 @@ export interface WorkshopPayload {
   notebook: { efforts: Source<Effort[]>; next: Source<NextTicket | undefined>; lastActivity?: LastActivity };
   tickets: TicketList;
   pulls: Source<Pull[]>;
+  /** Gates the Fragua button; false when the check was skipped, or failed with no earlier answer. */
+  fragua: boolean;
   repo?: string;
+  sources?: WorkshopSources;
 }
 
 export interface Snapshot {
@@ -56,11 +60,15 @@ export interface WorkshopOptions {
   fetcher?: Fetcher;
   listPulls?: PullLister;
   listIssues?: IssueLister;
+  lockChecker?: LockChecker;
   pullActions?: PullActions;
   gitRoot?(dir: string): Promise<string | undefined>;
   origin?(dir: string): Promise<string | undefined>;
-  /** How long a Linear, `gh` or `git origin` answer is reused; the manual refresh skips it. */
+  commonDir?(dir: string): Promise<string | undefined>;
+  /** How long a Linear, `gh` or `git origin` answer is reused, and a failed lock check; the manual refresh skips it. */
   ttlMs?: number;
+  /** The lock rarely changes, so a found or missing lock is cached far longer than `ttlMs`. */
+  lockTtlMs?: number;
 }
 
 export type ActionResult = { ok: true } | { ok: false; status: 404 | 409 | 502 | 503; error: string };
@@ -108,20 +116,30 @@ function unite(parts: { source: TicketSource; list: Source<Ticket[]> }[]): Ticke
 
 export function createWorkshopService(options: WorkshopOptions) {
   const { workspace } = options;
+
+  /** An unlabelled session's project is its git root path, which must never reach `.yun/artifacts/` or the panel's sources. */
+  const artifactsFolder = (entry: { artifacts?: string } | undefined, project: string): string => {
+    if (entry?.artifacts !== undefined) return entry.artifacts;
+    if (!project.startsWith("/") || workspace === undefined) return projectName(project);
+    return harnessFolder(project, [...new Set([workspace, real(workspace)])]);
+  };
   const fetcher: Fetcher = options.fetcher ?? ((url, init) => fetch(url, init));
   const ttl = options.ttlMs ?? 60_000;
-  const cache = new Map<string, { at: number; value: Source<unknown> }>();
+  const lockTtl = options.lockTtlMs ?? 10 * 60_000;
+  const cache = new Map<string, { until: number; value: Source<unknown> }>();
 
-  async function cached<T>(key: string, refresh: boolean, load: () => Promise<T>): Promise<Source<T>> {
+  /** A failed reload of a `lasting` answer keeps the last ok one, so a gh hiccup never reads as an absence. */
+  async function cached<T>(key: string, refresh: boolean, load: () => Promise<T>, lasting?: number): Promise<Source<T>> {
     const hit = cache.get(key);
-    if (!refresh && hit && Date.now() - hit.at < ttl) return hit.value as Source<T>;
+    if (!refresh && hit && Date.now() < hit.until) return hit.value as Source<T>;
     let value: Source<T>;
     try {
       value = { status: "ok", items: await load() };
+      cache.set(key, { until: Date.now() + (lasting ?? ttl), value });
     } catch (error) {
-      value = unavailable(error);
+      value = lasting !== undefined && hit?.value.status === "ok" ? (hit.value as Source<T>) : unavailable(error);
+      cache.set(key, { until: Date.now() + ttl, value });
     }
-    cache.set(key, { at: Date.now(), value });
     return value;
   }
 
@@ -134,11 +152,49 @@ export function createWorkshopService(options: WorkshopOptions) {
     return url;
   }
 
+  const real = (path: string) => {
+    try {
+      return realpathSync(path);
+    } catch {
+      return path;
+    }
+  };
+
+  const commonDir = options.commonDir ?? gitCommonDir;
+  function remembered<T>(promise: Promise<T>, forget: () => void): Promise<T> {
+    promise.catch(forget);
+    return promise;
+  }
+  let wrapperCommon: Promise<string | undefined> | undefined;
+  const verdicts = new Map<string, Promise<boolean>>();
+
+  /** A worktree shares the wrapper's `origin`, so deducing it would show the wrapper's issues and PRs as its own. */
+  function wrapperWorktree(dir: string): Promise<boolean> {
+    if (workspace === undefined || real(dir) === real(workspace)) return Promise.resolve(false);
+    const known = verdicts.get(dir);
+    if (known) return known;
+    wrapperCommon ??= remembered(commonDir(workspace), () => (wrapperCommon = undefined));
+    const verdict = Promise.all([commonDir(dir), wrapperCommon]).then(
+      ([own, wrapper]) => own !== undefined && wrapper !== undefined && real(own) === real(wrapper),
+    );
+    verdicts.set(dir, remembered(verdict, () => verdicts.delete(dir)));
+    return verdict;
+  }
+
   async function githubRepo(snapshot: Snapshot, project: string, refresh: boolean): Promise<string | { reason: string } | undefined> {
     const named = snapshot.sheet.get(project)?.repo;
     if (named !== undefined) return named;
-    const dir = await repoDir(snapshot, project, { workspace, gitRoot: options.gitRoot });
-    if (dir === undefined || "reason" in dir) return { reason: "no-repo" };
+    let skipped = false;
+    // Only session roots are skipped: a sheet's `path` is chosen, a session root is just where an agent ran.
+    const skipRoot = async (root: string) => {
+      const wrapped = await wrapperWorktree(root);
+      skipped ||= wrapped;
+      return wrapped;
+    };
+    const dir = await repoDir(snapshot, project, { workspace, gitRoot: options.gitRoot, skipRoot });
+    if (dir === undefined) return { reason: "no-repo" };
+    // A wrapper worktree is no repo of its own, which is none rather than a lookup that failed.
+    if ("reason" in dir) return skipped ? undefined : { reason: dir.reason };
     return parseOrigin((await origin(dir.cwd, refresh)) ?? "");
   }
 
@@ -177,6 +233,8 @@ export function createWorkshopService(options: WorkshopOptions) {
   }
 
   const service = {
+    folder: artifactsFolder,
+
     async workshop(
       snapshot: Snapshot,
       project: string | undefined,
@@ -188,17 +246,18 @@ export function createWorkshopService(options: WorkshopOptions) {
           notebook: { efforts: efforts(snapshot, undefined), next: { status: "none" } },
           tickets: { items: [], unavailable: [] },
           pulls: { status: "none" },
+          fragua: false,
         };
       }
       const workshop = snapshot.village.workshops.find((w) => w.project === project);
       if (!workshop) return undefined;
       const entry = snapshot.sheet.get(project);
 
-      const files = artifacts(entry?.artifacts ?? project);
+      const files = artifacts(artifactsFolder(entry, project));
       const next: Source<NextTicket | undefined> =
         files instanceof Error ? unavailable(files) : { status: "ok", items: files.next };
 
-      const repo = await githubRepo(snapshot, project, refresh);
+      const repo = await githubRepo(snapshot, project, refresh).catch((error: unknown) => ({ reason: unavailable(error).reason }));
       const team = entry?.linear;
       const tickets = markAgents(unite([
         {
@@ -223,6 +282,14 @@ export function createWorkshopService(options: WorkshopOptions) {
         return parsePulls(await options.listPulls(repo));
       });
 
+      // Skipped with no open PRs: without one there is no button to show, so the call would be spent for nothing.
+      let fragua = false;
+      if (typeof repo === "string" && pulls.status === "ok" && pulls.items.length > 0 && options.lockChecker) {
+        const check = options.lockChecker;
+        const lock = await cached(`lock:${repo}`, refresh, () => check(repo), lockTtl);
+        fragua = lock.status === "ok" && lock.items;
+      }
+
       return {
         project,
         name: workshop.name,
@@ -233,8 +300,19 @@ export function createWorkshopService(options: WorkshopOptions) {
         },
         tickets,
         pulls,
+        fragua,
         ...(typeof repo === "string" && { repo }),
+        sources: {
+          ...(workspace !== undefined && { artifacts: artifactsFolder(entry, project) }),
+          ...(typeof repo === "string" && { github: repo }),
+          ...(team !== undefined && { linear: team }),
+        },
       };
+    },
+
+    async repo(snapshot: Snapshot, project: string): Promise<string | undefined> {
+      const repo = await githubRepo(snapshot, project, false);
+      return typeof repo === "string" ? repo : undefined;
     },
 
     /**
@@ -242,55 +320,47 @@ export function createWorkshopService(options: WorkshopOptions) {
      * The repo is resolved here, never taken from the client.
      */
     async actOnPull(snapshot: Snapshot, project: string, number: number, action: PullAction): Promise<ActionResult> {
-      const repo = await githubRepo(snapshot, project, false);
+      let repo: Awaited<ReturnType<typeof githubRepo>>;
+      try {
+        repo = await githubRepo(snapshot, project, false);
+      } catch (error) {
+        return { ok: false, status: 502, error: unavailable(error).reason };
+      }
       if (typeof repo !== "string") return { ok: false, status: 404, error: "no GitHub repo for this project" };
-      const { listPulls, pullActions } = options;
-      if (!listPulls || !pullActions) return { ok: false, status: 503, error: "gh is not available" };
+      const { listPulls, pullActions, lockChecker } = options;
+      if (!listPulls || !pullActions || (action === "fragua" && !lockChecker)) return { ok: false, status: 503, error: "gh is not available" };
       try {
         const pull = parsePulls(await listPulls(repo)).find((p) => p.number === number);
         if (!pull) return { ok: false, status: 404, error: `#${number} is not an open PR` };
         const why = refusal(pull, action);
         if (why) return { ok: false, status: 409, error: why };
+        if (action === "fragua" && !(await lockChecker!(repo))) {
+          cache.delete(`lock:${repo}`);
+          return { ok: false, status: 409, error: `Fragua is not installed on ${repo}: no .fragua/lock` };
+        }
         if (action === "merge") await pullActions.merge(repo, number);
         else await pullActions.addLabel(repo, number, FRAGUA_LABEL);
         return { ok: true };
       } catch (error) {
-        return { ok: false, status: 502, error: error instanceof Error ? error.message : String(error) };
+        return { ok: false, status: 502, error: unavailable(error).reason };
       } finally {
         cache.delete(`pulls:${repo}`);
       }
     },
 
-    /** Reads the panels' cached sources, so the plates and the top bar cost no extra `gh` or Linear calls. */
+    /** Reads the panels' cached answers, so the plates and the top bar cost no extra `gh` or Linear calls. */
     async plates(snapshot: Snapshot): Promise<Record<string, PlateFacts>> {
       const payloads = await Promise.all(snapshot.village.workshops.map((w) => service.workshop(snapshot, w.project, false)));
       const plates: Record<string, PlateFacts> = {};
       for (const payload of payloads) {
         if (!payload?.project) continue;
-        const entry = snapshot.sheet.get(payload.project);
         plates[payload.project] = {
-          sources: [
-            ...(entry?.linear === undefined ? [] : [`linear:${entry.linear}`]),
-            `artifacts:${entry?.artifacts ?? payload.project}`,
-            ...(payload.repo === undefined ? [] : [`github:${payload.repo}`]),
-          ],
-          tickets: ticketCount(payload.tickets),
           board: payload.tickets.items.map((t) => t.afk === true),
           pulls:
             payload.pulls.status === "ok" ? payload.pulls.items.map(({ number, checks, draft }) => ({ number, checks, draft })) : [],
         };
       }
       return plates;
-    },
-
-    async totals(snapshot: Snapshot): Promise<{ pulls: number; tickets: number }> {
-      let pulls = 0;
-      let tickets = 0;
-      for (const plate of Object.values(await service.plates(snapshot))) {
-        pulls += plate.pulls.length;
-        tickets += plate.tickets ?? 0;
-      }
-      return { pulls, tickets };
     },
 
     baton(file: string): string | undefined {

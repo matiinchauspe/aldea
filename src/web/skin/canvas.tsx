@@ -5,7 +5,7 @@ import { clampCamera, fitCamera, framed, minZoom, openingCamera, panBy, zoomAt, 
 import { hourOf, lanternsLit, skyAt } from "./daylight";
 import { CloudLayer } from "./clouds";
 import { GroundBake } from "./ground";
-import { apprenticeSpots, footprintOf, grownRadius, islandBounds, islandRadius, rimPoint } from "./layout";
+import { apprenticeSpots, footprintOf, FORGE_BODY, grownRadius, islandBounds, islandRadius, rimPoint, workshopSpot } from "./layout";
 import { colorOf } from "./buildings";
 import { TRIBELESS } from "./colors";
 import { iso, type Pt } from "./iso";
@@ -34,7 +34,7 @@ const EMPTY: Village = { workshops: [], apprentices: [], outskirts: { x: 0, y: 2
 const DRAG_PX = 4;
 
 /** What the page lays over the canvas, which an edge arrow must stay clear of. */
-const CHROME = ".activity-log, .key-hints, .scrub, .zoom, .workshop-panel, .terminal-panel";
+const CHROME = ".activity-feed, .activity-log, .key-hints, .shortcut-sheet, .scrub, .zoom, .rail";
 
 function chromeOver(canvas: HTMLCanvasElement): Rect[] {
   const box = canvas.getBoundingClientRect();
@@ -44,20 +44,12 @@ function chromeOver(canvas: HTMLCanvasElement): Rect[] {
     return { left: r.left - box.left, top: r.top - box.top, right: r.right - box.left, bottom: r.bottom - box.top };
   });
 }
- /**
-  * Read from CSS sizes, not boxes: a click flies before React has rendered the panel it opens.
-  */
-function coverOf(canvas: HTMLCanvasElement, open: { panel: boolean; terminal: boolean }): Cover {
+/** Read from CSS sizes, not boxes: a click flies before React has rendered the rail it opens. */
+function coverOf(canvas: HTMLCanvasElement, railOpen: boolean): Cover {
   const stage = canvas.closest(".stage");
-  if (!stage) return { right: 0, bottom: 0 };
-  const style = getComputedStyle(stage);
-  const box = stage.getBoundingClientRect();
-  const length = (name: string, whole: number) => {
-    const value = style.getPropertyValue(name).trim();
-    const n = Number.parseFloat(value) || 0;
-    return Math.min(whole, value.endsWith("%") ? (n / 100) * whole : n);
-  };
-  return { right: open.panel ? length("--panel-width", box.width) : 0, bottom: open.terminal ? length("--terminal-height", box.height) : 0 };
+  if (!stage || !railOpen) return { right: 0 };
+  const width = Number.parseFloat(getComputedStyle(stage).getPropertyValue("--rail-width")) || 0;
+  return { right: Math.min(width, stage.getBoundingClientRect().width) };
 }
 
 const stageFlag = (canvas: HTMLCanvasElement, name: string) => canvas.closest(".stage")?.getAttribute(name) === "true";
@@ -80,10 +72,13 @@ interface Props {
   selected?: string;
   /** The apprentice whose panel is open, so its workshop stays marked once the pointer leaves. */
   selectedApprentice?: string;
-  onSelectWorkshop?(workshop: Workshop | undefined): void;
+  onSelectWorkshop?(workshop: Workshop | undefined, via?: "forge"): void;
   onSelectOutskirts?(): void;
-  /** `seq` changes on every jump, so asking for the same apprentice twice still re-centres. */
-  focus?: { id: string; seq: number };
+  /** The Forge's own view is open in the rail, which opens its roof on every station. */
+  forgeOpen?: boolean;
+  onSelectForge?(): void;
+  /** `seq` changes on every jump, so asking for the same target twice still re-centres. */
+  focus?: { id: string; seq: number } | { project: string; seq: number };
 }
 
 interface Live {
@@ -103,6 +98,7 @@ interface Live {
   hovered: Hovered | undefined;
   selected: string | undefined;
   selectedApprentice: string | undefined;
+  forgeOpen: boolean;
   roofsOff: boolean;
   hour: number | undefined;
   picks: Picks;
@@ -128,7 +124,7 @@ export function typing(target: EventTarget | null): boolean {
 }
 
 const keyOf = (h: Hovered | undefined) =>
-  h === undefined ? "" : h.kind === "apprentice" ? `a:${h.id}` : h.kind === "workshop" ? `w:${h.project}` : h.kind === "cluster" ? `c:${h.ids.join(",")}` : "camp";
+  h === undefined ? "" : h.kind === "apprentice" ? `a:${h.id}` : h.kind === "workshop" ? `w:${h.project}` : h.kind === "cluster" ? `c:${h.ids.join(",")}` : h.kind;
 
 function settleApprentices(state: Live, village: Village, now: number) {
   const spots = apprenticeSpots(village);
@@ -160,7 +156,7 @@ function settleApprentices(state: Live, village: Village, now: number) {
   state.walking = advanceWalks(state.walking, next, { x: 0, y: 0 }, rimPoint(village), now, routeOf(village));
 }
 
-export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, selected, selectedApprentice, onSelect, onSelectWorkshop, onSelectOutskirts, focus }: Props) {
+export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, selected, selectedApprentice, onSelect, onSelectWorkshop, onSelectOutskirts, forgeOpen = false, onSelectForge, focus }: Props) {
   const ref = useRef<HTMLCanvasElement>(null);
   const live = useRef<Live>({
     village: EMPTY,
@@ -178,6 +174,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
     hovered: undefined,
     selected: undefined,
     selectedApprentice: undefined,
+    forgeOpen: false,
     roofsOff: false,
     hour: undefined,
     picks: { people: [], buildings: [], arrows: [], plates: [] },
@@ -195,8 +192,8 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
   });
   const bake = useRef<GroundBake>(undefined);
   const clouds = useRef<CloudLayer>(undefined);
-  const callbacks = useRef({ onSelect, onSelectWorkshop, onSelectOutskirts });
-  callbacks.current = { onSelect, onSelectWorkshop, onSelectOutskirts };
+  const callbacks = useRef({ onSelect, onSelectWorkshop, onSelectOutskirts, onSelectForge });
+  callbacks.current = { onSelect, onSelectWorkshop, onSelectOutskirts, onSelectForge };
   const drag = useRef<{ x: number; y: number; moved: boolean } | undefined>(undefined);
   const request = useRef<() => void>(() => {});
   const entryTip = useRef<HTMLDivElement>(null);
@@ -304,7 +301,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
       let easing = false;
       const cause = { roofsOff: state.roofsOff, hover: state.hover, selected: state.selected, terminal: state.selectedApprentice };
       for (const w of current.workshops) {
-        const target = opensFor(cause, w.project) ? 1 : 0;
+        const target = opensFor(cause, w.project) || (w.inForge && state.forgeOpen && !state.selectedApprentice) ? 1 : 0;
         const next = easeOpen(state.open.get(w.project) ?? 0, target, dt);
         state.open.set(w.project, next);
         if (next !== target) easing = true;
@@ -342,22 +339,19 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
           clouds: clouds.current!,
           shown,
           insets: insetsFor(size, chromeOver(canvas)),
-          cover: coverOf(canvas, { panel: stageFlag(canvas, "data-panel"), terminal: stageFlag(canvas, "data-terminal") }),
+          cover: coverOf(canvas, stageFlag(canvas, "data-rail")),
           labels: {
             square: t(state.lang, "townSquare"),
             forge: t(state.lang, "forge"),
             market: t(state.lang, "market"),
             outskirts: t(state.lang, "outskirts"),
             subtitle: t(state.lang, "villageSubtitle"),
-            unlabelled: t(state.lang, "noLabelYet"),
             grove: t(state.lang, "grove"),
             quarry: t(state.lang, "quarry"),
             gold: t(state.lang, "gold"),
             lake: t(state.lang, "lake"),
             hunting: t(state.lang, "hunting"),
             road: t(state.lang, "road"),
-            noSource: t(state.lang, "noSource"),
-            tribeOf: (size) => t(state.lang, "tribeOf", { count: size }),
             tiers: { cabin: t(state.lang, "tierCabin"), house: t(state.lang, "tierHouse"), hall: t(state.lang, "tierHall") },
             counts: `${current.apprentices.length} ${t(state.lang, "apprentices")} · ${current.workshops.length} ${t(state.lang, "workshops")}`,
           },
@@ -410,7 +404,7 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
     };
     canvas.addEventListener("wheel", onWheel, { passive: false });
 
-    // The panel, the terminal and the log's slide change what the arrows must clear, though nothing on the canvas moved.
+    // Chrome that slides or resizes changes what the arrows must clear, though nothing on the canvas moved.
     const stage = canvas.closest(".stage");
     const chrome = new MutationObserver(schedule);
     if (stage) chrome.observe(stage, { attributes: true, childList: true });
@@ -457,19 +451,21 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
     state.lang = lang;
     state.selected = selected;
     state.selectedApprentice = selectedApprentice;
+    state.forgeOpen = forgeOpen;
     state.plates = plates ?? {};
     state.roofsOff = roofsOff;
     state.hour = hour;
     request.current();
-  }, [village, plates, lang, selected, selectedApprentice, roofsOff, hour]);
+  }, [village, plates, lang, selected, selectedApprentice, forgeOpen, roofsOff, hour]);
 
-  // A focus always comes with a terminal, and the panel beside it is already rendered by now.
+  // A focus always opens the rail, which is already rendered by now.
   useEffect(() => {
     const state = live.current;
     const canvas = ref.current;
-    const spot = focus && (state.spots.get(focus.id) ?? apprenticeSpots(state.village).get(focus.id));
+    const spot =
+      focus && ("project" in focus ? workshopSpot(state.village, focus.project) : (state.spots.get(focus.id) ?? apprenticeSpots(state.village).get(focus.id)));
     if (!spot || !state.camera || !canvas) return;
-    flyTo(iso(spot.x, spot.y), { cover: coverOf(canvas, { panel: stageFlag(canvas, "data-panel"), terminal: true }) });
+    flyTo(iso(spot.x, spot.y), { cover: coverOf(canvas, true) });
   }, [focus]);
 
   const arrowAt = (event: PointerEvent<HTMLCanvasElement>) => {
@@ -579,15 +575,20 @@ export function VillageCanvas({ village, plates, lang, roofsOff = false, hour, s
       return;
     }
     const canvas = event.currentTarget;
-    const cover = coverOf(canvas, { panel: true, terminal: stageFlag(canvas, "data-terminal") });
+    const cover = coverOf(canvas, true);
     if (hit?.kind === "outskirts") {
       callbacks.current.onSelectOutskirts?.();
       flyTo(iso(state.village.outskirts.x, state.village.outskirts.y), { cover });
       return;
     }
-    const change = reselect(hit, state.selected);
+    if (hit?.kind === "forge") {
+      callbacks.current.onSelectForge?.();
+      flyTo(iso(FORGE_BODY.x + FORGE_BODY.w / 2, FORGE_BODY.y + FORGE_BODY.d / 2), { cover });
+      return;
+    }
+    const change = reselect(hit, state.selected) ?? (hit === undefined && state.forgeOpen ? { workshop: undefined } : undefined);
     if (change) {
-      callbacks.current.onSelectWorkshop?.(change.workshop);
+      callbacks.current.onSelectWorkshop?.(change.workshop, change.via);
       if (change.workshop) {
         const f = footprintOf(change.workshop);
         flyTo(iso(f.x + f.w / 2, f.y + f.d / 2), { cover });

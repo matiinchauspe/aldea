@@ -6,23 +6,23 @@ import { t, type Lang } from "../../i18n";
 import type { TerminalWindow } from "../../terminal/host";
 import { KEYS } from "../../terminal/keys";
 import { resizeMessage } from "../../terminal/protocol";
-import type { SessionState } from "../../model/sessionstate";
-import { dotOf } from "./dot";
+import { wheelScroller } from "./wheel";
 
 interface Props {
   window: TerminalWindow;
-  title: string;
   lang: Lang;
-  /** The session's state on the board, so the dot follows it while the terminal is open. */
-  state?: SessionState;
-  onClose(): void;
+  /** While the rail is dragged the panel holds its size, since each refit resizes the tmux window behind it. */
+  resizing: boolean;
 }
 
-export function TerminalPanel({ window: target, title, lang, state, onClose }: Props) {
+export function TerminalPanel({ window: target, lang, resizing }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const socket = useRef<WebSocket | undefined>(undefined);
   const term = useRef<Terminal | undefined>(undefined);
   const [ended, setEnded] = useState(false);
+  const refit = useRef<(() => void) | undefined>(undefined);
+  const held = useRef(resizing);
+  held.current = resizing;
 
   useEffect(() => {
     const host = container.current;
@@ -50,16 +50,33 @@ export function TerminalPanel({ window: target, title, lang, state, onClose }: P
     ws.onmessage = (event) => terminal.write(new Uint8Array(event.data as ArrayBuffer));
     ws.onclose = () => setEnded(true);
     terminal.onData(send);
+
+    const wheel = wheelScroller({
+      send,
+      size: () => ({ cellHeight: (terminal.element?.clientHeight ?? 0) / terminal.rows || 1, rows: terminal.rows }),
+      frame: (callback) => requestAnimationFrame(callback),
+      cancel: (frame) => cancelAnimationFrame(frame),
+    });
+    terminal.attachCustomWheelEventHandler(wheel.onWheel);
     terminal.onResize(sendSize);
-    const observer = new ResizeObserver(() => fit.fit());
+    refit.current = () => fit.fit();
+    const observer = new ResizeObserver(() => {
+      if (!held.current) fit.fit();
+    });
     observer.observe(host);
 
     return () => {
+      refit.current = undefined;
       observer.disconnect();
+      wheel.stop();
       ws.close();
       terminal.dispose();
     };
   }, [target.id]);
+
+  useEffect(() => {
+    if (!resizing) refit.current?.();
+  }, [resizing]);
 
   const press = (bytes: string) => {
     const ws = socket.current;
@@ -68,17 +85,9 @@ export function TerminalPanel({ window: target, title, lang, state, onClose }: P
   };
 
   return (
-    <aside className="terminal-panel">
-      <div className="terminal-head">
-        <span className="terminal-dot" data-state={dotOf(state, ended)} aria-hidden="true" />
-        <b className="terminal-title">{title}</b>
-        <span className="terminal-sub">
-          {target.name} · {target.path}
-        </span>
-        <span className="spacer" />
-        <button className="close-button" onClick={onClose} aria-label={t(lang, "closeTerminal")}>
-          ✕
-        </button>
+    <div className="terminal-view">
+      <div className="terminal-sub" title={target.path}>
+        {target.name} · {target.path}
       </div>
       <div className="terminal-body" ref={container} />
       {ended && <div className="terminal-ended">{t(lang, "terminalEnded")}</div>}
@@ -89,6 +98,6 @@ export function TerminalPanel({ window: target, title, lang, state, onClose }: P
           </button>
         ))}
       </div>
-    </aside>
+    </div>
   );
 }

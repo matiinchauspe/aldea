@@ -1,5 +1,5 @@
 import { BRAND } from "../../i18n";
-import { badgesOf, sourceLine, tagOf, tribesOf } from "../../model/plates";
+import { badgesOf, tagOf, waitingByProject } from "../../model/plates";
 import type { SessionState } from "../../model/sessionstate";
 import { contextBarOf, stateOf } from "../../model/states";
 import type { Plates } from "../usePlates";
@@ -9,13 +9,13 @@ import { carryFor, type Carry } from "./carry";
 import { drawLakeLife, mineMouth, siteProps } from "./siteprops";
 import { fireflySites, keepOffOf, piersOf, sitesOf, spotAt } from "./sites";
 import { ambientPlan, butterfliesOf, critterProps, drawBirds, drawButterflies, fireflyAt, pierProps, type Ambient } from "./ambient";
-import { buildingDepth, buildingHit, colorOf, drawBuilding, fp, screenGlows, solid, windowGlows, type Inside } from "./buildings";
+import { buildingDepth, buildingHit, colorOf, drawBuilding, fp, ROOF_LIFT, screenGlows, silhouetteOf, solid, windowGlows, type Inside } from "./buildings";
 import { toScreen, type Camera, type Cover, type Size } from "./camera";
 import { CloudLayer, drawCloudBodies, drawCloudShadows } from "./clouds";
 import { noise, TRIBELESS } from "./colors";
 import { dayGrade, lanternsLit, nightFinish, vignetteAt, type Grade, type Light } from "./daylight";
 import { DESKS, screenOf } from "./desks";
-import { drawForge, drawLeanTo, drawPlaque, FORGE_CHIMNEYS, forgeDepth, forgeGlows, forgeHits, hearthGlows, leanToDepth, plaqueAt, plaqueBox, plaqueDepth, stationGlows } from "./forge";
+import { drawForge, drawLeanTo, drawPlaque, FORGE_CHIMNEYS, forgeDepth, forgeGlows, forgeHits, forgeSilhouette, hearthGlows, leanToDepth, plaqueAt, plaqueBox, plaqueDepth, plaquePills, stationGlows } from "./forge";
 import { groundFrame, type GroundBake } from "./ground";
 import { iso, TH, TW, type Pt } from "./iso";
 import { HALO, lamplight } from "./lamplight";
@@ -51,6 +51,7 @@ import { OVEN, ovenMouth, plazaProps } from "./plaza";
 import { chimneyMouth, drawSmoke } from "./smoke";
 import { drawLevelUpLabel, drawScaffold } from "./levelup";
 import { drawShadows, type Caster } from "./shadows";
+import { drawMarks, markScale, type Mark, type Occluder } from "./marks";
 import { drawOwnerLine, drawOwnerYard, ownerOf } from "./owner";
 import { drawSurface, type Viewport } from "./surface";
 import { paintGround, paintSoil, sceneryOf } from "./terrain";
@@ -64,7 +65,6 @@ export interface Labels {
   market: string;
   outskirts: string;
   subtitle: string;
-  unlabelled: string;
   counts: string;
   grove: string;
   quarry: string;
@@ -72,8 +72,6 @@ export interface Labels {
   lake: string;
   hunting: string;
   road: string;
-  noSource: string;
-  tribeOf: (size: number) => string;
   tiers: Record<Tier, string>;
 }
 
@@ -119,7 +117,8 @@ export interface Picks {
   camp?: Pt[];
 }
 
-type Tagged = Plate & { target?: Picked };
+/** `parts` sit on the plate and win over its own target. */
+type Tagged = Plate & { target?: Picked; parts?: { box: Box; target: Picked }[] };
 
 export const LOD_ZOOM = 0.3;
 const DETAIL_ZOOM = 0.7;
@@ -339,6 +338,8 @@ function drawWelcomeBoard(ctx: Ctx, at: Pt, labels: Labels, scale: number, hover
 }
 
 const PULSE_MS = 1400;
+/** A standing figure's outline around its feet, in world pixels. */
+const FIGURE: Pt[] = [[-9, 3], [9, 3], [12, -30], [8, -54], [-8, -54], [-12, -30]];
 /** Tallest dwarf's height in world pixels, crown included. */
 const HEAD = 54;
 
@@ -527,6 +528,8 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   const glows: { at: Pt; radius: number; haze?: false; alpha?: number; rgb?: string; squash?: number }[] = [];
   const screens: { at: Pt; rgb: string; k: number }[] = [];
   const lamps: number[] = [];
+  const marks: Mark[] = [];
+  const occluders: Occluder[] = [];
   const asScreen = (p: Pt) => toScreen(camera, p, size);
   /** Keyed by project, or `FORGE_CROWD` for the plaque. */
   const crowdAt = new Map<string, number>();
@@ -535,10 +538,8 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     const n = crowdAt.get(key);
     return n ? `${name} · ${n}` : name;
   };
-  // The tribe already counts everyone a folded yard crowd would, so a workshop's plate shows only the tribe.
-  const tribes = tribesOf(village);
-  const tribed = (name: string, size: number | undefined) => (size ? `${name} · ${view.labels.tribeOf(size)}` : name);
   const clock = new Date(now);
+  const waitingAt = waitingByProject(village, clock);
   const rising: { text: string; at: Pt; age: number }[] = [];
   for (const workshop of village.workshops) {
     if (workshop.inForge) continue;
@@ -554,6 +555,11 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
       draw: () => {
         const inside = open > 0.01 ? insideOf(village, workshop, state, clock, seconds) : undefined;
         drawBuilding(ctx, workshop, { open, lit, lod, highlight, inside });
+        const depth = buildingDepth(workshop);
+        occluders.push({ depth, shapes: silhouetteOf(f, styleFor(workshop), open).map((shape) => shape.map(asScreen)) });
+        // Lifts, fades and vanishes with the roof it stands on.
+        const [px, py] = iso(f.x + f.w * 0.22, f.y + f.d / 2, f.H + f.rh);
+        if (open < 0.98) marks.push({ kind: "flag", at: asScreen([px, py - open * ROOF_LIFT]), color: colorOf(workshop), depth, alpha: 1 - open });
         if (inside) for (const { at, rgb } of screenGlows(workshop, inside.desks)) screens.push({ at, rgb, k: open });
         const hit = buildingHit(workshop, f, open);
         buildings.push({ ...hit, outline: hit.outline.map(asScreen), reach: hit.reach.map(asScreen) });
@@ -563,15 +569,11 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
       plate: () => {
         const [ax, ay] = asScreen(iso(f.x + f.w + 0.25, f.y + f.d + 0.25));
         const facts = state.plates?.[workshop.project];
-        const sign: WorkshopSign = {
-          name: tribed(workshop.name, tribes.get(workshop.project)),
-          color: colorOf(workshop),
-          badges: badgesOf(facts),
-          source: facts && zoom >= DETAIL_ZOOM ? sourceLine(facts.sources, view.labels.noSource) : undefined,
-        };
+        const sign: WorkshopSign = { name: workshop.name, color: colorOf(workshop), badges: badgesOf(facts, waitingAt.get(workshop.project) ?? 0) };
+        const marked = sign.badges.length > 0;
         return {
-          rank: RANK.workshop,
-          slides: false,
+          rank: marked ? RANK.marked : RANK.workshop,
+          slides: marked,
           target: { kind: "workshop", workshop },
           box: workshopBox(ctx, sign, ax, ay),
           draw: (dy) => drawWorkshopPlate(ctx, sign, ax, ay + dy),
@@ -628,6 +630,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
         depth: forgeDepth,
         draw: () => {
           drawForge(ctx, forgeCrew, { open, lit, lod, working, seconds, hover: state.hover, selected: state.selected });
+          occluders.push({ depth: forgeDepth, shapes: forgeSilhouette(open).map((shape) => shape.map(asScreen)) });
           for (const hit of forgeHits(forgeCrew, open)) buildings.push({ ...hit, outline: hit.outline.map(asScreen), reach: hit.reach.map(asScreen) });
           // Open, the door and window glows hang over the cut-away walls and their haze washes the floor pale.
           if (lit && open < 0.01) for (const at of forgeGlows(forgeCrew)) glows.push({ at, radius: 40 });
@@ -646,7 +649,15 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
         plate: () => {
           const anchor = asScreen(plaqueAt);
           const title = titled(view.labels.forge, FORGE_CROWD);
-          return { rank: RANK.plaque, slides: false, box: plaqueBox(ctx, forgeCrew, title, anchor), draw: (dy) => drawPlaque(ctx, forgeCrew, title, [anchor[0], anchor[1] + dy]) };
+          const stations = forgeCrew.map((workshop) => ({ workshop, badges: badgesOf(state.plates?.[workshop.project], waitingAt.get(workshop.project) ?? 0) }));
+          return {
+            rank: RANK.plaque,
+            slides: false,
+            target: { kind: "forge" },
+            parts: plaquePills(ctx, stations, title, anchor).map(({ box, workshop }) => ({ box, target: { kind: "workshop", workshop, via: "forge" } })),
+            box: plaqueBox(ctx, stations, title, anchor),
+            draw: (dy) => drawPlaque(ctx, stations, title, [anchor[0], anchor[1] + dy]),
+          };
         },
       });
       plated.add(FORGE_CROWD);
@@ -699,12 +710,16 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     const where = placeOf({ apprentice, workshop, at: spot, walking: standing.walk !== undefined, site: working ? apprentice.work!.site : undefined }, names);
     if (!lod) casters.push({ kind: "blob", x: spot.x, y: spot.y, reach: 0.45, half: 3.5 });
     plateSpots.push({ id: apprentice.id, place: where.key, label: where.label, kind: where.kind, waiting, x: p[0], y: p[1], color });
+    const depth = spot.x + spot.y + 0.01;
     items.push({
-      depth: spot.x + spot.y + 0.01,
+      depth,
       draw: () => {
         drawApprentice(ctx, standing, zoom, now, still, lit ? lamps : undefined);
-        if (!pickable) return;
         const [sx, sy] = asScreen(p);
+        occluders.push({ depth, shapes: [FIGURE.map(([dx, dy]): Pt => [sx + dx * zoom, sy + dy * zoom])] });
+        // Up close the figure and its plate already say whose it is; the banner is for the zoomed-out village.
+        if (color !== TRIBELESS && zoom < DETAIL_ZOOM) marks.push({ kind: "banner", at: asScreen([p[0], p[1] - 44]), color, depth, alpha: 1 });
+        if (!pickable) return;
         people.push({ apprentice, left: sx - 14 * zoom, right: sx + 14 * zoom, top: sy - 52 * zoom, bottom: sy + 4 * zoom });
       },
       plate: () => {
@@ -737,7 +752,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
         carry,
         target: targetOf(apprentice, workshop),
       },
-      tagOf(apprentice, village, view.labels.unlabelled),
+      tagOf(apprentice, village),
       contextBarOf(apprentice, village),
       true,
       workshop,
@@ -745,7 +760,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   }
   for (const walk of state.walks?.values() ?? []) {
     if (walk.leaving) {
-      place({ apprentice: walk.apprentice, spot: walkAt(walk, now).at, color: walk.color, state: "working", walk }, tagOf(walk.apprentice, village, view.labels.unlabelled), undefined, false, undefined);
+      place({ apprentice: walk.apprentice, spot: walkAt(walk, now).at, color: walk.color, state: "working", walk }, tagOf(walk.apprentice, village), undefined, false, undefined);
     }
   }
 
@@ -848,6 +863,8 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     ctx.fillRect(0, 0, width, height);
   }
 
+  drawMarks(ctx, marks, occluders, markScale(zoom));
+
   for (const { id, owner } of owners) {
     const from = feet.get(id);
     if (from) drawOwnerLine(ctx, asScreen(from), asScreen(iso(owner.door.x, owner.door.y)), owner.color, seconds);
@@ -903,7 +920,10 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   const arrows = edgeArrows(away, size, view.insets, view.cover);
   for (const arrow of arrows) drawArrow(ctx, arrow, now, still);
 
-  const hits = shown.flatMap(({ plate, dy }) => (plate.target ? [{ ...plate.box, top: plate.box.top + dy, target: plate.target }] : []));
+  const hits = shown.flatMap(({ plate, dy }) => [
+    ...(plate.target ? [{ ...plate.box, top: plate.box.top + dy, target: plate.target }] : []),
+    ...(plate.parts ?? []).map((part) => ({ ...part.box, top: part.box.top + dy, target: part.target })),
+  ]);
   const camp = visible(iso(village.outskirts.x, village.outskirts.y)) ? campOutline(village.outskirts).map(asScreen) : undefined;
   return { people, buildings, arrows, plates: hits, entrance, camp };
 }

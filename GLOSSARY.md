@@ -36,4 +36,8 @@ _Avoid_: handoff, effort
 
 **Delegate**:
 To hand one ticket to a new agent: a claude window opens in the terminal panel, labelled with the project and the ticket, and the harness takes the ticket from there.
-_Avoid_: dispatch, create agent, train
+_Avoid_: dispatch, create agent
+
+**Train**:
+To open a new agent in a workshop with no ticket: a claude window labelled with the project only, for work you will direct yourself.
+_Avoid_: create agent, spawn

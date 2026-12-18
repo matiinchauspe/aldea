@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Board, BoardSession } from "../model/board";
@@ -70,6 +70,16 @@ describe("workshop panel data", () => {
       unavailable: [],
     });
     expect(payload?.pulls).toEqual({ status: "none" });
+    expect(payload?.sources).toEqual({ artifacts: "yunque" });
+  });
+
+  test("the sources name the artifacts folder, the GitHub repo and the Linear team the workshop reads", async () => {
+    const payload = await service({ workspace: workspace() }).workshop(
+      snapshot('[yunque]\nartifacts = "elsewhere"\nrepo = "me/yunque"\nlinear = "YUN"\n'),
+      "yunque",
+      false,
+    );
+    expect(payload?.sources).toEqual({ artifacts: "elsewhere", github: "me/yunque", linear: "YUN" });
   });
 
   test("the Outskirts hold the batons no workshop owns", async () => {
@@ -78,30 +88,23 @@ describe("workshop panel data", () => {
     expect(files).toEqual(["handoff-stray.md"]);
   });
 
-  test("totals sum open tickets and open PRs over every workshop, an unavailable source counting zero", async () => {
-    const totals = await service({ workspace: workspace() }).totals(snapshot('[yunque]\nrepo = "o/y"\n'));
-    expect(totals).toEqual({ pulls: 0, tickets: 1 });
-  });
-
-  test("plates give each workshop its open-ticket count and its PRs with checks, from the same sources as the panel", async () => {
+  test("plates give each workshop its open tickets' board and its PRs with checks, from the same sources as the panel", async () => {
     const plates = await service({
       workspace: workspace(),
       listPulls: async () => [{ number: 9, url: "u", title: "t", statusCheckRollup: [] }],
     }).plates(snapshot('[yunque]\nrepo = "me/yunque"\n'));
     expect(plates).toEqual({
       yunque: {
-        sources: ["artifacts:yunque", "github:me/yunque"],
-        tickets: 1,
         board: [false],
         pulls: [{ number: 9, checks: "none", draft: false }],
       },
     });
   });
 
-  test("a source that cannot answer leaves its part of the plate empty instead of zero", async () => {
+  test("a source that cannot answer leaves its part of the plate empty", async () => {
     const plates = await service({}).plates(snapshot('[yunque]\nrepo = "me/yunque"\n'));
     expect(plates).toEqual({
-      yunque: { sources: ["artifacts:yunque", "github:me/yunque"], tickets: undefined, board: [], pulls: [] },
+      yunque: { board: [], pulls: [] },
     });
   });
 
@@ -132,6 +135,7 @@ describe("workshop panel data", () => {
       unavailable: [{ source: "artifacts", reason: "ALDEA_WORKSPACE is not set" }],
     });
     expect(payload?.pulls.status).toBe("ok");
+    expect(payload?.sources).toEqual({ github: "me/yunque" });
   });
 
   test("PR answers are reused within the ttl and the manual refresh skips it", async () => {
@@ -149,6 +153,106 @@ describe("workshop panel data", () => {
     expect(calls).toBe(1);
     await svc.workshop(sheet, "yunque", true);
     expect(calls).toBe(2);
+  });
+
+  describe("Fragua's lock", () => {
+    const open = async () => [{ number: 1, url: "u", title: "t", statusCheckRollup: [] }];
+    const sheet = snapshot('[yunque]\nrepo = "me/yunque"\n');
+
+    test("a found lock marks the repo as having Fragua, a missing one does not", async () => {
+      const asked: string[] = [];
+      const lockChecker = async (repo: string) => {
+        asked.push(repo);
+        return repo === "me/yunque";
+      };
+      expect((await service({ listPulls: open, lockChecker }).workshop(sheet, "yunque", false))?.fragua).toBe(true);
+      const other = snapshot('[yunque]\nrepo = "me/other"\n');
+      expect((await service({ listPulls: open, lockChecker }).workshop(other, "yunque", false))?.fragua).toBe(false);
+      expect(asked).toEqual(["me/yunque", "me/other"]);
+    });
+
+    test("a check that fails reads as not installed rather than showing the button", async () => {
+      const lockChecker = async () => {
+        throw new Error("gh: HTTP 502");
+      };
+      expect((await service({ listPulls: open, lockChecker }).workshop(sheet, "yunque", false))?.fragua).toBe(false);
+    });
+
+    test("it is not asked for a repo with no open PRs", async () => {
+      let calls = 0;
+      const lockChecker = async () => {
+        calls++;
+        return true;
+      };
+      const payload = await service({ listPulls: async () => [], lockChecker }).workshop(sheet, "yunque", false);
+      expect(payload?.fragua).toBe(false);
+      expect(calls).toBe(0);
+    });
+
+    test("it is reused within its own ttl, longer than the PRs', and the refresh forces it", async () => {
+      let calls = 0;
+      let installed = false;
+      const svc = service({
+        listPulls: open,
+        ttlMs: 0,
+        lockChecker: async () => {
+          calls++;
+          return installed;
+        },
+      });
+      expect((await svc.workshop(sheet, "yunque", false))?.fragua).toBe(false);
+      installed = true;
+      expect((await svc.workshop(sheet, "yunque", false))?.fragua).toBe(false);
+      expect(calls).toBe(1);
+      expect((await svc.workshop(sheet, "yunque", true))?.fragua).toBe(true);
+      expect(calls).toBe(2);
+    });
+
+    test("a failed check keeps the last ok answer until the short ttl has passed", async () => {
+      let calls = 0;
+      let failing = false;
+      const lockChecker = async () => {
+        calls++;
+        if (failing) throw new Error("gh: HTTP 502");
+        return true;
+      };
+      const svc = service({ listPulls: open, lockTtlMs: 0, lockChecker });
+      expect((await svc.workshop(sheet, "yunque", false))?.fragua).toBe(true);
+      failing = true;
+      expect((await svc.workshop(sheet, "yunque", false))?.fragua).toBe(true);
+      expect((await svc.workshop(sheet, "yunque", false))?.fragua).toBe(true);
+      expect(calls).toBe(2);
+    });
+
+    test("a failed check is retried after the short ttl even while the lock's own ttl holds", async () => {
+      let calls = 0;
+      let failing = true;
+      const lockChecker = async () => {
+        calls++;
+        if (failing) throw new Error("gh: HTTP 502");
+        return true;
+      };
+      const svc = service({ listPulls: open, ttlMs: 0, lockChecker });
+      expect((await svc.workshop(sheet, "yunque", false))?.fragua).toBe(false);
+      failing = false;
+      expect((await svc.workshop(sheet, "yunque", false))?.fragua).toBe(true);
+      expect(calls).toBe(2);
+    });
+
+    test("it is asked again once its ttl has passed", async () => {
+      let calls = 0;
+      const svc = service({
+        listPulls: open,
+        lockTtlMs: 0,
+        lockChecker: async () => {
+          calls++;
+          return true;
+        },
+      });
+      await svc.workshop(sheet, "yunque", false);
+      await svc.workshop(sheet, "yunque", false);
+      expect(calls).toBe(2);
+    });
   });
 
   test("serves a baton by its listed name only", () => {
@@ -215,16 +319,14 @@ describe("ticket sources", () => {
     ]);
   });
 
-  test("plates and totals count every source's tickets, and a failed source counts none", async () => {
+  test("plates board every source's tickets, and a failed source boards none", async () => {
     const sheet = snapshot('[yunque]\nlinear = "A"\n');
     const both = service({ workspace: workspace(), linearKey: "k", fetcher: linear });
     expect(await both.plates(sheet)).toEqual({
-      yunque: { sources: ["linear:A", "artifacts:yunque"], tickets: 2, board: [false, false], pulls: [] },
+      yunque: { board: [false, false], pulls: [] },
     });
-    expect(await both.totals(sheet)).toEqual({ pulls: 0, tickets: 2 });
     const linearDown = service({ workspace: workspace(), fetcher: linear });
-    expect((await linearDown.plates(sheet)).yunque?.tickets).toBe(1);
-    expect(await linearDown.totals(sheet)).toEqual({ pulls: 0, tickets: 1 });
+    expect((await linearDown.plates(sheet)).yunque?.board).toEqual([false]);
   });
 });
 
@@ -307,10 +409,11 @@ describe("PR actions", () => {
   });
   const sheet = snapshot('[yunque]\nrepo = "me/yunque"\n');
 
-  function harness(listed: unknown[], fail?: "label" | "merge") {
+  function harness(listed: unknown[], fail?: "label" | "merge", lock: () => Promise<boolean> = async () => true) {
     const calls: string[] = [];
     const svc = service({
       listPulls: async () => listed,
+      lockChecker: lock,
       pullActions: {
         async addLabel(repo, number, label) {
           if (fail === "label") throw new Error("gh: no permission");
@@ -329,6 +432,22 @@ describe("PR actions", () => {
     const { svc, calls } = harness([pr(7, [run("COMPLETED", "FAILURE")])]);
     expect(await svc.actOnPull(sheet, "yunque", 7, "fragua")).toEqual({ ok: true });
     expect(calls).toEqual(["label me/yunque#7 agent:review"]);
+  });
+
+  test("sending to Fragua checks the lock, and a repo without one or a failed check gets no label", async () => {
+    const none = harness([pr(7, [])], undefined, async () => false);
+    expect(await none.svc.actOnPull(sheet, "yunque", 7, "fragua")).toEqual({
+      ok: false,
+      status: 409,
+      error: "Fragua is not installed on me/yunque: no .fragua/lock",
+    });
+    const failed = harness([pr(7, [])], undefined, async () => {
+      throw new Error("gh: HTTP 502");
+    });
+    expect(await failed.svc.actOnPull(sheet, "yunque", 7, "fragua")).toEqual({ ok: false, status: 502, error: "gh: HTTP 502" });
+    const unchecked = service({ listPulls: async () => [pr(7, [])], pullActions: { addLabel: async () => {}, merge: async () => {} } });
+    expect(await unchecked.actOnPull(sheet, "yunque", 7, "fragua")).toMatchObject({ ok: false, status: 503 });
+    expect([...none.calls, ...failed.calls]).toEqual([]);
   });
 
   test("merges only a PR whose checks are green, judged on a fresh read", async () => {
@@ -369,6 +488,7 @@ describe("PR actions", () => {
         listings++;
         return [pr(7, [])];
       },
+      lockChecker: async () => true,
       pullActions: { addLabel: async () => {}, merge: async () => {} },
     });
     await svc.workshop(sheet, "yunque", false);
@@ -493,6 +613,23 @@ describe("the GitHub source", () => {
     expect(payload?.pulls).toEqual({ status: "none" });
   });
 
+  test("an origin that could not be read fails the resolve instead of reading as no repo", async () => {
+    const root = workspace();
+    gitRepo(join(root, "repos", "aldea"), "git@github.com:me/aldea.git");
+    const { asked, ...gh } = listers();
+    const svc = service({
+      workspace: root,
+      ...gh,
+      origin: async () => {
+        throw new Error("git: index.lock exists");
+      },
+    });
+    await expect(svc.repo(snapshot("[aldea]\n"), "aldea")).rejects.toThrow("index.lock");
+    const payload = await svc.workshop(snapshot("[aldea]\n"), "aldea", false);
+    expect(payload?.pulls).toEqual({ status: "unavailable", reason: "git: index.lock exists" });
+    expect(asked).toEqual([]);
+  });
+
   test("a failing issue list leaves the other sources listed, with its own reason", async () => {
     const payload = await service({
       workspace: workspace(),
@@ -504,12 +641,140 @@ describe("the GitHub source", () => {
     expect(payload?.tickets.unavailable).toEqual([{ source: "github", reason: "gh: not logged in" }]);
   });
 
-  test("plates count the issues and name the deduced repo among the sources", async () => {
+  test("plates count the deduced repo's issues", async () => {
     const root = workspace();
     gitRepo(join(root, "repos", "aldea"), "https://github.com/me/aldea.git");
     const { asked: _, ...gh } = listers();
     const plates = await service({ workspace: root, ...gh }).plates(snapshot("[aldea]\n"));
-    expect(plates.aldea).toMatchObject({ sources: ["artifacts:aldea", "github:me/aldea"], tickets: 1 });
+    expect(plates.aldea).toMatchObject({ board: [false] });
+  });
+
+  describe("a worktree of the wrapper", () => {
+    const git = (dir: string, ...args: string[]) =>
+      Bun.spawnSync(["git", "-C", dir, "-c", "user.email=t@t", "-c", "user.name=t", ...args]);
+
+    /** The worktree is a sibling folder of the wrapper, as Orca lays them out. */
+    function wrapperWithWorktree() {
+      const root = workspace();
+      gitRepo(root, "git@github.com:me/wrapper.git");
+      git(root, "commit", "--allow-empty", "-q", "-m", "init");
+      const folder = join(mkdtempSync(join(tmpdir(), "aldea-orca-")), "estudio-legal");
+      cleanup.push(() => rmSync(join(folder, ".."), { recursive: true, force: true }));
+      git(root, "worktree", "add", "-q", "-b", "estudio-legal", folder);
+      mkdirSync(join(root, ".yun", "artifacts", "estudio-legal", "v1"), { recursive: true });
+      writeFileSync(
+        join(root, ".yun", "artifacts", "estudio-legal", "v1", "01-brief.md"),
+        "# 01 — Brief\n\n**Blocked by:** None\n\n**Status:** open\n",
+      );
+      return { root, folder: realpathSync(folder) };
+    }
+    const session = (project: string): BoardSession[] => [{ id: "o1", project, lastEventTs: "2026-12-14T10:00:00.000Z" }];
+
+    test("gets no deduced GitHub source, and its artifacts are found under its folder name", async () => {
+      const { root, folder } = wrapperWithWorktree();
+      const { asked, ...gh } = listers();
+      const payload = await service({ workspace: root, ...gh }).workshop(snapshot("", session(folder)), folder, false);
+      expect(asked).toEqual([]);
+      expect(payload?.name).toBe("estudio-legal");
+      expect(payload?.repo).toBeUndefined();
+      expect(payload?.pulls).toEqual({ status: "none" });
+      expect(payload?.tickets.unavailable).toEqual([]);
+      expect(payload?.tickets.items.map((t) => [t.id, t.source])).toEqual([["v1/01", "artifacts"]]);
+    });
+
+    test("keeps the sheet's repo when it declares one", async () => {
+      const { root, folder } = wrapperWithWorktree();
+      const { asked, ...gh } = listers();
+      await service({ workspace: root, ...gh }).workshop(
+        snapshot('[estudio-legal]\nrepo = "me/estudio"\n', session(folder)),
+        "estudio-legal",
+        false,
+      );
+      expect(asked.sort()).toEqual(["issues me/estudio", "pulls me/estudio"]);
+    });
+
+    test("a labelled session keeps the deduced GitHub, even with its path on a worktree of the wrapper", async () => {
+      const { root, folder } = wrapperWithWorktree();
+      const { asked, ...gh } = listers();
+      const labelled: BoardSession[] = [{ id: "l1", project: "estudio", lastEventTs: "2026-12-14T10:00:00.000Z" }];
+      await service({ workspace: root, ...gh }).workshop(
+        snapshot(`[estudio]\npath = "${folder}"\n`, labelled),
+        "estudio",
+        false,
+      );
+      expect(asked.sort()).toEqual(["issues me/wrapper", "pulls me/wrapper"]);
+    });
+
+    test("a separate clone sharing the wrapper's origin keeps its deduced GitHub", async () => {
+      const { root } = wrapperWithWorktree();
+      const clone = join(root, "repos", "yunque-copy");
+      Bun.spawnSync(["git", "clone", "-q", root, clone]);
+      git(clone, "remote", "set-url", "origin", "git@github.com:me/wrapper.git");
+      const { asked, ...gh } = listers();
+      const path = realpathSync(clone);
+      await service({ workspace: root, ...gh }).workshop(snapshot("", session(path)), path, false);
+      expect(asked.sort()).toEqual(["issues me/wrapper", "pulls me/wrapper"]);
+    });
+
+    test("the wrapper itself keeps its deduced GitHub", async () => {
+      const { root } = wrapperWithWorktree();
+      const { asked, ...gh } = listers();
+      await service({ workspace: root, ...gh }).workshop(snapshot("[yunque]\n"), "yunque", false);
+      expect(asked.sort()).toEqual(["issues me/wrapper", "pulls me/wrapper"]);
+    });
+
+    test("gets no deduced GitHub when its folder name matches a sheet key", async () => {
+      const { root, folder } = wrapperWithWorktree();
+      const { asked, ...gh } = listers();
+      const payload = await service({ workspace: root, ...gh }).workshop(
+        snapshot("[estudio-legal]\n", session(folder)),
+        "estudio-legal",
+        false,
+      );
+      expect(asked).toEqual([]);
+      expect(payload?.repo).toBeUndefined();
+      expect(payload?.pulls).toEqual({ status: "none" });
+    });
+
+    test("skips the session rung and resolves the convention clone's GitHub", async () => {
+      const { root, folder } = wrapperWithWorktree();
+      gitRepo(join(root, "repos", "estudio-legal"), "git@github.com:me/estudio.git");
+      const { asked, ...gh } = listers();
+      await service({ workspace: root, ...gh }).workshop(snapshot("[estudio-legal]\n", session(folder)), "estudio-legal", false);
+      expect(asked.sort()).toEqual(["issues me/estudio", "pulls me/estudio"]);
+    });
+
+    test("answers no repo when the convention clone is absent too", async () => {
+      const { root, folder } = wrapperWithWorktree();
+      const { asked, ...gh } = listers();
+      const payload = await service({ workspace: root, ...gh }).workshop(snapshot("[estudio-legal]\n", session(folder)), "estudio-legal", false);
+      expect(asked).toEqual([]);
+      expect(payload?.repo).toBeUndefined();
+    });
+
+    test("a real clone among the session roots wins over the wrapper's worktree", async () => {
+      const { root, folder } = wrapperWithWorktree();
+      const clone = join(root, "repos", "estudio-legal");
+      gitRepo(clone, "git@github.com:me/estudio.git");
+      const { asked, ...gh } = listers();
+      const both: BoardSession[] = [...session(folder), { id: "o2", project: realpathSync(clone), lastEventTs: "2026-12-14T10:00:00.000Z" }];
+      await service({ workspace: root, ...gh }).workshop(snapshot("[estudio-legal]\n", both), "estudio-legal", false);
+      expect(asked.sort()).toEqual(["issues me/estudio", "pulls me/estudio"]);
+    });
+
+    test("asks the workspace's common dir once across calls, and each dir's once", async () => {
+      const { root, folder } = wrapperWithWorktree();
+      const spawned: string[] = [];
+      const svc = service({
+        workspace: root,
+        origin: async () => "git@github.com:me/wrapper.git",
+        commonDir: async (dir) => (spawned.push(dir), join(root, ".git")),
+      });
+      const snap = snapshot("", session(folder));
+      await Promise.all([svc.repo(snap, folder), svc.repo(snap, folder)]);
+      await svc.repo(snap, folder);
+      expect(spawned.sort()).toEqual([folder, root].sort());
+    });
   });
 
   test("a PR action goes to the deduced repo", async () => {
@@ -519,6 +784,7 @@ describe("the GitHub source", () => {
     const svc = service({
       workspace: root,
       listPulls: async () => [{ number: 7, url: "u", title: "t", isDraft: false, labels: [], statusCheckRollup: [] }],
+      lockChecker: async () => true,
       pullActions: {
         addLabel: async (repo, number) => void calls.push(`${repo}#${number}`),
         merge: async () => {},

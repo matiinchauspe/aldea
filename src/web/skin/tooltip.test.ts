@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Board, BoardSession } from "../../model/board";
 import type { Sheet } from "../../model/sheet";
+import { nameFor } from "../../model/names";
 import { buildVillage, rememberGathering, type Village } from "../../model/village";
 import type { Hits } from "./pick";
 import { campOutline } from "./props";
@@ -30,7 +31,7 @@ describe("an apprentice's tooltip", () => {
     const tip = tipOf({ kind: "apprentice", id: "a" }, v, "en", NOW)!;
     expect(tip.title).toBe("RES-12");
     expect(tip.swatch).toBe("#3366cc");
-    expect(tip.lines.map((l) => l.text)).toEqual(["reservee · editing code"]);
+    expect(tip.lines.map((l) => l.text)).toEqual(["reservee · editing code", "Edit"]);
     expect(tip.bar?.label).toBe("context 150k / 200k (Tenaza threshold)");
     expect(tip.bar?.track.beforeFilled).toBe(8);
     expect(tip.hint).toBe("Click to open its terminal");
@@ -46,11 +47,13 @@ describe("an apprentice's tooltip", () => {
 
   test("a waiting apprentice says so before its tool, and an unlabelled one in the Outskirts says where it camps", () => {
     const waiting = village([session("a", "reservee", { ticket: "RES-1", turnWait: { since: NOW.toISOString() }, lastTool: { name: "Edit" } } as never)], SHEET);
-    expect(tipOf({ kind: "apprentice", id: "a" }, waiting, "en", NOW)!.lines[0]!.text).toBe("reservee · waiting on you");
-    const camping = village([session("b", "/home/me/stray")], SHEET, {}, ["/home/me/stray"]);
+    const waitingTip = tipOf({ kind: "apprentice", id: "a" }, waiting, "en", NOW)!;
+    expect(waitingTip.lines.map((l) => l.text)).toEqual(["reservee · waiting on you", "waiting 0 min"]);
+    const startedAt = new Date(2026, 0, 5, 14, 2).toISOString();
+    const camping = village([session("b", "/home/me/stray", { startedAt } as never)], SHEET, {}, ["/home/me/stray"]);
     const tip = tipOf({ kind: "apprentice", id: "b" }, camping, "en", NOW)!;
-    expect(tip.title).toBe("no label yet…");
-    expect(tip.lines[0]!.text).toBe("Outskirts · working");
+    expect(tip.title).toBe(nameFor("b"));
+    expect(tip.lines.map((l) => l.text)).toEqual(["Outskirts · working", "since 14:02"]);
     expect(tip.bar).toBeUndefined();
   });
 
@@ -149,6 +152,16 @@ describe("what the pointer is over", () => {
     expect(hoveredAt(10, 10, picks)).toEqual({ kind: "workshop", project: workshop.project });
     expect(hoveredAt(230, 230, picks)).toEqual({ kind: "camp" });
     expect(hoveredAt(150, 150, picks)).toBeUndefined();
+  });
+
+  test("a Forge bay names the Forge, which lists its stations", () => {
+    const v = village([], SHEET);
+    const bay = { ...picks.buildings![0]!, forge: true };
+    expect(hoveredAt(10, 10, { buildings: [bay] })).toEqual({ kind: "forge" });
+    const tip = tipOf({ kind: "forge" }, v, "en", NOW)!;
+    expect(tip.title).toBe("Open The Forge");
+    expect(tip.lines.map((l) => l.text)).toEqual(["1 station"]);
+    expect(tipOf({ kind: "forge" }, v, "es", NOW)!.lines[0]!.text).toBe("1 puesto");
   });
 
   test("the camp outline covers the tent standing at the clearing", () => {

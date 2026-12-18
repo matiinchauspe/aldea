@@ -1,4 +1,4 @@
-import { parseResize } from "../terminal/protocol";
+import { parseResize, parseScroll } from "../terminal/protocol";
 import type { TerminalHost, TerminalViewer } from "../terminal/host";
 import { createApprentices, type ApprenticeOptions } from "./apprentice";
 import { createShells, type ShellOptions } from "./shell";
@@ -17,8 +17,9 @@ export interface ServerOptions {
   terminals?: TerminalHost;
   development?: boolean;
   retryMs?: number;
+  heartbeatMs?: number;
   /** The village's other sources; without them the village is Tenaza's board alone. */
-  world?: Pick<WorldOptions, "home" | "commitCount" | "pollMs">;
+  world?: Pick<WorldOptions, "home" | "commitCount" | "commitTtlMs" | "pollMs">;
   workshop?: WorkshopOptions;
   /** Needs `terminals`; without them the create route answers 404. */
   apprentice?: ApprenticeOptions;
@@ -43,7 +44,7 @@ function foreignOrigin(request: Request, port: number): boolean {
 
 export function startServer(options: ServerOptions) {
   const encoder = new TextEncoder();
-  const clients = new Set<ReadableStreamDefaultController<Uint8Array>>();
+  const clients = new Map<ReadableStreamDefaultController<Uint8Array>, ReturnType<typeof setInterval>>();
   let latest: string | undefined;
 
   const publish = (message: VillageMessage) => {
@@ -51,14 +52,14 @@ export function startServer(options: ServerOptions) {
     if (json === latest) return;
     latest = json;
     const frame = encoder.encode(`data: ${json}\n\n`);
-    for (const client of clients) client.enqueue(frame);
+    for (const client of clients.keys()) client.enqueue(frame);
   };
 
   const workshops = createWorkshopService(options.workshop ?? {});
   const apprentices = options.terminals && createApprentices(options.terminals, options.apprentice ?? {});
   const shells = options.terminals && createShells(options.terminals, options.shell ?? {});
   const stop = new AbortController();
-  const world = createWorld({ ...options.world, onChange: publish });
+  const world = createWorld({ ...options.world, resolveRepo: workshops.repo, onChange: publish });
 
   /** The panel's own list, so the agent takes the ticket the human sees first. */
   async function firstFreeTicket(snapshot: Snapshot, project: string): Promise<string | undefined> {
@@ -87,7 +88,7 @@ export function startServer(options: ServerOptions) {
     options.retryMs,
   );
 
-  const server = Bun.serve<TerminalSocket, "/" | "/api/terminals" | "/api/terminals/elsewhere" | "/api/terminal" | "/api/apprentice" | "/api/shell" | "/api/village" | "/api/workshop" | "/api/totals" | "/api/plates" | "/api/baton" | "/api/pull">({
+  const server = Bun.serve<TerminalSocket, "/" | "/api/terminals" | "/api/terminals/elsewhere" | "/api/terminal" | "/api/apprentice" | "/api/shell" | "/api/village" | "/api/workshop" | "/api/plates" | "/api/baton" | "/api/pull">({
     hostname: "127.0.0.1",
     port: options.port,
     development: options.development,
@@ -134,9 +135,10 @@ export function startServer(options: ServerOptions) {
           return Response.json({ error: "Expected a project, and a ticket, a baton or neither" }, { status: 400 });
         if (!snapshot.village.workshops.some((w) => w.project === project))
           return Response.json({ error: "No such workshop" }, { status: 404 });
+        const where = { project, folder: workshops.folder(snapshot.sheet.get(project), project) };
         if (baton !== undefined) {
           const created = await serial(async () => {
-            const created = await apprentices.resume(project, baton, world.liveIds());
+            const created = await apprentices.resume(where, baton, world.liveIds());
             if (created.ok) world.addSpawn(created.spawn);
             return created;
           });
@@ -144,7 +146,7 @@ export function startServer(options: ServerOptions) {
         }
         const { created, chosen } = await serial(async () => {
           const chosen = ticket ?? (await firstFreeTicket(snapshot, project));
-          const created = await apprentices.create(project, chosen, world.liveIds());
+          const created = await apprentices.create(where, chosen, world.liveIds());
           if (created.ok) world.addSpawn(created.spawn);
           return { created, chosen };
         });
@@ -158,8 +160,12 @@ export function startServer(options: ServerOptions) {
         const snapshot = world.snapshot();
         if (!snapshot) return Response.json({ error: "Tenaza is down" }, { status: 503 });
         if (request.method === "GET") {
-          const dir = await shells.resolve(snapshot, new URL(request.url).searchParams.get("project") ?? "");
-          return dir ? Response.json(dir) : Response.json({ error: "No such workshop" }, { status: 404 });
+          try {
+            const dir = await shells.resolve(snapshot, new URL(request.url).searchParams.get("project") ?? "");
+            return dir ? Response.json(dir) : Response.json({ error: "No such workshop" }, { status: 404 });
+          } catch (error) {
+            return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: 502 });
+          }
         }
         const body = (await request.json().catch(() => undefined)) as Record<string, unknown> | undefined;
         if (typeof body?.project !== "string") return Response.json({ error: "Expected a project" }, { status: 400 });
@@ -175,12 +181,6 @@ export function startServer(options: ServerOptions) {
         const params = new URL(request.url).searchParams;
         const payload = await workshops.workshop(snapshot, params.get("project") ?? undefined, params.has("refresh"));
         return payload ? Response.json(payload) : new Response("No such workshop", { status: 404 });
-      },
-      "/api/totals": async (request) => {
-        if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });
-        const snapshot = world.snapshot();
-        if (!snapshot) return new Response("Tenaza is down", { status: 503 });
-        return Response.json(await workshops.totals(snapshot));
       },
       "/api/plates": async (request) => {
         if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });
@@ -207,17 +207,16 @@ export function startServer(options: ServerOptions) {
       },
       "/api/village": (request) => {
         if (foreignOrigin(request, server.port ?? options.port)) return new Response("Forbidden", { status: 403 });
-        let beat: ReturnType<typeof setInterval>;
         let self: ReadableStreamDefaultController<Uint8Array>;
         const body = new ReadableStream<Uint8Array>({
           start(controller) {
             self = controller;
-            clients.add(controller);
             if (latest !== undefined) controller.enqueue(encoder.encode(`data: ${latest}\n\n`));
-            beat = setInterval(() => controller.enqueue(encoder.encode(": keep-alive\n\n")), HEARTBEAT_MS);
+            const beat = setInterval(() => controller.enqueue(encoder.encode(": keep-alive\n\n")), options.heartbeatMs ?? HEARTBEAT_MS);
+            clients.set(controller, beat);
           },
           cancel() {
-            clearInterval(beat);
+            clearInterval(clients.get(self));
             clients.delete(self);
           },
         });
@@ -238,8 +237,13 @@ export function startServer(options: ServerOptions) {
       },
       message(ws, message) {
         const resize = typeof message === "string" ? parseResize(message) : undefined;
+        const scroll = typeof message === "string" ? parseScroll(message) : undefined;
         void ws.data.viewer?.then(
-          (viewer) => (resize ? viewer.resize(resize.cols, resize.rows) : viewer.write(message)),
+          (viewer) => {
+            if (resize) viewer.resize(resize.cols, resize.rows);
+            else if (scroll !== undefined) viewer.scroll(scroll);
+            else viewer.write(message);
+          },
           () => {},
         );
       },
@@ -254,7 +258,10 @@ export function startServer(options: ServerOptions) {
     stop() {
       stop.abort();
       world.stop();
-      for (const client of clients) client.close();
+      for (const [client, beat] of clients) {
+        clearInterval(beat);
+        client.close();
+      }
       clients.clear();
       void server.stop(true);
     },

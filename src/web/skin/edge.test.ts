@@ -65,16 +65,11 @@ describe("edge arrows", () => {
 describe("a target hidden under the chrome counts as off screen", () => {
   const view = { width: 1440, height: 844 };
   const insets: Insets = { top: 30, right: 424, bottom: 386, left: 34 };
-  const cover = { right: 392, bottom: 354 };
+  const cover = { right: 392 };
 
-  test("one under the open workshop panel gets an arrow on the right", () => {
+  test("one under the open rail gets an arrow on the right", () => {
     const [arrow] = edgeArrows([{ id: "a", at: [1300, 300] }], view, insets, cover);
     expect(arrow?.angle).toBeCloseTo(0);
-  });
-
-  test("one under the open terminal gets an arrow at the bottom", () => {
-    const [arrow] = edgeArrows([{ id: "a", at: [600, 700] }], view, insets, cover);
-    expect(arrow?.angle).toBeCloseTo(Math.PI / 2);
   });
 
   test("one in the uncovered part of the view still gets none", () => {

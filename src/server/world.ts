@@ -4,6 +4,7 @@ import type { Board } from "../model/board";
 import { parseSheet, type Sheet, type SheetError } from "../model/sheet";
 import { assignSlots, buildVillage, rememberGathering, ticketsHeld, type SlotBook, type Sources, type Spawn, type Village } from "../model/village";
 import type { CommitCounter } from "./github";
+import type { Snapshot } from "./workshop";
 
 export type VillageMessage =
   | { status: "up"; village: Village; sheetError?: SheetError }
@@ -16,6 +17,13 @@ export interface WorldOptions {
   /** Holds `talleres.toml` and the remembered plots (`ALDEA_HOME`). Without it the world has no sheet and remembers nothing. */
   home?: string;
   commitCount?: CommitCounter;
+  /** A count grows slowly, and each costs a GraphQL call per repo. */
+  commitTtlMs?: number;
+  /**
+   * The repo the workshop's issues and PRs read, so the buildings are sized by the same one.
+   * Throws on a failure rather than answering undefined.
+   */
+  resolveRepo?(snapshot: Snapshot, project: string): Promise<string | undefined>;
   pollMs?: number;
   now?: () => number;
   onChange(message: VillageMessage): void;
@@ -47,10 +55,11 @@ function readSlots(file: string): SlotBook {
 }
 
 export function createWorld(options: WorldOptions) {
-  const { home, commitCount, onChange } = options;
+  const { home, commitCount, resolveRepo, onChange } = options;
   const slotsFile = home === undefined ? undefined : join(home, "plots.json");
   let slots: SlotBook = slotsFile === undefined ? {} : readSlots(slotsFile);
   const commits: Record<string, number> = {};
+  let repos: Record<string, string> = {};
   let board: Board | undefined;
   let sheet: Sheet = new Map();
   let sheetError: SheetError | undefined;
@@ -83,7 +92,7 @@ export function createWorld(options: WorldOptions) {
     const live = board.sessions.filter((session) => session.endedAt === undefined);
     // An answered spawn stays until it expires: dropping it would let a duplicate for the same ticket claim its session.
     spawns = spawns.filter(({ at }) => now() - at < SPAWN_TTL_MS);
-    const sources: Sources = { sheet, slots, commits, outside, spawns: spawns.map(({ spawn }) => spawn), ...gathering };
+    const sources: Sources = { sheet, slots, commits, repos, outside, spawns: spawns.map(({ spawn }) => spawn), ...gathering };
     const village = buildVillage(board, sources);
     gathering = rememberGathering(village);
     const wanted = village.workshops.map((w) => ({ project: w.project, forge: sheet.get(w.project)?.forge ?? false }));
@@ -103,15 +112,40 @@ export function createWorld(options: WorldOptions) {
     onChange({ status: "up", village, ...(sheetError ? { sheetError } : {}) });
   }
 
+  const commitTtl = options.commitTtlMs ?? 15 * 60_000;
+  const countedAt: Record<string, number> = {};
+
   async function refreshCommits() {
     if (!commitCount) return;
-    const repos = new Set([...sheet.values()].flatMap((entry) => (entry.repo ? [entry.repo] : [])));
+    const current = latest;
     let changed = false;
+    // Skipped while Tenaza is down: an empty answer would turn every Hall back into a Cabin.
+    if (current && resolveRepo) {
+      const resolved: Record<string, string> = {};
+      await Promise.all(
+        current.village.workshops.map(async ({ project }) => {
+          let repo: string | undefined;
+          try {
+            repo = await resolveRepo(current, project);
+          } catch {
+            repo = repos[project];
+          }
+          if (repo !== undefined) resolved[project] = repo;
+        }),
+      );
+      const key = (record: Record<string, string>) => JSON.stringify(Object.entries(record).sort(([a], [b]) => a.localeCompare(b)));
+      changed = key(resolved) !== key(repos);
+      repos = resolved;
+    }
+    const wanted = [...new Set([...Object.values(repos), ...[...sheet.values()].flatMap((entry) => (entry.repo ? [entry.repo] : []))])];
+    const due = wanted.filter((repo) => countedAt[repo] === undefined || now() - countedAt[repo] >= commitTtl);
     await Promise.all(
-      [...repos].map(async (repo) => {
+      due.map(async (repo) => {
         const count = await commitCount(repo);
-        // A failed call keeps the last known count: a gh hiccup must not shrink a Hall to a Cabin.
-        if (count !== undefined && commits[repo] !== count) {
+        // A failed call keeps the last known count, so a gh hiccup never shrinks a Hall, and is retried on the next poll.
+        if (count === undefined) return;
+        countedAt[repo] = now();
+        if (commits[repo] !== count) {
           commits[repo] = count;
           changed = true;
         }
@@ -120,9 +154,29 @@ export function createWorld(options: WorldOptions) {
     if (changed) rebuild();
   }
 
+  let recounting: Promise<void> | undefined;
+  let followUp: Promise<void> | undefined;
+  /**
+   * One recount at a time, so a slow gh never stacks them; one asked for meanwhile runs once after it,
+   * since what prompted it (a `talleres.toml` edit) may postdate what the running one read.
+   */
+  function recount(): Promise<void> {
+    if (recounting === undefined) {
+      recounting = refreshCommits().finally(() => (recounting = undefined));
+      return recounting;
+    }
+    followUp ??= recounting
+      .catch(() => {})
+      .then(() => {
+        followUp = undefined;
+        return recount();
+      });
+    return followUp;
+  }
+
   const poll = setInterval(() => {
     rebuild();
-    void refreshCommits();
+    void recount();
   }, options.pollMs ?? 60_000);
 
   let watcher: ReturnType<typeof watch> | undefined;
@@ -131,7 +185,7 @@ export function createWorld(options: WorldOptions) {
       watcher = watch(home, (_event, file) => {
         if (file === "talleres.toml") {
           rebuild();
-          void refreshCommits();
+          void recount();
         }
       });
     } catch {
@@ -144,7 +198,7 @@ export function createWorld(options: WorldOptions) {
       const first = board === undefined;
       board = next;
       rebuild();
-      if (first) void refreshCommits();
+      if (first) void recount();
     },
     liveIds: () => (board?.sessions ?? []).filter((s) => s.endedAt === undefined).map((s) => s.id),
     ticketsHeld: () =>
@@ -161,6 +215,7 @@ export function createWorld(options: WorldOptions) {
       board = undefined;
       latest = undefined;
     },
+    recount,
     /** Undefined while Tenaza is down, so the workshop route answers 503. */
     snapshot: () => latest,
     stop() {

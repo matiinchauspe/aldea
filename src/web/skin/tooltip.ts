@@ -1,16 +1,18 @@
 import { t, type Key, type Lang } from "../../i18n";
 import type { Activity } from "../../model/activity";
 import type { ContextTrack } from "../../model/contextbar";
-import { tribesOf } from "../../model/plates";
+import { datumOf, nameOf, startedOf, tribesOf } from "../../model/plates";
 import type { SessionState } from "../../model/sessionstate";
 import { contextBarOf, kilo, stateOf } from "../../model/states";
 import { projectName, type Apprentice, type Tier, type Village, type Workshop } from "../../model/village";
+import { agentWords } from "../rail/words";
 import { colorOf } from "./buildings";
 import { pick, type Hits } from "./pick";
 
 export type Hovered =
   | { kind: "apprentice"; id: string }
   | { kind: "workshop"; project: string }
+  | { kind: "forge" }
   | { kind: "cluster"; label: string; ids: readonly string[] }
   | { kind: "camp" };
 
@@ -28,6 +30,7 @@ export interface Tip {
 }
 
 const CAMP_GREY = "#8a8178";
+
 const SHOWN_MEMBERS = 6;
 
 const ACTIVITY_KEY: Record<Activity, Key> = { read: "actRead", run: "actRun", web: "actWeb", edit: "actEdit", git: "actGit", hunt: "actHunt" };
@@ -42,6 +45,8 @@ export function hoveredAt(x: number, y: number, hits: Hits): Hovered | undefined
       return { kind: "apprentice", id: hit.apprentice.id };
     case "workshop":
       return { kind: "workshop", project: hit.workshop.project };
+    case "forge":
+      return { kind: "forge" };
     case "cluster":
       return { kind: "cluster", label: hit.label, ids: hit.ids };
     case "outskirts":
@@ -71,10 +76,17 @@ function doing(apprentice: Apprentice, village: Village, lang: Lang, now: Date):
 function apprenticeTip(apprentice: Apprentice, village: Village, lang: Lang, now: Date): Tip {
   const workshop = homeOf(apprentice, village);
   const bar = contextBarOf(apprentice, village);
+  const words = agentWords(lang);
+  const datum = datumOf(apprentice, stateOf(apprentice, village, now), words, now);
+  const since = startedOf(apprentice, words);
   return {
     swatch: workshop ? colorOf(workshop) : CAMP_GREY,
-    title: apprentice.ticket ?? t(lang, "noLabelYet"),
-    lines: [{ text: `${placeName(apprentice, workshop, lang)} · ${doing(apprentice, village, lang, now)}` }],
+    title: nameOf(apprentice, village.apprentices),
+    lines: [
+      { text: `${placeName(apprentice, workshop, lang)} · ${doing(apprentice, village, lang, now)}` },
+      ...(datum === undefined ? [] : [{ text: datum }]),
+      ...(since === undefined ? [] : [{ text: since }]),
+    ],
     bar: bar && {
       track: bar.track,
       label: t(lang, "tipContext", { used: kilo(apprentice.contextTokens!), limit: kilo(village.policy!.contextThresholdTokens) }),
@@ -99,7 +111,7 @@ function clusterTip(label: string, ids: readonly string[], village: Village, lan
   const members = ids.flatMap((id) => village.apprentices.filter((a) => a.id === id));
   const lines: TipLine[] = members.slice(0, SHOWN_MEMBERS).map((a) => {
     const workshop = homeOf(a, village);
-    return { text: `${a.ticket ?? t(lang, "noLabelYet")} · ${placeName(a, workshop, lang)}`, color: workshop ? colorOf(workshop) : CAMP_GREY };
+    return { text: `${nameOf(a, village.apprentices)} · ${placeName(a, workshop, lang)}`, color: workshop ? colorOf(workshop) : CAMP_GREY };
   });
   if (members.length > SHOWN_MEMBERS) lines.push({ text: t(lang, "tipMore", { count: members.length - SHOWN_MEMBERS }) });
   return { title: label, lines, hint: t(lang, "tipZoomIn") };
@@ -114,6 +126,11 @@ export function tipOf(hovered: Hovered, village: Village, lang: Lang, now: Date)
     case "workshop": {
       const workshop = village.workshops.find((w) => w.project === hovered.project);
       return workshop && workshopTip(workshop, village, lang);
+    }
+    case "forge": {
+      const stations = village.workshops.filter((w) => w.inForge).length;
+      const text = stations === 1 ? t(lang, "forgeStation") : t(lang, "forgeStations", { count: count(lang, stations) });
+      return { title: t(lang, "tipOpen", { name: t(lang, "forge") }), lines: [{ text }] };
     }
     case "cluster":
       return clusterTip(hovered.label, hovered.ids, village, lang);

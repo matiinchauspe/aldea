@@ -8,7 +8,7 @@ export type OpenTerminal = TerminalLink & { title: string; apprenticeId?: string
 /** A miss opens the panel with the reason, so a touch never looks ignored. */
 export function useTerminalPanel() {
   const [open, setOpen] = useState<OpenTerminal | undefined>();
-  const select = useCallback(async (apprentice: Apprentice) => {
+  const select = useCallback(async (apprentice: Apprentice, title: string) => {
     try {
       const [own, elsewhere] = await Promise.all(
         ["/api/terminals", "/api/terminals/elsewhere"].map(async (path) => {
@@ -17,7 +17,7 @@ export function useTerminalPanel() {
           return (await response.json()) as TerminalWindow[];
         }),
       );
-      setOpen({ ...linkFor(apprentice.dir ?? apprentice.project, own!, elsewhere!, apprentice.tmux), title: apprentice.nameplate, apprenticeId: apprentice.id });
+      setOpen({ ...linkFor(apprentice.dir ?? apprentice.project, own!, elsewhere!, apprentice.tmux), title, apprenticeId: apprentice.id });
     } catch {
       // aldea's own server is unreachable; the village's connecting state already says so.
     }

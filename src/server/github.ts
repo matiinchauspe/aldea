@@ -1,3 +1,5 @@
+import { resolve } from "node:path";
+
 const QUERY = `query($owner: String!, $name: String!) {
   repository(owner: $owner, name: $name) { defaultBranchRef { target { ... on Commit { history { totalCount } } } } }
 }`;
@@ -61,19 +63,47 @@ export const ghPulls: PullLister = async (repo) =>
     await gh(["pr", "list", "--repo", repo, "--state", "open", "--limit", "50", "--json", "number,title,url,isDraft,labels,statusCheckRollup"]),
   ) as unknown;
 
+/** Throws on anything but a clean found or not-found, so a failed check is never read as "not installed". */
+export type LockChecker = (repo: string) => Promise<boolean>;
+
+/** Injectable because Bun resolves `gh` against the PATH it started with, so a test cannot swap it. */
+export const fraguaLock = (bin: string): LockChecker => async (repo) => {
+  try {
+    await gh(["api", `repos/${repo}/contents/.fragua/lock`], bin);
+    return true;
+  } catch (error) {
+    if (error instanceof Error && /HTTP 404/.test(error.message)) return false;
+    throw error;
+  }
+};
+
+export const ghFraguaLock = fraguaLock("gh");
+
 export type IssueLister = PullLister;
 
 export const ghIssues: IssueLister = async (repo) =>
   JSON.parse(await gh(["issue", "list", "--repo", repo, "--state", "open", "--limit", "50", "--json", "number,title,url"])) as unknown;
 
-export async function gitOrigin(dir: string): Promise<string | undefined> {
-  try {
-    const proc = Bun.spawn(["git", "-C", dir, "remote", "get-url", "origin"], { stdout: "pipe", stderr: "ignore" });
-    const [out, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
-    return code === 0 ? out.trim() : undefined;
-  } catch {
-    return undefined;
-  }
+/** Throws on anything but a clean none, so a git hiccup never reads as no repo. */
+async function gitAnswer(dir: string, args: string[], none?: RegExp): Promise<string | undefined> {
+  const proc = Bun.spawn(["git", "-C", dir, ...args], { stdout: "pipe", stderr: "pipe", timeout: 20_000 });
+  const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+  if (code === 0) return out.trim();
+  if (none?.test(err) || /not a git repository/.test(err)) return undefined;
+  throw new Error(err.trim().split("\n")[0] || `git exited ${code}`);
+}
+
+export const gitOrigin = (dir: string) => gitAnswer(dir, ["remote", "get-url", "origin"], /No such remote/);
+
+export const gitRoot = (dir: string) => gitAnswer(dir, ["rev-parse", "--show-toplevel"]);
+
+/**
+ * Shared by a repo and its worktrees, never by a clone. Git answers it relative to `dir` unless told
+ * `--path-format=absolute`, which needs git 2.31.
+ */
+export async function gitCommonDir(dir: string): Promise<string | undefined> {
+  const answer = await gitAnswer(dir, ["rev-parse", "--git-common-dir"]);
+  return answer === undefined ? undefined : resolve(dir, answer);
 }
 
 export interface PullActions {
@@ -81,7 +111,6 @@ export interface PullActions {
   merge(repo: string, number: number): Promise<void>;
 }
 
-/** Injectable because Bun resolves `gh` against the PATH it started with, so a test cannot swap it. */
 export const pullActions = (bin: string): PullActions => ({
   async addLabel(repo, number, label) {
     await gh(["pr", "edit", String(number), "--repo", repo, "--add-label", label], bin);

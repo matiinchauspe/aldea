@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { buildVillage, forgePlot, NO_SOURCES, scatterPlot, slotPlot, type SlotBook, type Village, type Workshop } from "../../model/village";
-import { forgeHits, HEARTH, instrumentOf } from "./forge";
+import type { Badge } from "../../model/plates";
+import { drawPlaque, forgeHits, HEARTH, instrumentOf, plaqueBox, plaquePills, type Station } from "./forge";
 import { iso } from "./iso";
 import { apprenticeSpots, FORGE_BODY, FORGE_DOOR, FORGE_YARD, forgeBay, forgeMembers, forgeStandingSpot, footprintOf, leanToAt, SQUARE_HALF } from "./layout";
 import { pick } from "./pick";
@@ -69,10 +70,10 @@ describe("clicking the Forge", () => {
   const hits = forgeHits(TOOLS, 0);
   const frontWall = (bay: { y0: number; y1: number }) => iso(front, mid(bay), 10);
 
-  test("each tool's stretch of the wall reaches that project", () => {
-    TOOLS.forEach((workshop, i) => {
+  test("every tool's stretch of the wall opens the Forge, never that station", () => {
+    TOOLS.forEach((_, i) => {
       const [x, y] = frontWall(forgeBay(i, TOOLS.length));
-      expect(pick(x, y, { buildings: hits })).toEqual({ kind: "workshop", workshop });
+      expect(pick(x, y, { buildings: hits })).toEqual({ kind: "forge" });
     });
   });
 
@@ -83,9 +84,9 @@ describe("clicking the Forge", () => {
 
   test("an open Forge keeps every bay clickable", () => {
     const open = forgeHits(TOOLS, 1);
-    TOOLS.forEach((workshop, i) => {
+    TOOLS.forEach((_, i) => {
       const [x, y] = iso(front - 0.5, mid(forgeBay(i, TOOLS.length)), 4);
-      expect(pick(x, y, { buildings: open })).toEqual({ kind: "workshop", workshop });
+      expect(pick(x, y, { buildings: open })).toEqual({ kind: "forge" });
     });
   });
 });
@@ -189,5 +190,73 @@ describe("furnishing the Forge", () => {
 
   test("four tools keep the prototype's lean-to spot", () => {
     expect(leanToAt(4)).toEqual({ x: front + 1.35, y: FORGE_BODY.y + 2.6 });
+  });
+});
+
+describe("the Forge plaque", () => {
+  const painted = () => {
+    const texts: { text: string; x: number }[] = [];
+    const rects: { x: number; w: number }[] = [];
+    let dx = 0;
+    const stack: number[] = [];
+    const ctx = new Proxy({} as Record<string, unknown>, {
+      get(target, key) {
+        if (key === "measureText") return (text: string) => ({ width: text.length * 6 });
+        if (key === "save") return () => stack.push(dx);
+        if (key === "restore") return () => (dx = stack.pop() ?? dx);
+        if (key === "translate") return (x: number) => (dx += x);
+        if (key === "fillText") return (text: string, x: number) => texts.push({ text, x: x + dx });
+        if (key === "roundRect") return (x: number, _y: number, w: number) => rects.push({ x: x + dx, w });
+        if (key === "createLinearGradient") return () => ({ addColorStop() {} });
+        if (typeof key === "string" && key in target) return target[key];
+        return () => {};
+      },
+      set(target, key, value) {
+        target[key as string] = value;
+        return true;
+      },
+    }) as unknown as CanvasRenderingContext2D;
+    return { ctx, texts, rects };
+  };
+  const marks: Badge[][] = [[{ text: "2", tone: "waiting" }], [], [{ text: "PR ✓", tone: "ready" }, { text: "PR ✕", tone: "fail" }], []];
+  const stations: Station[] = TOOLS.slice(0, 4).map((workshop, i) => ({ workshop, badges: marks[i]! }));
+  const anchor = [400, 300] as const;
+
+  test("each station's pill carries that station's marks, inside the box that opens it", () => {
+    const { ctx, texts, rects } = painted();
+    drawPlaque(ctx, stations, "The Forge", [anchor[0], anchor[1]]);
+    const pills = plaquePills(ctx, stations, "The Forge", [anchor[0], anchor[1]]);
+    expect(pills.map((p) => p.workshop.project)).toEqual(stations.map((s) => s.workshop.project));
+    stations.forEach((station, i) => {
+      const { box } = pills[i]!;
+      const inside = (x: number, w: number) => x >= box.left && x + w <= box.left + box.width;
+      const name = texts.find((t) => t.text === station.workshop.name)!;
+      expect(inside(name.x, name.text.length * 6)).toBe(true);
+      for (const badge of station.badges) {
+        const text = texts.find((t) => t.text === badge.text)!;
+        expect(text.x).toBeGreaterThan(name.x);
+        expect(inside(text.x, badge.text.length * 6)).toBe(true);
+        expect(rects.some((r) => inside(r.x, r.w) && r.x <= text.x && text.x < r.x + r.w)).toBe(true);
+      }
+    });
+  });
+
+  test("the pills never overlap one another, and all of them sit on the board", () => {
+    const { ctx } = painted();
+    const pills = plaquePills(ctx, stations, "The Forge", [anchor[0], anchor[1]]).map((p) => p.box);
+    const board = plaqueBox(ctx, stations, "The Forge", [anchor[0], anchor[1]]);
+    for (let i = 1; i < pills.length; i++) expect(pills[i]!.left).toBeGreaterThanOrEqual(pills[i - 1]!.left + pills[i - 1]!.width);
+    for (const pill of pills) {
+      expect(pill.left).toBeGreaterThanOrEqual(board.left);
+      expect(pill.left + pill.width).toBeLessThanOrEqual(board.left + board.width);
+    }
+  });
+
+  test("a station with marks gets a wider pill than the same station calm", () => {
+    const { ctx } = painted();
+    const calm = plaquePills(ctx, stations.map((s) => ({ ...s, badges: [] })), "The Forge", [anchor[0], anchor[1]]);
+    const marked = plaquePills(ctx, stations, "The Forge", [anchor[0], anchor[1]]);
+    expect(marked[0]!.box.width).toBeGreaterThan(calm[0]!.box.width);
+    expect(marked[1]!.box.width).toBeCloseTo(calm[1]!.box.width);
   });
 });

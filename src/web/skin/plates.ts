@@ -2,7 +2,6 @@ import type { Badge, BadgeTone, Tag } from "../../model/plates";
 import type { ContextTrack } from "../../model/contextbar";
 import type { Arrow } from "./edge";
 import type { Box } from "./declutter";
-import { PLAQUE_INK } from "./forge";
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -23,13 +22,12 @@ const CLUSTER_INK = "#fff4dc";
   */
 export const CAPTION = { fg: "#fff4dc", halo: "rgba(40,25,10,.75)" };
 
-const BADGE_COLORS: Record<BadgeTone, [string, string]> = {
-  tickets: ["#e9dcc0", "#3a2a1b"],
-  pass: ["#1f4d2f", "#9ff0bf"],
+export const PLAQUE_INK = { title: "#f7ecd6", names: "#c2ae8e", boardTop: "#4c3524", boardBottom: "#32231a" };
+
+export const BADGE_COLORS: Record<BadgeTone, [string, string]> = {
+  waiting: [NEEDS_YOU_FILL, TAG_INK.bang],
+  ready: ["#1f4d2f", "#9ff0bf"],
   fail: ["#5a1f19", "#ffb2a8"],
-  pending: ["#4d3a12", "#ffd67a"],
-  none: ["#4d3a12", "#ffd67a"],
-  more: ["#4a3a2c", "#e9dcc0"],
 };
 
 /** Every text colour a label draws and the colour it sits on, so one test can hold them all to WCAG AA. */
@@ -41,10 +39,7 @@ export const LABEL_PAIRS: { name: string; fg: string; bg: string; translucent?: 
   { name: "waiting mark", fg: TAG_INK.bang, bg: NEEDS_YOU_FILL },
   { name: "cluster", fg: CLUSTER_INK, bg: CLUSTER_CARD, translucent: true },
   { name: "place caption", fg: CAPTION.fg, bg: CAPTION.halo, translucent: true },
-  ...[PLAQUE_INK.boardTop, PLAQUE_INK.boardBottom].flatMap((bg) => [
-    { name: `workshop name on ${bg}`, fg: PLAQUE_INK.title, bg },
-    { name: `workshop source on ${bg}`, fg: PLAQUE_INK.names, bg },
-  ]),
+  ...[PLAQUE_INK.boardTop, PLAQUE_INK.boardBottom].map((bg) => ({ name: `workshop name on ${bg}`, fg: PLAQUE_INK.title, bg })),
   ...Object.entries(BADGE_COLORS).map(([tone, [bg, fg]]) => ({ name: `badge ${tone}`, fg, bg })),
 ];
 
@@ -68,7 +63,6 @@ export interface WorkshopSign {
   name: string;
   color: string;
   badges: Badge[];
-  source?: string;
 }
 
 const SIGN_DROP = 6;
@@ -79,10 +73,8 @@ function measureSign(ctx: Ctx, sign: WorkshopSign) {
   const nameW = ctx.measureText(sign.name).width;
   ctx.font = `650 10.5px ${FONT}`;
   const pills = sign.badges.map((b) => ctx.measureText(b.text).width + 12);
-  ctx.font = `11px ${FONT}`;
-  const sourceW = sign.source === undefined ? 0 : ctx.measureText(sign.source).width;
   const row = nameW + (pills.length ? 8 : 0) + pills.reduce((sum, p) => sum + p + 5, 0) - (pills.length ? 5 : 0);
-  return { w: Math.max(row, sourceW) + 32, h: sign.source === undefined ? 29 : 44, nameW, pills };
+  return { w: row + 32, h: 29, nameW, pills };
 }
 
 /** `ax, ay` is the workshop's front ground corner: the sign hangs below it, so it never covers the building. */
@@ -144,11 +136,6 @@ export function drawWorkshopPlate(ctx: Ctx, sign: WorkshopSign, ax: number, ay: 
     ctx.fillText(badge.text, x + 6, top + 15.5);
     x += pills[i]! + 5;
   });
-  if (sign.source !== undefined) {
-    ctx.font = `11px ${FONT}`;
-    ctx.fillStyle = PLAQUE_INK.names;
-    ctx.fillText(sign.source, left + 15, top + 33);
-  }
 }
 
 const BAR_PAD = 9.5;
@@ -158,7 +145,7 @@ const BANG_REACH = 19;
 function measureTag(ctx: Ctx, tag: Tag, track: ContextTrack | undefined) {
   const h = track ? 24 : 17;
   ctx.font = `700 10.5px ${FONT}`;
-  const ticketW = ctx.measureText(tag.ticket).width;
+  const ticketW = ctx.measureText(tag.name).width;
   ctx.font = `500 10.5px ${FONT}`;
   const projectText = ` · ${tag.project}`;
   const projectW = ctx.measureText(projectText).width;
@@ -182,7 +169,7 @@ export function drawTag(ctx: Ctx, tag: Tag, track: ContextTrack | undefined, col
   ctx.textAlign = "left";
   ctx.font = `700 10.5px ${FONT}`;
   ctx.fillStyle = TAG_INK.ticket;
-  ctx.fillText(tag.ticket, left + BAR_PAD, top + 8);
+  ctx.fillText(tag.name, left + BAR_PAD, top + 8);
   ctx.font = `500 10.5px ${FONT}`;
   ctx.fillStyle = TAG_INK.project;
   ctx.fillText(projectText, left + BAR_PAD + ticketW, top + 8);

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { parseBoard } from "./board";
 import { computeContextTrack } from "./contextbar";
-import { contextBarOf, countStates, nextWaiting, stateOf } from "./states";
+import { contextBarOf, countStates, nextInState, stateOf } from "./states";
 import { buildVillage } from "./village";
 
 const NOW = new Date("2026-12-14T12:00:00.000Z");
@@ -60,21 +60,28 @@ describe("apprentice states over a board frame", () => {
   });
 });
 
-describe("next waiting", () => {
+describe("next in a state", () => {
   test("reaches each waiting apprentice in turn and wraps around", () => {
-    const first = nextWaiting(village, NOW);
-    const second = nextWaiting(village, NOW, first?.id);
-    const third = nextWaiting(village, NOW, second?.id);
+    const first = nextInState(village, NOW, "waiting");
+    const second = nextInState(village, NOW, "waiting", first?.id);
+    const third = nextInState(village, NOW, "waiting", second?.id);
     expect([first?.id, second?.id, third?.id]).toEqual(["b-waiting", "c-native", "b-waiting"]);
   });
 
   test("is undefined when nobody waits", () => {
-    expect(nextWaiting(buildVillage({ sessions: [{ id: "x", project: "p" }] }), NOW)).toBeUndefined();
+    expect(nextInState(buildVillage({ sessions: [{ id: "x", project: "p" }] }), NOW, "waiting")).toBeUndefined();
+  });
+
+  test("walks the working apprentices the same way, leaving the stalled out", () => {
+    const first = nextInState(village, NOW, "working");
+    const second = nextInState(village, NOW, "working", first?.id);
+    const third = nextInState(village, NOW, "working", second?.id);
+    expect([first?.id, second?.id, third?.id]).toEqual(["a-working", "e-fresh", "a-working"]);
   });
 
   test("continues past a current that stopped waiting", () => {
-    expect(nextWaiting(village, NOW, "a-working")?.id).toBe("b-waiting");
-    expect(nextWaiting(village, NOW, "z-gone")?.id).toBe("b-waiting");
+    expect(nextInState(village, NOW, "waiting", "a-working")?.id).toBe("b-waiting");
+    expect(nextInState(village, NOW, "waiting", "z-gone")?.id).toBe("b-waiting");
   });
 });
 

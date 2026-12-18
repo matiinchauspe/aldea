@@ -28,6 +28,12 @@ describe("Age of Agents copy", () => {
     }
   });
 
+  test("no visible line says effort, a word the glossary keeps out of the baton's name", () => {
+    for (const lang of ["en", "es"] as const) {
+      for (const text of Object.values(dictionary[lang])) expect(text).not.toMatch(/effort|esfuerzo/i);
+    }
+  });
+
   test("the product is Age of Agents, while the tmux session keeps its aldea name", () => {
     expect(BRAND).toBe("Age of Agents");
     expect(t("en", "connecting")).toBe("Connecting to Age of Agents…");

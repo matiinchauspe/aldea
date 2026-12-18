@@ -56,11 +56,10 @@ export function insetsFor(size: Size, chrome: readonly Rect[], base: Insets = ED
 type Side = "left" | "right" | "top" | "bottom";
 const OUTWARD: Record<Side, number> = { right: 0, bottom: Math.PI / 2, left: Math.PI, top: -Math.PI / 2 };
 
-const NO_COVER: Cover = { right: 0, bottom: 0 };
+const NO_COVER: Cover = { right: 0 };
 
 /**
- * One arrow per edge with off-screen targets, so a crowd reads as a count instead of a stack. A target under the
- * panel or the terminal is hidden, so it counts as off screen.
+ * One arrow per edge with off-screen targets, so a crowd reads as a count instead of a stack.
  */
 export function edgeArrows(targets: readonly Target[], size: Size, insets: Insets = EDGE_INSETS, cover: Cover = NO_COVER): Arrow[] {
   // Insets wider than a narrow view would turn negative here and flip every arrow across the centre.
@@ -70,7 +69,7 @@ export function edgeArrows(targets: readonly Target[], size: Size, insets: Inset
   const cy = insets.top + halfH;
   const groups = new Map<Side, { along: number; nearest: number; id: string; count: number }>();
   for (const { id, at } of targets) {
-    if (at[0] >= 0 && at[0] <= size.width - cover.right && at[1] >= 0 && at[1] <= size.height - cover.bottom) continue;
+    if (at[0] >= 0 && at[0] <= size.width - cover.right && at[1] >= 0 && at[1] <= size.height) continue;
     const dx = at[0] - cx;
     const dy = at[1] - cy;
     const sideways = dx === 0 ? Infinity : halfW / Math.abs(dx);

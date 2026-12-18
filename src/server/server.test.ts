@@ -1,14 +1,15 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Board } from "../model/board";
 import { board } from "../model/fixtures";
+import type { ShellDir } from "../model/shell";
 import { startServer, type ServerOptions, type VillageMessage } from "./server";
 import { fileCommitCount } from "./github";
 import { frameData, takeFrames } from "./tenaza";
 import type { OpenWindow, TerminalHost, TerminalViewer, ViewerEvents } from "../terminal/host";
-import { resizeMessage } from "../terminal/protocol";
+import { resizeMessage, scrollMessage } from "../terminal/protocol";
 
 const cleanup: (() => void)[] = [];
 afterEach(() => {
@@ -100,6 +101,20 @@ describe("server", () => {
     expect(own.status).toBe(200);
     void own.body?.cancel();
   });
+
+  test("stopping the server ends the heartbeat of a village stream still open", async () => {
+    const thrown: unknown[] = [];
+    const record = (error: unknown) => thrown.push(error);
+    process.on("uncaughtException", record);
+    cleanup.push(() => void process.off("uncaughtException", record));
+    const running = startServer({ port: 0, tenazaUrl: fakeTenaza(), page: new Response("page"), retryMs: 20, heartbeatMs: 5 });
+    const open = await fetch(`http://127.0.0.1:${running.server.port}/api/village`);
+    void open.body!.getReader().read();
+    await Bun.sleep(20);
+    running.stop();
+    await Bun.sleep(50);
+    expect(thrown).toEqual([]);
+  });
 });
 
 function tempHome() {
@@ -136,7 +151,7 @@ describe("the workshop sheet", () => {
     writeFileSync(join(home, "talleres.toml"), '[yunque]\nbarrio = "herreria"\nrepo = "me/yunque"\n');
     const counts = join(home, "commits.json");
     writeFileSync(counts, JSON.stringify({ "me/yunque": 50 }));
-    const server = aldea(fakeTenaza(), { home, commitCount: fileCommitCount(counts), pollMs: 20 });
+    const server = aldea(fakeTenaza(), { home, commitCount: fileCommitCount(counts), commitTtlMs: 0, pollMs: 20 });
     const tierOnce = async (want: string) => {
       const deadline = Date.now() + 3000;
       let tier;
@@ -151,6 +166,61 @@ describe("the workshop sheet", () => {
     expect(await tierOnce("cabin")).toBe("cabin");
     writeFileSync(counts, JSON.stringify({ "me/yunque": 1500 }));
     expect(await tierOnce("hall")).toBe("hall");
+  });
+
+  describe("the commit counter reads the repo the workshop resolves", () => {
+    const git = (dir: string, ...args: string[]) =>
+      Bun.spawnSync(["git", "-C", dir, "-c", "user.email=t@t", "-c", "user.name=t", ...args]);
+
+    function checkout(origin: string) {
+      const dir = realpathSync(mkdtempSync(join(tmpdir(), "aldea-git-")));
+      cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+      git(dir, "init", "-q");
+      git(dir, "remote", "add", "origin", origin);
+      git(dir, "commit", "--allow-empty", "-q", "-m", "init");
+      return dir;
+    }
+
+    async function run(dir: string, sheet: string, workspace?: string) {
+      const home = tempHome();
+      writeFileSync(join(home, "talleres.toml"), sheet);
+      const asked: string[] = [];
+      const running = startServer({
+        port: 0,
+        tenazaUrl: fakeTenaza({ sessions: [{ id: "s", project: dir, lastEventTs: "2026-12-14T10:00:00.000Z" }] }),
+        page: new Response("page"),
+        retryMs: 20,
+        world: { home, pollMs: 20, commitCount: async (repo) => (asked.push(repo), 1500) },
+        workshop: { workspace },
+      });
+      cleanup.push(running.stop);
+      const deadline = Date.now() + 1500;
+      let tier: string | undefined;
+      while (Date.now() < deadline && tier !== "hall") {
+        const message = await village(running.server);
+        if (message.status === "up") tier = message.village.workshops[0]?.tier;
+        await Bun.sleep(30);
+      }
+      return { asked: [...new Set(asked)], tier };
+    }
+
+    test("a repo deduced from origin, with no sheet repo, grows the building", async () => {
+      const dir = checkout("git@github.com:me/app.git");
+      expect(await run(dir, "")).toEqual({ asked: ["me/app"], tier: "hall" });
+    });
+
+    test("the sheet's repo is the one counted when it is declared", async () => {
+      const dir = checkout("git@github.com:me/app.git");
+      expect(await run(dir, `[${dir.split("/").at(-1)}]\nrepo = "fork/app"\n`)).toEqual({ asked: ["fork/app"], tier: "hall" });
+    });
+
+    test("a worktree of the wrapper has no repo to count", async () => {
+      const wrapper = checkout("git@github.com:me/wrapper.git");
+      const worktree = join(realpathSync(mkdtempSync(join(tmpdir(), "aldea-orca-"))), "estudio-legal");
+      cleanup.push(() => rmSync(join(worktree, ".."), { recursive: true, force: true }));
+      git(wrapper, "worktree", "add", "-q", "-b", "estudio-legal", worktree);
+      expect(await run(worktree, "", wrapper)).toEqual({ asked: [], tier: "cabin" });
+    });
   });
 
   test("a malformed sheet is reported with its line, and the village still draws", async () => {
@@ -207,6 +277,7 @@ describe("the workshop sheet", () => {
 function fakeTerminals() {
   const received: (string | Uint8Array)[] = [];
   const resizes: [number, number][] = [];
+  const scrolls: number[] = [];
   let events: ViewerEvents | undefined;
   const host: TerminalHost = {
     windows: async () => [{ id: "@1", name: "w", command: "sh", path: "/p" }],
@@ -218,12 +289,13 @@ function fakeTerminals() {
       const viewer: TerminalViewer = {
         write: (input) => received.push(input),
         resize: (cols, rows) => resizes.push([cols, rows]),
+        scroll: (lines) => scrolls.push(lines),
         close: () => {},
       };
       return viewer;
     },
   };
-  return { host, received, resizes, emit: (bytes: Uint8Array) => events?.onData(bytes) };
+  return { host, received, resizes, scrolls, emit: (bytes: Uint8Array) => events?.onData(bytes) };
 }
 
 async function until(check: () => boolean) {
@@ -256,11 +328,13 @@ describe("terminal websocket", () => {
     await new Promise((resolve) => (socket.onopen = resolve));
 
     socket.send(resizeMessage(90, 20));
+    socket.send(scrollMessage(-3));
     socket.send('\x03{"not":"json"}\x1b[A');
     terminals.emit(new Uint8Array([104, 105]));
 
-    await until(() => terminals.received.length === 1 && output.length === 1);
+    await until(() => terminals.received.length === 1 && output.length === 1 && terminals.scrolls.length === 1);
     expect(terminals.resizes).toEqual([[90, 20]]);
+    expect(terminals.scrolls).toEqual([-3]);
     expect(terminals.received).toEqual(['\x03{"not":"json"}\x1b[A']);
     expect(Array.from(output[0]!)).toEqual([104, 105]);
   });
@@ -403,7 +477,7 @@ describe("train agent", () => {
     expect(status).toBe(200);
     expect(body.ticket).toBeUndefined();
     expect(opened[0]).toMatchObject({ name: "yunque" });
-    expect(opened[0]!.command).toContain("tenaza label project=yunque. Then wait for instructions");
+    expect(opened[0]!.command).toContain("tenaza label project=yunque. In the harness this is project yunque, whose artifacts are in .yun/artifacts/yunque/. Then wait for instructions");
     expect(opened[0]!.command).not.toContain("ticket=");
   });
 
@@ -412,7 +486,7 @@ describe("train agent", () => {
     await ready();
     const response = await fetch(`${base}/api/apprentice`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ project: "tenaza" }) });
     expect(response.status).toBe(200);
-    expect(opened[0]!.command).toContain("tenaza label project=tenaza. Then wait");
+    expect(opened[0]!.command).toContain("tenaza label project=tenaza. In the harness this is project tenaza, whose artifacts are in .yun/artifacts/tenaza/. Then wait");
   });
 
   test("resumes a baton with an agent labelled by its project alone, and refuses a file .yun/handoffs does not list", async () => {
@@ -429,8 +503,70 @@ describe("train agent", () => {
     const response = await post({ project: "yunque", baton: "handoff-yunque-x.md" });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ window: { id: "@1", name: "yunque", command: "claude", path: root } });
-    expect(opened[0]!.command).toContain("tenaza label project=yunque. Then read the baton .yun/handoffs/handoff-yunque-x.md");
+    expect(opened[0]!.command).toContain("tenaza label project=yunque. In the harness this is project yunque, whose artifacts are in .yun/artifacts/yunque/. Then read the baton .yun/handoffs/handoff-yunque-x.md");
     expect(opened[0]!.command).not.toContain("ticket=");
+  });
+
+  test("on a path-named workshop, Delegate, Train and Resume label with its path and name the folder its tickets are read from", async () => {
+    const repo = join(tempHome(), "estudio");
+    mkdirSync(join(repo, ".git"), { recursive: true });
+    const { opened, ready, base, root } = withTickets([{ id: "a", project: repo }]);
+    mkdirSync(join(root, ".yun", "artifacts", "estudio", "v2"), { recursive: true });
+    for (const n of ["07", "08"]) writeFileSync(join(root, ".yun", "artifacts", "estudio", "v2", `${n}-t.md`), `# ${n} — T${n}\n\n**Status:** open\n`);
+    mkdirSync(join(root, ".yun", "handoffs"), { recursive: true });
+    writeFileSync(join(root, ".yun", "handoffs", "handoff-estudio-x.md"), "# Handoff\n");
+    await ready();
+    const message = await nextMessage(await fetch(`${base}/api/village`));
+    expect(message.status === "up" && message.village.workshops.map((w) => w.project)).toContain(repo);
+    const post = (body: unknown) =>
+      fetch(`${base}/api/apprentice`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+    expect((await post({ project: repo, ticket: "v2/07" })).status).toBe(200);
+    expect(((await (await post({ project: repo })).json()) as { ticket?: string }).ticket).toBe("v2/08");
+    expect((await post({ project: repo, baton: "handoff-estudio-x.md" })).status).toBe(200);
+
+    const [delegate, train, resume] = opened.map((w) => w.command);
+    expect(delegate).toContain(`tenaza label project=${repo} ticket=v2/07. In the harness this is project estudio, whose artifacts are in .yun/artifacts/estudio/. Then read ticket v2/07 of project estudio`);
+    expect(train).toContain(`tenaza label project=${repo} ticket=v2/08. In the harness this is project estudio`);
+    expect(resume).toContain(`tenaza label project=${repo}. In the harness this is project estudio, whose artifacts are in .yun/artifacts/estudio/. Then read the baton`);
+  });
+
+  test("an unlabelled session at the workspace root or in a worktree names the harness folder, not its own folder name", async () => {
+    const root = realpathSync(tempHome());
+    const worktree = join(root, ".worktrees", "estudio", "aw", "v2", "03-abc");
+    const clone = join(root, "repos", "tool");
+    for (const dir of [root, worktree, clone]) mkdirSync(join(dir, ".git"), { recursive: true });
+    const home = tempHome();
+    writeFileSync(join(home, "talleres.toml"), "");
+    const opened: OpenWindow[] = [];
+    const terminals: TerminalHost = {
+      ...fakeTerminals().host,
+      open: async (window) => (opened.push(window), { id: `@${opened.length}`, name: window.name, command: "claude", path: window.cwd }),
+    };
+    const running = startServer({
+      port: 0,
+      tenazaUrl: fakeTenaza({ sessions: [root, worktree, clone].map((project, i) => ({ id: `s${i}`, project })) }),
+      page: new Response("page"),
+      retryMs: 20,
+      terminals,
+      world: { home },
+      workshop: { workspace: root },
+      apprentice: { workspace: root, claude: "/stubs/claude" },
+    });
+    cleanup.push(running.stop);
+    const base = `http://127.0.0.1:${running.server.port}`;
+    await nextMessage(await fetch(`${base}/api/village`));
+    const post = (body: unknown) =>
+      fetch(`${base}/api/apprentice`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    for (const project of [root, worktree, clone]) {
+      expect((await post({ project, ticket: "v2/03" })).status).toBe(200);
+      expect((await post({ project })).status).toBe(200);
+    }
+    const commands = opened.map((w) => w.command);
+    const named = (folder: string) => `In the harness this is project ${folder}, whose artifacts are in .yun/artifacts/${folder}/.`;
+    expect(commands.slice(0, 2).every((c) => c?.includes(named("yunque")))).toBe(true);
+    expect(commands.slice(2, 4).every((c) => c?.includes(named("estudio")))).toBe(true);
+    expect(commands.slice(4, 6).every((c) => c?.includes(named("tool")))).toBe(true);
   });
 
   test("a GET says whether training can work, and why not", async () => {
@@ -473,7 +609,7 @@ describe("a workshop's shell", () => {
     const ready = async () => void (await nextMessage(await fetch(`${base}/api/village`)));
     const where = async (project: string, headers: Record<string, string> = {}) => {
       const response = await fetch(`${base}/api/shell?project=${encodeURIComponent(project)}`, { headers });
-      return { status: response.status, body: response.ok ? ((await response.json()) as { cwd?: string; reason?: string }) : undefined };
+      return { status: response.status, body: response.ok ? ((await response.json()) as ShellDir) : undefined };
     };
     const open = (project: string, headers: Record<string, string> = {}) =>
       fetch(`${base}/api/shell`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify({ project }) });
@@ -497,12 +633,24 @@ describe("a workshop's shell", () => {
       `[aldea]\npath = "${sheetPath}"\n`,
     );
     await ready();
-    expect((await where("aldea")).body).toEqual({ cwd: sheetPath });
-    expect((await where(repo)).body).toEqual({ cwd: realpathSync(repo) });
-    expect((await where("tenaza")).body).toEqual({ cwd: join(workspace, "repos", "tenaza") });
-    expect((await where("yunque")).body).toEqual({ cwd: workspace });
+    expect((await where("aldea")).body).toEqual({ cwd: sheetPath, from: "path" });
+    expect((await where(repo)).body).toEqual({ cwd: realpathSync(repo), from: "session" });
+    expect((await where("tenaza")).body).toEqual({ cwd: join(workspace, "repos", "tenaza"), from: "convention" });
+    expect((await where("yunque")).body).toEqual({ cwd: workspace, from: "convention" });
     expect((await where("fragua")).body).toEqual({ reason: "no-repo" });
     expect((await where("nowhere")).status).toBe(404);
+  });
+
+  test("a git failure resolving the directory answers 502, never a crash or a no-repo", async () => {
+    const repo = mkdtempSync(join(tmpdir(), "aldea-repo-"));
+    cleanup.push(() => rmSync(repo, { recursive: true, force: true }));
+    Bun.spawnSync(["git", "init", "-q", repo]);
+    appendFileSync(join(repo, ".git", "config"), "[[[broken\n");
+    const { opened, ready, where, open } = withShells([{ id: "r", project: repo }]);
+    await ready();
+    expect((await where(repo)).status).toBe(502);
+    expect((await open(repo)).status).toBe(502);
+    expect(opened).toEqual([]);
   });
 
   test("opens the shell by its name in the resolved directory, reusing a window already open", async () => {
@@ -593,7 +741,7 @@ describe("the workshop endpoints", () => {
 });
 
 describe("the PR action endpoint", () => {
-  function withRepo(listed: unknown[]) {
+  function withRepo(listed: unknown[], locked = true) {
     const home = tempHome();
     writeFileSync(join(home, "talleres.toml"), '[yunque]\nrepo = "me/yunque"\n');
     const calls: string[] = [];
@@ -605,6 +753,7 @@ describe("the PR action endpoint", () => {
       world: { home },
       workshop: {
         listPulls: async () => listed,
+        lockChecker: async () => locked,
         pullActions: {
           addLabel: async (repo, number, label) => void calls.push(`label ${repo}#${number} ${label}`),
           merge: async (repo, number) => void calls.push(`merge ${repo}#${number}`),
@@ -639,6 +788,18 @@ describe("the PR action endpoint", () => {
     expect(refused.status).toBe(409);
     expect(await refused.json()).toEqual({ error: "checks are fail" });
     expect(bad.calls).toEqual([]);
+  });
+
+  test("sends to Fragua only where the repo has its lock, and says so where it has none", async () => {
+    const unlocked = withRepo(listing("FAILURE"), false);
+    const refused = await unlocked.post({ project: "yunque", number: 7, action: "fragua" });
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({ error: "Fragua is not installed on me/yunque: no .fragua/lock" });
+    expect(unlocked.calls).toEqual([]);
+
+    const locked = withRepo(listing("FAILURE"));
+    expect((await locked.post({ project: "yunque", number: 7, action: "fragua" })).status).toBe(200);
+    expect(locked.calls).toEqual(["label me/yunque#7 agent:review"]);
   });
 
   test("refuses a foreign Origin and any method but POST", async () => {
