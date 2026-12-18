@@ -104,7 +104,7 @@ only need GitHub.
 ### Delegate, Open and Resume
 
 - **Delegate**, on a ticket nobody holds, hands it to a new agent: a claude window opens at the
-  workspace root in the terminal panel, labelled with the project and the ticket, and the agent
+  workspace root in the rail, labelled with the project and the ticket, and the agent
   reads the ticket through the harness.
 - **Open** replaces Delegate on a ticket an agent already holds, next to that agent's state. It
   opens the agent's window. A ticket is held when a live session's project is the workshop's and
@@ -117,7 +117,7 @@ only need GitHub.
 
 - Every live session is a villager at its project's workshop, wearing that project's colour, so each project's agents read as one tribe. Zoomed out, an agent carries a banner in that colour and each workshop flies a flag in it.
 - An agent is named by its `ticket` label, or by its start time when it has none, and shows how long it has waited on you, or, while working, what it last did.
-- A workshop's plate shows its name, and marks only while it needs you: agents waiting, with their count, a ready PR, failing checks. A waiting agent's "!" and a marked plate show at every zoom. Tooltips and the workshop panel name the workshop's tribe and its size.
+- A workshop's plate shows its name, and marks only while it needs you: agents waiting, with their count, a ready PR, failing checks. A Forge station's marks ride its pill on The Forge's plaque. A waiting agent's "!" and a marked plate show at every zoom. Tooltips and the workshop panel name the workshop's tribe and its size.
 - Selecting a workshop or an agent opens one rail on the right, its width dragged and remembered. An agent's terminal runs the rail's full height, through tmux, under a strip of the workshop's agents to switch between; "← workshop" returns to the workshop.
 - The workshop panel puts first what needs you: agents (longest wait first), pull requests (ready, failing, running) with their checks, tickets, then where you left off, with older batons folded. Its actions are Resume, Delegate, Open and merge.
 - "Send to Fragua" appears only on pull requests of repos whose default branch has `.fragua/lock`. The check is cached for ten minutes; the panel's Refresh repeats it.

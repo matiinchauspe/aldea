@@ -1,10 +1,12 @@
 import type { Workshop } from "../../model/village";
-import { backWalls, buildingHit, chimney, colorOf, drawShell, ellipse, faceX, faceY, floor, fp, roof, seg, solid, windowOn, type Face } from "./buildings";
+import { backWalls, buildingHit, chimney, colorOf, drawShell, ellipse, faceX, faceY, floor, fp, roof, seg, silhouetteOf, solid, windowOn, type Face } from "./buildings";
 import { rgba } from "./colors";
 import type { Box } from "./declutter";
 import { iso, type Pt } from "./iso";
 import type { BuildingHit } from "./pick";
 import { forgeBay, FORGE_BODY, STYLES, type Style } from "./layout";
+import { BADGE_COLORS, PLAQUE_INK } from "./plates";
+import type { Badge } from "../../model/plates";
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -35,6 +37,8 @@ const bayMiddle = (i: number, count: number) => {
   const { y0, y1 } = forgeBay(i, count);
   return (y0 + y1) / 2;
 };
+
+export const forgeSilhouette = (open: number) => silhouetteOf(FORGE_BODY, STYLE, open);
 
 export function forgeHits(members: readonly Workshop[], open: number): BuildingHit[] {
   return members.map((workshop, i) => {
@@ -384,39 +388,52 @@ export function drawForge(ctx: Ctx, members: readonly Workshop[], look: ForgeLoo
 
 const SIGN_FONT = "system-ui, -apple-system, sans-serif";
 
-export const PLAQUE_INK = { title: "#f7ecd6", names: "#c2ae8e", boardTop: "#4c3524", boardBottom: "#32231a" };
+export interface Station {
+  workshop: Workshop;
+  badges: Badge[];
+}
 
-function plaqueSize(ctx: Ctx, members: readonly Workshop[], title: string) {
+const PILL_GAP = 8;
+const BADGE_FONT = `650 9.5px ${SIGN_FONT}`;
+
+function plaqueSize(ctx: Ctx, stations: readonly Station[], title: string) {
+  ctx.font = BADGE_FONT;
+  const marks = stations.map((s) => s.badges.map((b) => ctx.measureText(b.text).width + 8));
   ctx.font = `11px ${SIGN_FONT}`;
-  const names = members.map((m) => ({ name: m.name, color: colorOf(m), width: ctx.measureText(m.name).width + 18 }));
-  const row = names.reduce((sum, n) => sum + n.width, 0) - 8;
+  const pills = stations.map(({ workshop }, i) => {
+    const nameW = ctx.measureText(workshop.name).width;
+    const badges = marks[i]!;
+    const width = 10 + nameW + (badges.length ? 5 + badges.reduce((sum, b) => sum + b + 3, 0) - 3 : 0);
+    return { name: workshop.name, color: colorOf(workshop), nameW, badges, width };
+  });
+  const row = pills.reduce((sum, p) => sum + p.width + PILL_GAP, 0) - PILL_GAP;
   ctx.font = `700 13px ${SIGN_FONT}`;
-  return { names, w: Math.max(row, ctx.measureText(title).width) + 22, h: 44 };
+  return { pills, w: Math.max(row, ctx.measureText(title).width) + 22, h: 44 };
 }
 
 /** The board and its hangers, in the same screen pixels `drawPlaque` paints them. */
-export function plaqueBox(ctx: Ctx, members: readonly Workshop[], title: string, anchor: Pt): Box {
-  const { w, h } = plaqueSize(ctx, members, title);
+export function plaqueBox(ctx: Ctx, stations: readonly Station[], title: string, anchor: Pt): Box {
+  const { w, h } = plaqueSize(ctx, stations, title);
   return { left: anchor[0] - w / 2, top: anchor[1] - 2, width: w + 2, height: h + 8 + 3 };
 }
 
 const PILL_ROW = 39;
 
 /** Must match where `drawPlaque` paints each pill, or clicks land beside it. */
-export function plaquePills(ctx: Ctx, members: readonly Workshop[], title: string, anchor: Pt): { box: Box; workshop: Workshop }[] {
-  const { names, w } = plaqueSize(ctx, members, title);
+export function plaquePills(ctx: Ctx, stations: readonly Station[], title: string, anchor: Pt): { box: Box; workshop: Workshop }[] {
+  const { pills, w } = plaqueSize(ctx, stations, title);
   let at = anchor[0] - w / 2 + 11;
-  return names.map((n, i) => {
-    const box = { left: at - 3, top: anchor[1] + PILL_ROW - 8, width: n.width - 3, height: 16 };
-    at += n.width;
-    return { box, workshop: members[i]! };
+  return pills.map((p, i) => {
+    const box = { left: at - 3, top: anchor[1] + PILL_ROW - 8, width: p.width + 6, height: 16 };
+    at += p.width + PILL_GAP;
+    return { box, workshop: stations[i]!.workshop };
   });
 }
 
-export function drawPlaque(ctx: Ctx, members: readonly Workshop[], title: string, anchor: Pt) {
+export function drawPlaque(ctx: Ctx, stations: readonly Station[], title: string, anchor: Pt) {
   ctx.save();
   ctx.translate(anchor[0], anchor[1]);
-  const { names, w, h } = plaqueSize(ctx, members, title);
+  const { pills, w, h } = plaqueSize(ctx, stations, title);
   const bx = -w / 2;
   const by = 6;
   ctx.strokeStyle = "#3a2617";
@@ -445,16 +462,28 @@ export function drawPlaque(ctx: Ctx, members: readonly Workshop[], title: string
   ctx.textBaseline = "middle";
   ctx.fillStyle = PLAQUE_INK.title;
   ctx.fillText(title, bx + 11, by + 15);
-  ctx.font = `11px ${SIGN_FONT}`;
   let at = bx + 11;
-  for (const n of names) {
+  pills.forEach((p, i) => {
     ctx.beginPath();
     ctx.arc(at + 3, PILL_ROW, 3, 0, Math.PI * 2);
-    ctx.fillStyle = n.color;
+    ctx.fillStyle = p.color;
     ctx.fill();
+    ctx.font = `11px ${SIGN_FONT}`;
     ctx.fillStyle = PLAQUE_INK.names;
-    ctx.fillText(n.name, at + 10, PILL_ROW);
-    at += n.width;
-  }
+    ctx.fillText(p.name, at + 10, PILL_ROW);
+    let x = at + 10 + p.nameW + 5;
+    ctx.font = BADGE_FONT;
+    stations[i]!.badges.forEach((badge, k) => {
+      const [bg, fg] = BADGE_COLORS[badge.tone];
+      ctx.beginPath();
+      ctx.roundRect(x, PILL_ROW - 6.5, p.badges[k]!, 13, 6.5);
+      ctx.fillStyle = bg;
+      ctx.fill();
+      ctx.fillStyle = fg;
+      ctx.fillText(badge.text, x + 4, PILL_ROW + 0.5);
+      x += p.badges[k]! + 3;
+    });
+    at += p.width + PILL_GAP;
+  });
   ctx.restore();
 }

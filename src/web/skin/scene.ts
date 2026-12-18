@@ -9,13 +9,13 @@ import { carryFor, type Carry } from "./carry";
 import { drawLakeLife, mineMouth, siteProps } from "./siteprops";
 import { fireflySites, keepOffOf, piersOf, sitesOf, spotAt } from "./sites";
 import { ambientPlan, butterfliesOf, critterProps, drawBirds, drawButterflies, fireflyAt, pierProps, type Ambient } from "./ambient";
-import { buildingDepth, buildingHit, colorOf, drawBuilding, fp, screenGlows, solid, windowGlows, type Inside } from "./buildings";
+import { buildingDepth, buildingHit, colorOf, drawBuilding, fp, ROOF_LIFT, screenGlows, silhouetteOf, solid, windowGlows, type Inside } from "./buildings";
 import { toScreen, type Camera, type Cover, type Size } from "./camera";
 import { CloudLayer, drawCloudBodies, drawCloudShadows } from "./clouds";
 import { noise, TRIBELESS } from "./colors";
 import { dayGrade, lanternsLit, nightFinish, vignetteAt, type Grade, type Light } from "./daylight";
 import { DESKS, screenOf } from "./desks";
-import { drawForge, drawLeanTo, drawPlaque, FORGE_CHIMNEYS, forgeDepth, forgeGlows, forgeHits, hearthGlows, leanToDepth, plaqueAt, plaqueBox, plaqueDepth, plaquePills, stationGlows } from "./forge";
+import { drawForge, drawLeanTo, drawPlaque, FORGE_CHIMNEYS, forgeDepth, forgeGlows, forgeHits, forgeSilhouette, hearthGlows, leanToDepth, plaqueAt, plaqueBox, plaqueDepth, plaquePills, stationGlows } from "./forge";
 import { groundFrame, type GroundBake } from "./ground";
 import { iso, TH, TW, type Pt } from "./iso";
 import { HALO, lamplight } from "./lamplight";
@@ -51,7 +51,7 @@ import { OVEN, ovenMouth, plazaProps } from "./plaza";
 import { chimneyMouth, drawSmoke } from "./smoke";
 import { drawLevelUpLabel, drawScaffold } from "./levelup";
 import { drawShadows, type Caster } from "./shadows";
-import { drawBanner, drawFlag, markScale } from "./marks";
+import { drawMarks, markScale, type Mark, type Occluder } from "./marks";
 import { drawOwnerLine, drawOwnerYard, ownerOf } from "./owner";
 import { drawSurface, type Viewport } from "./surface";
 import { paintGround, paintSoil, sceneryOf } from "./terrain";
@@ -339,6 +339,8 @@ function drawWelcomeBoard(ctx: Ctx, at: Pt, labels: Labels, scale: number, hover
 }
 
 const PULSE_MS = 1400;
+/** A standing figure's outline around its feet, in world pixels. */
+const FIGURE: Pt[] = [[-9, 3], [9, 3], [12, -30], [8, -54], [-8, -54], [-12, -30]];
 /** Tallest dwarf's height in world pixels, crown included. */
 const HEAD = 54;
 
@@ -527,8 +529,8 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
   const glows: { at: Pt; radius: number; haze?: false; alpha?: number; rgb?: string; squash?: number }[] = [];
   const screens: { at: Pt; rgb: string; k: number }[] = [];
   const lamps: number[] = [];
-  /** Queued until after the night tint, so the colours hold at any hour. */
-  const marks: { at: Pt; color: string; draw: typeof drawFlag }[] = [];
+  const marks: Mark[] = [];
+  const occluders: Occluder[] = [];
   const asScreen = (p: Pt) => toScreen(camera, p, size);
   /** Keyed by project, or `FORGE_CROWD` for the plaque. */
   const crowdAt = new Map<string, number>();
@@ -554,7 +556,11 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
       draw: () => {
         const inside = open > 0.01 ? insideOf(village, workshop, state, clock, seconds) : undefined;
         drawBuilding(ctx, workshop, { open, lit, lod, highlight, inside });
-        marks.push({ at: asScreen(iso(f.x + f.w * 0.22, f.y + f.d / 2, f.H + f.rh)), color: colorOf(workshop), draw: drawFlag });
+        const depth = buildingDepth(workshop);
+        occluders.push({ depth, shapes: silhouetteOf(f, styleFor(workshop), open).map((shape) => shape.map(asScreen)) });
+        // Lifts, fades and vanishes with the roof it stands on.
+        const [px, py] = iso(f.x + f.w * 0.22, f.y + f.d / 2, f.H + f.rh);
+        if (open < 0.98) marks.push({ kind: "flag", at: asScreen([px, py - open * ROOF_LIFT]), color: colorOf(workshop), depth, alpha: 1 - open });
         if (inside) for (const { at, rgb } of screenGlows(workshop, inside.desks)) screens.push({ at, rgb, k: open });
         const hit = buildingHit(workshop, f, open);
         buildings.push({ ...hit, outline: hit.outline.map(asScreen), reach: hit.reach.map(asScreen) });
@@ -625,6 +631,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
         depth: forgeDepth,
         draw: () => {
           drawForge(ctx, forgeCrew, { open, lit, lod, working, seconds, hover: state.hover, selected: state.selected });
+          occluders.push({ depth: forgeDepth, shapes: forgeSilhouette(open).map((shape) => shape.map(asScreen)) });
           for (const hit of forgeHits(forgeCrew, open)) buildings.push({ ...hit, outline: hit.outline.map(asScreen), reach: hit.reach.map(asScreen) });
           // Open, the door and window glows hang over the cut-away walls and their haze washes the floor pale.
           if (lit && open < 0.01) for (const at of forgeGlows(forgeCrew)) glows.push({ at, radius: 40 });
@@ -643,13 +650,14 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
         plate: () => {
           const anchor = asScreen(plaqueAt);
           const title = titled(view.labels.forge, FORGE_CROWD);
+          const stations = forgeCrew.map((workshop) => ({ workshop, badges: badgesOf(state.plates?.[workshop.project], waitingAt.get(workshop.project) ?? 0) }));
           return {
             rank: RANK.plaque,
             slides: false,
             target: { kind: "forge" },
-            parts: plaquePills(ctx, forgeCrew, title, anchor).map(({ box, workshop }) => ({ box, target: { kind: "workshop", workshop, via: "forge" } })),
-            box: plaqueBox(ctx, forgeCrew, title, anchor),
-            draw: (dy) => drawPlaque(ctx, forgeCrew, title, [anchor[0], anchor[1] + dy]),
+            parts: plaquePills(ctx, stations, title, anchor).map(({ box, workshop }) => ({ box, target: { kind: "workshop", workshop, via: "forge" } })),
+            box: plaqueBox(ctx, stations, title, anchor),
+            draw: (dy) => drawPlaque(ctx, stations, title, [anchor[0], anchor[1] + dy]),
           };
         },
       });
@@ -703,14 +711,16 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     const where = placeOf({ apprentice, workshop, at: spot, walking: standing.walk !== undefined, site: working ? apprentice.work!.site : undefined }, names);
     if (!lod) casters.push({ kind: "blob", x: spot.x, y: spot.y, reach: 0.45, half: 3.5 });
     plateSpots.push({ id: apprentice.id, place: where.key, label: where.label, kind: where.kind, waiting, x: p[0], y: p[1], color });
+    const depth = spot.x + spot.y + 0.01;
     items.push({
-      depth: spot.x + spot.y + 0.01,
+      depth,
       draw: () => {
         drawApprentice(ctx, standing, zoom, now, still, lit ? lamps : undefined);
-        // Up close the figure and its plate already say whose it is; the banner is for the zoomed-out village.
-        if (color !== TRIBELESS && zoom < DETAIL_ZOOM) marks.push({ at: asScreen([p[0], p[1] - 44]), color, draw: drawBanner });
-        if (!pickable) return;
         const [sx, sy] = asScreen(p);
+        occluders.push({ depth, shapes: [FIGURE.map(([dx, dy]): Pt => [sx + dx * zoom, sy + dy * zoom])] });
+        // Up close the figure and its plate already say whose it is; the banner is for the zoomed-out village.
+        if (color !== TRIBELESS && zoom < DETAIL_ZOOM) marks.push({ kind: "banner", at: asScreen([p[0], p[1] - 44]), color, depth, alpha: 1 });
+        if (!pickable) return;
         people.push({ apprentice, left: sx - 14 * zoom, right: sx + 14 * zoom, top: sy - 52 * zoom, bottom: sy + 4 * zoom });
       },
       plate: () => {
@@ -854,7 +864,7 @@ export function drawVillage(ctx: Ctx, village: Village, state: SceneState, view:
     ctx.fillRect(0, 0, width, height);
   }
 
-  for (const mark of marks) mark.draw(ctx, mark.at, mark.color, markScale(zoom));
+  drawMarks(ctx, marks, occluders, markScale(zoom));
 
   for (const { id, owner } of owners) {
     const from = feet.get(id);

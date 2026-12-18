@@ -2,7 +2,6 @@ import type { Badge, BadgeTone, Tag } from "../../model/plates";
 import type { ContextTrack } from "../../model/contextbar";
 import type { Arrow } from "./edge";
 import type { Box } from "./declutter";
-import { PLAQUE_INK } from "./forge";
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -23,7 +22,9 @@ const CLUSTER_INK = "#fff4dc";
   */
 export const CAPTION = { fg: "#fff4dc", halo: "rgba(40,25,10,.75)" };
 
-const BADGE_COLORS: Record<BadgeTone, [string, string]> = {
+export const PLAQUE_INK = { title: "#f7ecd6", names: "#c2ae8e", boardTop: "#4c3524", boardBottom: "#32231a" };
+
+export const BADGE_COLORS: Record<BadgeTone, [string, string]> = {
   waiting: [NEEDS_YOU_FILL, TAG_INK.bang],
   ready: ["#1f4d2f", "#9ff0bf"],
   fail: ["#5a1f19", "#ffb2a8"],

@@ -1,3 +1,4 @@
+import { overlap, type Box } from "./declutter";
 import type { Pt } from "./iso";
 
 type Ctx = CanvasRenderingContext2D;
@@ -65,4 +66,58 @@ export function drawBanner(ctx: Ctx, at: Pt, color: string, scale: number) {
     ctx.closePath();
   });
   ctx.restore();
+}
+
+export interface Mark {
+  kind: "flag" | "banner";
+  /** Screen pixels, at the foot of the pole. */
+  at: Pt;
+  color: string;
+  depth: number;
+  alpha: number;
+}
+
+/** `shapes` are in screen pixels. */
+export interface Occluder {
+  depth: number;
+  shapes: Pt[][];
+}
+
+/** Padded 2: the 3.6 halo stroke reaches 1.8 past the cloth and the pole. */
+function markBox({ kind, at: [x, y] }: Mark, scale: number): Box {
+  const [w, h] = kind === "flag" ? [23, 36] : [14, 20];
+  return { left: x - 2 * scale, top: y - (h + 2) * scale, width: (w + 4) * scale, height: (h + 4) * scale };
+}
+
+function boundsOf(shape: readonly Pt[]): Box {
+  const xs = shape.map((p) => p[0]);
+  const ys = shape.map((p) => p[1]);
+  const left = Math.min(...xs);
+  const top = Math.min(...ys);
+  return { left, top, width: Math.max(...xs) - left, height: Math.max(...ys) - top };
+}
+
+export function hidersOf(mark: Mark, scale: number, occluders: readonly Occluder[]): Pt[][] {
+  const box = markBox(mark, scale);
+  return occluders.flatMap((o) => (o.depth > mark.depth ? o.shapes.filter((shape) => overlap(box, boundsOf(shape))) : []));
+}
+
+/**
+ * Marks go on after the night tint so their colours hold at any hour, which puts them above the whole
+ * world: each is cut out wherever a building or agent nearer the viewer stands, as depth order would have.
+ */
+export function drawMarks(ctx: Ctx, marks: readonly Mark[], occluders: readonly Occluder[], scale: number) {
+  for (const mark of [...marks].sort((a, b) => a.depth - b.depth)) {
+    ctx.save();
+    for (const shape of hidersOf(mark, scale, occluders)) {
+      ctx.beginPath();
+      ctx.rect(-1e5, -1e5, 2e5, 2e5);
+      shape.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+      ctx.closePath();
+      ctx.clip("evenodd");
+    }
+    ctx.globalAlpha = mark.alpha;
+    (mark.kind === "flag" ? drawFlag : drawBanner)(ctx, mark.at, mark.color, scale);
+    ctx.restore();
+  }
 }

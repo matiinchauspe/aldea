@@ -9,7 +9,7 @@ type Ctx = CanvasRenderingContext2D;
 export type Face = (u: number, v: number) => Pt;
 
 export const STUB = 9;
-const ROOF_LIFT = 44;
+export const ROOF_LIFT = 44;
 export const OUTLINE = "rgba(30,18,10,.45)";
 
 export interface BuildingLook {
@@ -559,6 +559,40 @@ export function buildingHit(workshop: Workshop, f: Footprint, open: number): Bui
 function boxOutline(f: Footprint, top: number): Pt[] {
   const { x, y, w, d } = f;
   return [iso(x, y, top), iso(x + w, y, top), iso(x + w, y, 0), iso(x + w, y + d, 0), iso(x, y + d, 0), iso(x, y + d, top)];
+}
+
+function hull(points: Pt[]): Pt[] {
+  const sorted = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o: Pt, a: Pt, b: Pt) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const half = (pts: Pt[]) => {
+    const out: Pt[] = [];
+    for (const p of pts) {
+      while (out.length >= 2 && cross(out[out.length - 2]!, out[out.length - 1]!, p) <= 0) out.pop();
+      out.push(p);
+    }
+    out.pop();
+    return out;
+  };
+  return [...half(sorted), ...half([...sorted].reverse())];
+}
+
+/** In world pixels; past half open the roof has faded too far to hide what stands behind it. */
+export function silhouetteOf(f: Footprint, style: Style, open: number): Pt[][] {
+  const { x, y, w, d, H, rh } = f;
+  const wallH = lerp(H, STUB, open);
+  const corners: [number, number][] = [[x, y], [x + w, y], [x + w, y + d], [x, y + d]];
+  const walls = hull(corners.flatMap(([cx, cy]) => [iso(cx, cy, 0), iso(cx, cy, wallH)]));
+  if (open >= 0.5) return [walls];
+  const o = 0.28;
+  const lift = open * ROOF_LIFT;
+  const top = H + rh + lift;
+  const [eaves, ridge]: [[number, number][], [number, number][]] =
+    style.roof === "gableX"
+      ? [[[x - o, y - o], [x + w, y - o], [x + w, y + d + o], [x - o, y + d + o]], [[x - o, y + d / 2], [x + w, y + d / 2]]]
+      : style.roof === "gableY"
+        ? [[[x - o, y - o], [x - o, y + d], [x + w + o, y - o], [x + w + o, y + d]], [[x + w / 2, y - o], [x + w / 2, y + d]]]
+        : [[[x - o, y - o], [x + w + o, y - o], [x + w + o, y + d + o], [x - o, y + d + o]], [[x + w / 2, y + d / 2]]];
+  return [walls, hull([...eaves.map(([ex, ey]) => iso(ex, ey, H - 4 + lift)), ...ridge.map(([rx, ry]) => iso(rx, ry, top))])];
 }
 
 export const buildingDepth = (workshop: Workshop) => {
