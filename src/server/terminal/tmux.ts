@@ -95,9 +95,21 @@ export function createTmuxHost({ session = "aldea", socket }: TmuxOptions = {}):
         { env, terminal: { cols: 120, rows: 30, data: (_terminal, bytes) => events.onData(bytes) } },
       );
       void proc.exited.then(events.onExit);
+      // Copy-mode, not tmux's `mouse` option, which would steal xterm's drag-selection. It is pane-wide,
+      // so other clients on this window see the scroll. Serialized to keep wheel order.
+      const target = `=${viewer}:${windowId}`;
+      let scrolling: Promise<unknown> = Promise.resolve();
       return {
         write: (input) => proc.terminal?.write(input),
         resize: (cols, rows) => proc.terminal?.resize(cols, rows),
+        scroll(lines) {
+          const count = String(Math.abs(Math.trunc(lines)));
+          if (count === "0") return;
+          // `-e` leaves copy-mode on reaching the live bottom, so typing then reaches the program again.
+          const up = ["copy-mode", "-e", "-t", target, ";", "send-keys", "-X", "-t", target, "-N", count, "scroll-up"];
+          const down = ["if-shell", "-F", "-t", target, "#{pane_in_mode}", `send-keys -X -t ${target} -N ${count} scroll-down`];
+          scrolling = scrolling.then(() => run(lines < 0 ? up : down));
+        },
         close: () => proc.kill(),
       };
     },

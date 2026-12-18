@@ -11,6 +11,8 @@ export interface TerminalWindow {
 export interface TerminalViewer {
   write(input: string | Uint8Array): void;
   resize(cols: number, rows: number): void;
+  /** Negative lines scroll toward older output; reaching the bottom returns to the live pane. */
+  scroll(lines: number): void;
   close(): void;
 }
 

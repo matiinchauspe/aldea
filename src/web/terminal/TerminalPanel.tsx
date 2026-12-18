@@ -5,7 +5,8 @@ import { useEffect, useRef, useState } from "react";
 import { t, type Lang } from "../../i18n";
 import type { TerminalWindow } from "../../terminal/host";
 import { KEYS } from "../../terminal/keys";
-import { resizeMessage } from "../../terminal/protocol";
+import { resizeMessage, scrollMessage } from "../../terminal/protocol";
+import { wheelLines } from "./wheel";
 
 interface Props {
   window: TerminalWindow;
@@ -49,6 +50,24 @@ export function TerminalPanel({ window: target, lang, resizing }: Props) {
     ws.onmessage = (event) => terminal.write(new Uint8Array(event.data as ArrayBuffer));
     ws.onclose = () => setEnded(true);
     terminal.onData(send);
+
+    // tmux uses the alternate screen, so xterm has no history and would send ↑/↓ to the program. Wheel
+    // goes to tmux instead, once per frame since each message runs a tmux command.
+    let pending = 0;
+    let frame = 0;
+    terminal.attachCustomWheelEventHandler((wheel) => {
+      if (wheel.ctrlKey) return true;
+      wheel.preventDefault();
+      const cell = (terminal.element?.clientHeight ?? 0) / terminal.rows || 1;
+      pending += wheelLines(wheel, cell, terminal.rows);
+      frame ||= requestAnimationFrame(() => {
+        frame = 0;
+        const lines = Math.trunc(pending);
+        pending -= lines;
+        if (lines) send(scrollMessage(lines));
+      });
+      return false;
+    });
     terminal.onResize(sendSize);
     refit.current = () => fit.fit();
     const observer = new ResizeObserver(() => {
@@ -59,6 +78,7 @@ export function TerminalPanel({ window: target, lang, resizing }: Props) {
     return () => {
       refit.current = undefined;
       observer.disconnect();
+      cancelAnimationFrame(frame);
       ws.close();
       terminal.dispose();
     };

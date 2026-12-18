@@ -1,4 +1,4 @@
-import { parseResize } from "../terminal/protocol";
+import { parseResize, parseScroll } from "../terminal/protocol";
 import type { TerminalHost, TerminalViewer } from "../terminal/host";
 import { createApprentices, type ApprenticeOptions } from "./apprentice";
 import { createShells, type ShellOptions } from "./shell";
@@ -237,8 +237,13 @@ export function startServer(options: ServerOptions) {
       },
       message(ws, message) {
         const resize = typeof message === "string" ? parseResize(message) : undefined;
+        const scroll = typeof message === "string" ? parseScroll(message) : undefined;
         void ws.data.viewer?.then(
-          (viewer) => (resize ? viewer.resize(resize.cols, resize.rows) : viewer.write(message)),
+          (viewer) => {
+            if (resize) viewer.resize(resize.cols, resize.rows);
+            else if (scroll !== undefined) viewer.scroll(scroll);
+            else viewer.write(message);
+          },
           () => {},
         );
       },
